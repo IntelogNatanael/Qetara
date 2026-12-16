@@ -582,7 +582,7 @@ private fun DesktopSendFooter(state: DesktopWorkspaceState, actions: DesktopWork
     Surface(color = qetaraCanvasElevated, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < (350 * LocalDensity.current.fontScale).dp
-            val scroll = rememberScrollState()
+            val scroll = key(state.sendingPhase, state.host) { rememberScrollState() }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).heightIn(max = if (compact) 122.dp else 100.dp).verticalScroll(scroll).semantics { liveRegion = LiveRegionMode.Polite },

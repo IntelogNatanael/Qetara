@@ -217,17 +217,7 @@ private fun FlashMessageBubble(
     val body = entry.textBody
     val name = entry.peerLabel.ifBlank { flashCopy("Equipo Flash", "Flash device") }
     val label = if (entry.outgoing) flashCopy("Tú → $name", "You → $name") else name
-    val status = when {
-        entry.receiptUnconfirmed -> flashCopy("Recibido · sin aviso al emisor", "Received · sender not notified")
-        entry.phase == DesktopFlashPhase.CANCELLED -> flashCopy("Cancelado", "Cancelled")
-        entry.phase == DesktopFlashPhase.REJECTED -> flashCopy("Solicitud rechazada", "Request declined")
-        entry.phase == DesktopFlashPhase.APPROVAL_EXPIRED -> flashCopy("Solicitud caducada", "Request expired")
-        entry.phase == DesktopFlashPhase.UNCONFIRMED -> flashCopy("Entrega sin confirmar", "Delivery unconfirmed")
-        entry.phase == DesktopFlashPhase.FAILED -> if (entry.outgoing) flashCopy("Error de envío", "Send failed")
-            else flashCopy("Error de recepción", "Receive failed")
-        entry.outgoing -> flashCopy("Entrega confirmada", "Delivery confirmed")
-        else -> flashCopy("Recibido", "Received")
-    }
+    val status = flashTransferStatus(entry)
     val bubble = if (entry.outgoing) RoundedCornerShape(14.dp, 14.dp, 3.dp, 14.dp)
         else RoundedCornerShape(14.dp, 14.dp, 14.dp, 3.dp)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (entry.outgoing) Alignment.End else Alignment.Start) {

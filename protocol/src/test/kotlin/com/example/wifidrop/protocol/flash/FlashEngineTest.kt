@@ -352,9 +352,30 @@ class FlashEngineTest {
     }
     @Test fun emptyFileIsAcceptedOnlyAfterBothConfirmations() {
         Fixture().use { a -> Fixture().use { b ->
-            a.engine.send(a.source("empty.txt", 0), b.peer())
-            approveBoth(a, b); a.success(); b.success(); b.idle()
-            assertEquals(0L, assertNotNull(b.received.poll(2, TimeUnit.SECONDS)).file.length())
+            val source = a.source("empty.txt", 0)
+            val operation = a.engine.send(source, b.peer())
+            val outgoing = a.approval()
+            val incoming = b.approval()
+            assertEquals(listOf(FlashOfferedFile(source.name, 0L)), incoming.files)
+            assertEquals(incoming.files, outgoing.files)
+            assertEquals(incoming.verificationCode, outgoing.verificationCode)
+            assertTrue(a.engine.approve(outgoing.requestId, true))
+            assertFalse(b.directory.exists(), "Even a zero-byte file requires the receiver's decision")
+            assertTrue(b.received.isEmpty() && a.completed.isEmpty())
+            assertTrue(b.engine.approve(incoming.requestId, true))
+            a.idle()
+            b.idle()
+            // Report both outcomes. A missing ACK alone cannot tell whether the file was saved.
+            val outcomes = "sender=${a.errors}, receiver=${b.errors}, saved=${b.received.size}, " +
+                "completed=${a.completed.size}/${b.completed.size}"
+            assertTrue(a.errors.isEmpty() && b.errors.isEmpty(), outcomes)
+            assertEquals(operation, a.completed.singleOrNull()?.operationId, outcomes)
+            assertEquals(incoming.operationId, b.completed.singleOrNull()?.operationId, outcomes)
+            val saved = assertNotNull(b.received.singleOrNull(), outcomes).file
+            assertTrue(saved.isFile, outcomes)
+            assertEquals(source.name, saved.name)
+            assertEquals(0L, saved.length())
+            assertEquals(sha256File(source), sha256File(saved))
         } }
     }
     @Test fun modificationAfterApprovalMetadataFailsHashAndDoesNotPublish() {

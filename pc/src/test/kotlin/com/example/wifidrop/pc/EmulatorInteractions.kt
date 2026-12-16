@@ -131,6 +131,11 @@ internal object EmulatorInteractions {
                     "The Android check did not pass. See $log"
                 }
                 if (scenario == "flash-text-service-sockets") {
+                    check("INSTRUMENTATION_RESULT: texts_received=1" in lines)
+                    check("INSTRUMENTATION_RESULT: texts_delivered=2" in lines)
+                    check("INSTRUMENTATION_RESULT: texts_refused=1" in lines)
+                    check("INSTRUMENTATION_RESULT: created_received_files_removed=true" in lines)
+                    check("INSTRUMENTATION_RESULT: process_state_restored=true" in lines)
                     check("INSTRUMENTATION_RESULT: immediate_restart_exclusive_new_session=true" in lines)
                     check("INSTRUMENTATION_RESULT: attachment_confirmed_and_cleaned=true" in lines)
                     check("INSTRUMENTATION_RESULT: prepared_selection_preserved_and_cleaned=true" in lines)

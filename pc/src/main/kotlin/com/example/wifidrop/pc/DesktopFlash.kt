@@ -425,21 +425,45 @@ internal fun DesktopFlashPanel(
             if (transfer != null) FlashActiveTransfer(transfer) { controller.cancel(transfer.id) }
             else if (state.sendPending) LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal, backgroundColor = qetaraLine)
             if (!wide && (state.session.active || recent.isNotEmpty() || chatVisible)) {
-                val latest = recent.firstOrNull()
-                OutlinedButton({
-                    if (chatVisible) editMessage() else chatVisible = true
-                }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp)) {
-                    WorkspaceIcon(WorkspaceGlyph.CHAT, Modifier.size(18.dp), qetaraTeal)
-                    Spacer(Modifier.width(8.dp))
-                    if (chatVisible) {
-                        Text(flashCopy("Volver al mensaje", "Back to message"))
-                    } else {
-                        Text(flashCopy("Chat (${recent.size})", "Chat (${recent.size})"))
-                        Spacer(Modifier.width(10.dp))
-                        Text(latest?.let { it.peerLabel + " · " + (it.textBody ?: it.displayName) }
-                            ?: flashCopy("Abrir conversación", "Open conversation"), Modifier.weight(1f),
-                            style = MaterialTheme.typography.caption, color = qetaraMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val scope = state.receiverSelection?.takeUnless { reading.allDevices }
+                val preview = remember(recent, scope) { flashChatPreview(recent, scope) }
+                val detail = preview.detail?.takeUnless { chatVisible || state.busy }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton({
+                        if (chatVisible) editMessage() else chatVisible = true
+                    }, modifier = if (detail == null) Modifier.fillMaxWidth() else Modifier.heightIn(min = 44.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(12.dp)) {
+                        WorkspaceIcon(WorkspaceGlyph.CHAT, Modifier.size(18.dp), qetaraTeal)
+                        Spacer(Modifier.width(8.dp))
+                        if (chatVisible) {
+                            Text(flashCopy("Volver al mensaje", "Back to message"))
+                        } else {
+                            Text("Chat (${preview.count})")
+                            if (detail == null) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(when {
+                                    preview.otherCount > 0 -> flashCopy("Otros equipos (${preview.otherCount})", "Other devices (${preview.otherCount})")
+                                    preview.latest != null -> preview.latest.peerLabel + " · " + (preview.latest.textBody ?: preview.latest.displayName)
+                                    else -> flashCopy("Abrir conversación", "Open conversation")
+                                }, Modifier.weight(1f), style = MaterialTheme.typography.caption, color = qetaraMuted,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    // A short editor can push the full result below the fold. Never preview an
+                    // unconfirmed send like a normal message, or turn this shortcut into a retry.
+                    if (detail != null) {
+                        val color = if (detail.phase.needsAttention) MaterialTheme.colors.error else qetaraTeal
+                        OutlinedButton({ openedEntryId = detail.id }, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(12.dp)) {
+                            WorkspaceIcon(WorkspaceGlyph.INFO, Modifier.size(18.dp), color)
+                            Spacer(Modifier.width(6.dp))
+                            Text(flashTransferStatus(detail), color = color, style = MaterialTheme.typography.caption,
+                                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                        }
                     }
                 }
             }

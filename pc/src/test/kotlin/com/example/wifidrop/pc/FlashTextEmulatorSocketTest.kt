@@ -120,7 +120,16 @@ class FlashTextEmulatorSocketTest {
                 await { android.state().approvals.isNotEmpty() }
                 android.command("UPDATE_TEXT", NEW_DRAFT)
                 approve(android, controller, accepted = true)
-                await { android.state().let { !it.sending && it.results.count { item -> item.kind == "DELIVERED" } == 2 } }
+                await("confirmation of the message edited during approval", diagnostics = {
+                    transferSummary(android, controller)
+                }) {
+                    val phone = android.state()
+                    if (!phone.sending && phone.results.any { it.kind == "FAILED" || it.kind == "CANCELLED" }) {
+                        error("Android reported a terminal result instead of delivery")
+                    }
+                    !phone.sending && phone.results.count { it.kind == "DELIVERED" && it.body != null } == 2 &&
+                        edt { controller.state.transfers.count { !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE && it.textBody != null } == 2 }
+                }
                 assertEquals(NEW_DRAFT, android.state().draft)
 
                 // A remote refusal must retain the complete sender draft.
@@ -151,10 +160,18 @@ class FlashTextEmulatorSocketTest {
         }
     }
 
+    // Diagnostics stay useful without including messages, filenames, addresses or approval codes.
+    private fun transferSummary(android: Remote, controller: DesktopFlashController): String {
+        val pc = edt { controller.state }
+        val phone = android.lastState
+        return "PC busy=${pc.busy} results=${pc.transfers.map { it.phase }} " +
+            "Android sending=${phone?.sending} results=${phone?.results?.map { it.kind }}"
+    }
+
     private fun approve(android: Remote, controller: DesktopFlashController, accepted: Boolean, text: Boolean = true) {
         var local: FlashApproval? = null
         var remote: Approval? = null
-        await {
+        await("matching bilateral approvals", diagnostics = { transferSummary(android, controller) }) {
             local = edt { controller.state.session.approvals.singleOrNull() }
             remote = android.state().approvals.singleOrNull()
             local != null && remote != null
@@ -209,11 +226,13 @@ class FlashTextEmulatorSocketTest {
         }
         override fun close() {
             try {
-                // use() runs this on failures too. Ask the runner to stop explicitly instead of leaving it an EOF.
-                // CLOSE still enforces its success checks; a failed exchange must remain a failed Android run.
-                if (!finishRequested) runCatching { finish() }.onFailure {
-                    println("ANDROID CLEANUP: CLOSE returned ${it.javaClass.simpleName}: ${it.message?.lineSequence()?.firstOrNull()}")
-                }
+                // Only finish() can indicate success. Even a late host assertion must fail the Android run.
+                if (!finishRequested) runCatching {
+                    output.writeUTF("ABORT")
+                    output.flush()
+                    check(input.readUTF() == "ERROR")
+                    input.readUTF() // Consume the runner's diagnostic without printing private fixture data.
+                }.onFailure { println("ANDROID CLEANUP: ABORT returned ${it.javaClass.simpleName}") }
             } finally {
                 socket.close()
             }

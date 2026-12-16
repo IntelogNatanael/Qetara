@@ -13,6 +13,23 @@ class DesktopFlashConversationTest {
     )
 
     @Test
+    fun compactPreviewRespectsTheCurrentActivationAndKeepsAmbiguousResultsInspectable() {
+        val first = item(ana, "first").copy(textBody = "Original")
+        val foreign = item(ana.copy(id = "another"), "second").copy(textBody = "Other device")
+        val incoming = item(ana, "third").copy(phase = DesktopFlashPhase.TRANSFERRING)
+        val recent = listOf(incoming, foreign, first)
+        assertEquals(FlashChatPreview(1, first, 1), flashChatPreview(recent, ana))
+        assertEquals(FlashChatPreview(0, null, 2), flashChatPreview(recent, ana.copy(port = 9999)))
+        assertEquals(FlashChatPreview(2, foreign, 0), flashChatPreview(recent, null))
+        assertNull(flashChatPreview(recent, ana).detail)
+        val unconfirmed = first.copy(outgoing = true, phase = DesktopFlashPhase.UNCONFIRMED)
+        assertEquals(unconfirmed, flashChatPreview(listOf(foreign, unconfirmed), ana).detail)
+        val saved = first.copy(receiptUnconfirmed = true)
+        assertEquals(saved, flashChatPreview(listOf(saved), ana).detail)
+        assertNull(flashChatPreview(listOf(first, unconfirmed), ana).detail)
+    }
+
+    @Test
     fun searchCoversFullMessageNameEndpointAndFileWithoutMergingDevices() {
         val one = item(ana, "1").copy(textBody = "Entre líneas\nÚltimo párrafo 🙂")
         val two = item(ana.copy(id = "otro"), "2")

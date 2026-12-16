@@ -49,7 +49,8 @@ class FlashEmulatorSocketTest {
                 // Starting an active session is idempotent; the manual discovery action remains available.
                 edt { controller.start("Again"); controller.discover() }
                 await { discoveryCalls.get() == 2 }
-                val files = listOf(131_072, 524_319).mapIndexed { index, size ->
+                val emptyFirst = System.getenv("QETARA_FLASH_EMPTY_FILE_QA") == "1"
+                val files = listOf(if (emptyFirst) 0 else 131_072, 524_319).mapIndexed { index, size ->
                     temporary.newFile("windows-${index + 1}.bin").apply {
                         writeBytes(ByteArray(size) { ((it * 17 + index) % 251).toByte() })
                     }
@@ -71,6 +72,9 @@ class FlashEmulatorSocketTest {
                     val other = remote.approvals.singleOrNull { it.fileName == approval.fileName } ?: return
                     assertEquals(approval.verificationCode, other.code)
                     assertEquals(2, approval.files.size)
+                    if (approval.outgoing) {
+                        assertEquals(files.map { FlashOfferedFile(it.name, it.length()) }, approval.files)
+                    }
                     assertTrue(comparedOperations.add(approval.operationId), "Each batch must have a distinct operation")
                     assertTrue(comparedAndroidRequests.add(other.id), "Each batch must have a distinct approval request")
                     android.approve(other, approval.verificationCode)
@@ -95,6 +99,7 @@ class FlashEmulatorSocketTest {
                 assertEquals(2, comparedOperations.size)
                 assertEquals(2, comparedAndroidRequests.size)
                 assertEquals(4, edt { controller.state.transfers.count { it.phase == DesktopFlashPhase.COMPLETE } })
+                if (emptyFirst) println("PASS zero-byte file verified before the second item")
                 println("PASS real PC <-> Android TCP; two files each direction; one code comparison per batch")
                 println("TRANSPORT ${if (androidHost == "127.0.0.1") "ADB_FORWARDED" else "LAN_TCP"} android=$androidHost control=ADB")
                 println("HOST ${System.getProperty("os.name")} JAVA ${System.getProperty("java.runtime.version")}")

@@ -188,7 +188,15 @@ internal fun DesktopChatScopeContent(
                         if (direct && selected != null) Text(desktopCopy("Cambiar", "Change"))
                     }
                     if (!direct) TextButton({ showDownloads = true }) {
-                        Text(if (autoDownloadChannelFiles) desktopCopy("Descarga automática", "Auto-download") else desktopCopy("Descarga manual", "Manual download"))
+                        if (narrowChannel) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(desktopCopy("Descargas", "Downloads"), style = MaterialTheme.typography.subtitle2)
+                                Text(if (autoDownloadChannelFiles) desktopCopy("Automáticas", "Automatic") else desktopCopy("Manuales", "Manual"),
+                                    style = MaterialTheme.typography.caption)
+                            }
+                        } else {
+                            Text(if (autoDownloadChannelFiles) desktopCopy("Descarga automática", "Auto-download") else desktopCopy("Descarga manual", "Manual download"))
+                        }
                     }
                     if (direct && choices.isEmpty()) TextButton({
                         onRefreshLan()

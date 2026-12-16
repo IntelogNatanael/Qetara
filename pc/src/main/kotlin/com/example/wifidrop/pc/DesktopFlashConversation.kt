@@ -37,6 +37,18 @@ internal fun flashConversation(
     }
 }
 
+// The compact shortcut must never preview text from a different activation or device.
+internal data class FlashChatPreview(val count: Int, val latest: DesktopFlashTransfer?, val otherCount: Int) {
+    val detail: DesktopFlashTransfer? get() = latest?.takeIf {
+        it.phase != DesktopFlashPhase.COMPLETE || it.receiptUnconfirmed
+    }
+}
+
+internal fun flashChatPreview(recent: List<DesktopFlashTransfer>, scope: FlashPeer?): FlashChatPreview {
+    val visible = flashConversation(recent, scope, "")
+    return FlashChatPreview(visible.size, visible.firstOrNull(), recent.count { !it.busy } - visible.size)
+}
+
 internal fun List<FlashPeer>.liveMatch(peer: FlashPeer, now: Long): FlashPeer? =
     firstOrNull { it.expiresAtMs > now && it.sameFlashEndpoint(peer) }
 

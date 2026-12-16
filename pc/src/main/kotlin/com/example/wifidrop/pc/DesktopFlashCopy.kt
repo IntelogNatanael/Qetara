@@ -11,6 +11,18 @@ internal fun flashValidationText(code: String): DesktopText = when (code) {
     else -> flashText("El texto contiene caracteres Unicode no válidos.", "The text contains invalid Unicode characters.")
 }
 
+internal fun flashTransferStatus(entry: DesktopFlashTransfer): String = when {
+    entry.receiptUnconfirmed -> flashCopy("Recibido · sin aviso al emisor", "Received · sender not notified")
+    entry.phase == DesktopFlashPhase.CANCELLED -> flashCopy("Cancelado", "Cancelled")
+    entry.phase == DesktopFlashPhase.REJECTED -> flashCopy("Solicitud rechazada", "Request declined")
+    entry.phase == DesktopFlashPhase.APPROVAL_EXPIRED -> flashCopy("Solicitud caducada", "Request expired")
+    entry.phase == DesktopFlashPhase.UNCONFIRMED -> flashCopy("Entrega sin confirmar", "Delivery unconfirmed")
+    entry.phase == DesktopFlashPhase.FAILED -> if (entry.outgoing) flashCopy("Error de envío", "Send failed")
+        else flashCopy("Error de recepción", "Receive failed")
+    entry.outgoing -> flashCopy("Entrega confirmada", "Delivery confirmed")
+    else -> flashCopy("Recibido", "Received")
+}
+
 internal val localNetworkDeniedText = DesktopText(
     "El sistema impidió la conexión. Revisa si la VPN o el firewall permiten el acceso a la red local.",
     "The system blocked the connection. Check whether your VPN or firewall allows local network access."

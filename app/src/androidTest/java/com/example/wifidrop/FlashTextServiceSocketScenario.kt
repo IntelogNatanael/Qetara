@@ -126,15 +126,25 @@ internal class FlashTextServiceSocketScenario(
                                     "CLOSE" -> {
                                         val state = FlashAndroidRuntime.state.value
                                         check(!state.sendingText && state.engine?.operations?.isEmpty() == true)
-                                        check(state.results.any { it.kind == FlashResultKind.RECEIVED && it.textBody != null })
-                                        check(state.results.any { it.kind == FlashResultKind.DELIVERED && it.textBody != null })
+                                        // A failed host test also asks us to stop. A partial exchange must not report PASS.
+                                        val received = state.results.count { it.kind == FlashResultKind.RECEIVED && it.textBody != null }
+                                        val delivered = state.results.count { it.kind == FlashResultKind.DELIVERED && it.textBody != null }
+                                        val refused = state.results.count {
+                                            it.outgoing && it.isTextMessage && it.kind in setOf(FlashResultKind.FAILED, FlashResultKind.CANCELLED)
+                                        }
+                                        val files = state.results.count { it.kind == FlashResultKind.DELIVERED && !it.isTextMessage }
+                                        result.putInt("texts_received", received)
+                                        result.putInt("texts_delivered", delivered)
+                                        result.putInt("texts_refused", refused)
+                                        check(received == 1 && delivered == 2 && refused == 1 && sentAttachment && files == 1) {
+                                            "Incomplete Flash exchange: received=$received delivered=$delivered refused=$refused files=$files"
+                                        }
                                         check(state.confirmedOperationId == null)
                                         check(state.results.filter { it.textBody != null }.all { result ->
                                             result.peer != null && result.outgoing == (result.kind != FlashResultKind.RECEIVED)
                                         })
-                                        result.putInt("texts_received", state.results.count { it.kind == FlashResultKind.RECEIVED && it.textBody != null })
-                                        result.putInt("texts_delivered", state.results.count { it.kind == FlashResultKind.DELIVERED && it.textBody != null })
                                     }
+                                    "ABORT" -> error("Desktop check stopped before completing the exchange")
                                     else -> error("Unknown fixture command: $command")
                                 }
                             }
@@ -154,11 +164,9 @@ internal class FlashTextServiceSocketScenario(
             }
             val staging = (context.applicationContext as QetaraApplication).flashStaging
             await("outgoing text cleanup") { staging.texts.listFiles()?.isEmpty() == true }
-            val retained = if (sentAttachment) {
-                await("confirmed file cleanup") { !firstAttachment.exists() && FlashAndroidRuntime.state.value.selectedFiles.isEmpty() }
-                result.putBoolean("attachment_confirmed_and_cleaned", true)
-                attach()
-            } else firstAttachment
+            await("confirmed file cleanup") { !firstAttachment.exists() && FlashAndroidRuntime.state.value.selectedFiles.isEmpty() }
+            result.putBoolean("attachment_confirmed_and_cleaned", true)
+            val retained = attach()
             // Restart immediately after the real transfers, while accepted sockets may
             // still be in TIME_WAIT. A fresh identity must not inherit any conversation.
             val intended = checkNotNull(FlashAndroidRuntime.state.value.selectedPeer)
@@ -217,7 +225,9 @@ internal class FlashTextServiceSocketScenario(
                 activity?.finish()
                 if (activated && FlashAndroidRuntime.state.value.phase == FlashAndroidPhase.OFF) FlashAndroidRuntime.update { original }
             }
-            result.putBoolean("process_state_restored", FlashAndroidRuntime.state.value == original)
+            val restored = FlashAndroidRuntime.state.value == original
+            result.putBoolean("process_state_restored", restored)
+            if (!restored) result.putString("result", "FAIL")
             instrumentation.finish(if (result.getString("result") == "PASS") Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
         }
     }

@@ -147,6 +147,27 @@ object DesktopFlashInteractionPreview {
             assertDraft(INITIAL_DRAFT + "\n", "A receipt cleared a later edit")
             check(transport.sentTexts.single() == INITIAL_DRAFT)
         }
+        if (points.has("result")) runCase("inspect-unconfirmed-without-resending") {
+            click("editor")
+            ctrlEnter()
+            await("outgoing text") { transport.sentTexts.size == 1 && !state().sendPending }
+            transport.loseConfirmation()
+            await("unconfirmed result") { !state().busy && state().transfers.single().phase == DesktopFlashPhase.UNCONFIRMED }
+            settle()
+            fun corner(name: String): Int {
+                snapshot(name)
+                return javax.imageio.ImageIO.read(File(output, "$name-${points.width}x${points.height}.png")).getRGB(3, 3)
+            }
+            val normal = corner("unconfirmed")
+            click("result")
+            settle()
+            check(corner("unconfirmed-details") != normal) { "The status shortcut did not open the details" }
+            press(Key.Escape)
+            settle()
+            check(corner("unconfirmed-return") == normal) { "Escape failed to dismiss the details" }
+            assertDraft(INITIAL_DRAFT, "Inspecting a transfer changed the draft")
+            check(transport.sentTexts == listOf(INITIAL_DRAFT) && clipboard.reads == 0)
+        }
         runCase("search-focus-and-escape") {
             receiveText()
             click("editor")
@@ -620,6 +641,12 @@ object DesktopFlashInteractionPreview {
             }
             listener.onState(active)
             batch = emptyList()
+        }
+        fun loseConfirmation() {
+            val operation = checkNotNull(outgoing)
+            listener.onError(FlashError(operation.id, "unconfirmed", "Test interruption"))
+            listener.onState(active)
+            outgoing = null
         }
         fun completeOutgoing() {
             val operation = checkNotNull(outgoing)
