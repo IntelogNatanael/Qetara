@@ -17,6 +17,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,8 +31,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
-/** Counterpart to SessionEmulatorSocketTest. Only loopback, test files and disposable identities. */
-internal class SessionSocketScenario(private val runner: Instrumentation) {
+/** USB control, disposable identities and files. Only session-lan-sockets opts into Wi-Fi payloads. */
+internal class SessionSocketScenario(private val runner: Instrumentation, private val lan: Boolean) {
     private val loopback = InetAddress.getByName("127.0.0.1")
     private val base = runner.targetContext
     private val prefix = "session-qa-" + UUID.randomUUID()
@@ -64,6 +65,7 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
                 val removed = preferences.map { base.deleteSharedPreferences(it) }
                 check(clean && removed.all { it }) { "Could not clear the session fixture" }
                 result.putBoolean("created_fixtures_removed", true)
+                result.putString("transport", if (lan) "LAN_TCP" else "ADB_FORWARDED")
             }
         }
         outcome.exceptionOrNull()?.let { result.putString("error", it.stackTraceToString().take(1800)) }
@@ -72,7 +74,18 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
     }
 
     private suspend fun exercise(input: DataInputStream, output: DataOutputStream) = coroutineScope {
-        check(input.readUTF() == "qetara-test-session-v2")
+        check(input.readUTF() == if (lan) "qetara-test-session-lan-v1" else "qetara-test-session-v2")
+        // Four bytes per address on the USB control stream. Never resolve a name or bind a wildcard.
+        fun readLanAddress(): InetAddress = InetAddress.getByAddress(ByteArray(4).also { input.readFully(it) })
+            .also { check(it.isSiteLocalAddress) }
+        val bind = if (lan) readLanAddress() else loopback
+        val target = if (lan) readLanAddress() else loopback
+        if (lan) {
+            val wifi = checkNotNull(NetworkInterface.getByInetAddress(bind))
+            check(wifi.isUp && !wifi.isLoopback && !wifi.isPointToPoint && bind != target)
+            check(NetworkInterface.getByInetAddress(target) == null)
+        }
+        val host = checkNotNull(target.hostAddress)
         val pcId = input.readUTF()
         val localId = LocalDeviceIdentity.getOrCreate(context)
         val token = FileTransfer.randomToken()
@@ -89,7 +102,7 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
                 isPeerTrusted = { TrustedPeerStore.isTrusted(context, it) },
                 isGlobalLanJoined = { true },
                 isNoiseKeyCompatible = { id, key -> TrustedPeerStore.isNoiseKeyCompatible(context, id, key) },
-                port = 39892, bindAddress = loopback,
+                port = 39892, bindAddress = bind,
                 onStatus = {}, onPeerSeen = { _, _, _, _ -> },
                 onCredentialsRequested = { id, _, label, _, key ->
                     check(id == pcId)
@@ -111,9 +124,9 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
             output.writeUTF(token)
             output.writeUTF(pin)
             output.flush()
-            // This is a desktop clipboard record, independent of the redirected test ports.
+            // Review the clipboard format separately from the transport under test.
             val draft = P2pSessionState("INITIAL", "000000", System.currentTimeMillis() + 180_000,
-                localDeviceIdShort = "qa", connectionTargetIp = "192.168.1.20")
+                localDeviceIdShort = "qa", connectionTargetIp = if (lan) host else "192.168.1.20")
             val edit = draft.editSessionInput(input.readUTF(), SessionInput.PASTE)
             check(edit.feedback?.isError == false && edit.state.editorValues == SessionCredentialDraft(token, pin))
             check(edit.state.token == draft.token && edit.state.pin == draft.pin && edit.state.confirmation == null)
@@ -135,7 +148,6 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
             check(channel.scope == ChatMessageScope.GLOBAL_LAN && channel.text == "Canal desde PC 🌍")
             val pcOffer = (incoming[2] as DecodedChatPayload.FileOffer).offer
             check(pcOffer.senderId == pcId && pcOffer.fileName == "Medición PC.bin" && pcOffer.fileSizeBytes == 131_073L)
-            val host = loopback.hostAddress!!
             val label = "Android QA"
             val peer = FileTransfer.probePeer(host, localId, label, 39893).getOrThrow()
             check(peer.peerId == pcId && peer.sessionActive && peer.globalLanJoined)

@@ -23,7 +23,7 @@ El [ejecutor](../pc/src/test/kotlin/com/example/wifidrop/pc/EmulatorInteractions
 
 El recorrido de descubrimiento se ejecuta dos veces en la suite. Primero se comprueba que Windows conteste por UDP y TCP. En la segunda comprobación, un socket de prueba en Windows recibe el datagrama pero no responde. Android debe terminar la búsqueda sin listar equipos y luego encontrar el identificador y el puerto correctos por TCP al introducir la IP. Se conserva el registro de cada comprobación. Para ejecutar solo esta segunda parte, usa `-PqaDiscovery=manual`.
 
-Los cuatro recorridos usan sockets reales. Las decisiones de consentimiento se ejercitan con acciones de prueba. ADB redirige los puertos 39891 a 39893 para los intercambios de contenido y la prueba de texto usa también el puerto 8989. Desde el emulador, [10.0.2.2 conduce al bucle local del ordenador](https://developer.android.com/studio/run/emulator-networking-address). El recorrido de descubrimiento se ejecuta antes de crear esas redirecciones. Los avisos UDP se dirigen al alias del PC. La difusión a través de un router físico requiere una prueba en esa red.
+Se ejecutan cinco comprobaciones con sockets reales, dos de descubrimiento y tres de intercambio. Las decisiones de consentimiento se ejercitan con acciones de prueba. ADB redirige los puertos 39891 a 39893 para los intercambios de contenido y la prueba de texto usa también el puerto 8989. Desde el emulador, [10.0.2.2 conduce al bucle local del ordenador](https://developer.android.com/studio/run/emulator-networking-address). El recorrido de descubrimiento se ejecuta antes de crear esas redirecciones. Los avisos UDP se dirigen al alias del PC. La difusión a través de un router físico requiere una prueba en esa red.
 
 ### Aislar el efecto de una VPN de laboratorio
 
@@ -81,7 +81,44 @@ adb -s $qaSerial forward --remove tcp:39892
 adb -s $qaSerial reverse --remove tcp:39893
 ```
 
-## Teléfono físico en la misma Wi-Fi: archivos por LAN, control por USB
+## Sesión habitual por Wi-Fi con control por USB
+
+El recorrido `session-lan-sockets` comprueba Chat, Canal y archivos de la sesión habitual con los mismos casos de rechazo, reintento y deduplicación de `session-sockets`. Solo el control de la prueba viaja por USB. Android escucha en su IP privada en TCP 39892 y el PC en la suya en TCP 39893. La prueba intercambia credenciales temporales por el canal de control, compara el contenido en los dos sentidos y usa directorios e identidades de laboratorio. No inicia Flash ni busca otros equipos.
+
+Usa una red local de confianza y dos direcciones IPv4 privadas en la misma subred. Comprueba que los tres puertos estén libres y que no haya otras redirecciones de pruebas. Si el firewall impide el intercambio, registra el resultado. Conserva la configuración de seguridad de los dos equipos.
+
+Para un teléfono con la aplicación oficial, prepara un clon de prueba. Dentro de `android.buildTypes` de `app/build.gradle.kts` añade un bloque `debug` con `applicationIdSuffix = ".lab"` y `versionNameSuffix = "-lab"`. Cambia la etiqueta del manifiesto del clon a **Qetara Laboratorio** para distinguir las copias. Compila los dos APK de depuración y verifica sus identificadores y certificados antes de instalarlos. El ejemplo usa el identificador aislado `io.github.intelognatanael.qetara.lab`. Compila también `:pc:testClasses` antes de iniciar el servidor de control, que espera 90 segundos.
+
+En la primera terminal, con el teléfono de prueba conectado, ejecuta lo siguiente.
+
+```powershell
+$qaSerial = '<serie del teléfono de prueba>'
+$runner = 'io.github.intelognatanael.qetara.lab.test/com.example.wifidrop.ReceivedFileOpenInstrumentation'
+adb -s $qaSerial forward --no-rebind tcp:39891 tcp:39891
+if ($LASTEXITCODE -ne 0) { throw 'El puerto de control no está disponible' }
+try {
+    adb -s $qaSerial shell am instrument -w -r -e scenario session-lan-sockets $runner
+} finally {
+    adb -s $qaSerial forward --remove tcp:39891
+}
+```
+
+En una segunda terminal de PowerShell sin variables previas de pruebas de sesión, especifica las dos direcciones. El cliente rechaza nombres DNS, direcciones públicas, la dirección local como destino y direcciones de red o difusión. Activar a la vez el modo de emulador y este modo detiene la prueba.
+
+```powershell
+$env:QETARA_SESSION_LAN_QA = '1'
+$env:QETARA_SESSION_PC_HOST = '<IPv4 Wi-Fi de Windows>'
+$env:QETARA_SESSION_ANDROID_HOST = '<IPv4 Wi-Fi de Android>'
+try {
+    .\gradlew.bat :pc:test --rerun --tests com.example.wifidrop.pc.SessionEmulatorSocketTest
+} finally {
+    Remove-Item Env:QETARA_SESSION_LAN_QA, Env:QETARA_SESSION_PC_HOST, Env:QETARA_SESSION_ANDROID_HOST
+}
+```
+
+Exige `TRANSPORT LAN_TCP` en la salida de la prueba de escritorio y `transport=LAN_TCP`, `result=PASS` y `created_fixtures_removed=true` en Android. El registro de Gradle se guarda también en `pc/build/test-results/test`. El caso de bucle local continúa utilizando `session-sockets` y `QETARA_SESSION_EMULATOR_QA`, con `ADB_FORWARDED` en ambas salidas.
+
+## Flash por Wi-Fi con control por USB
 
 Usar las IPv4 locales actuales del teléfono y del PC. En este modo solo se reenvía el puerto de control 39891: no crear el forward 39892 ni el reverse 39893 del escenario de emulador. El motor escucha temporalmente en las interfaces locales: TCP 39892 en Android y TCP 39893 en PC. Comprobar que esos puertos estén libres y accesibles entre ambos equipos; si la red o el firewall bloquean la conexión, registrar ese obstáculo sin desactivar el firewall ni cambiar políticas globales.
 
@@ -104,7 +141,7 @@ Remove-Item Env:QETARA_FLASH_ANDROID_HOST
 Remove-Item Env:QETARA_FLASH_EMULATOR_QA
 ```
 
-La variable de activación conserva su nombre histórico también para el teléfono. Exigir las mismas comprobaciones de hashes y resultados del escenario anterior, además de `TRANSPORT LAN_TCP` en JUnit PC y `LAN TCP payload` en la instrumentación. Al terminar, quitar únicamente el forward de control creado para esta sesión:
+La variable de activación conserva su nombre histórico también para el teléfono. Exigir los mismos hashes y resultados del escenario anterior, además de `TRANSPORT LAN_TCP` en Windows y `LAN TCP payload` en Android. Al terminar, quitar únicamente el reenvío de control creado para esta sesión.
 
 ```powershell
 adb -s $qaSerial forward --remove tcp:39891

@@ -4,6 +4,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -19,13 +20,25 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Real WDRP transport against the session-sockets scenario. No user settings or LAN listeners. */
+/** Real WDRP through ADB by default. A separate explicit opt-in allows a pair on a private subnet. */
 class SessionEmulatorSocketTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun chatChannelAndFilesSurviveRefusalRetryAndReconfirmation() {
-        assumeTrue("Requires the isolated session-sockets Android fixture", System.getenv("QETARA_SESSION_EMULATOR_QA") == "1")
+        val usb = System.getenv("QETARA_SESSION_EMULATOR_QA") == "1"
+        val lan = System.getenv("QETARA_SESSION_LAN_QA") == "1"
+        assumeTrue("Requires the isolated Android session fixture", usb || lan)
+        check(usb != lan) { "Select only one session transport" }
         val loopback = InetAddress.getByName("127.0.0.1")
+        val bind = if (lan) sessionLanAddress(System.getenv("QETARA_SESSION_PC_HOST")) else loopback
+        val target = if (lan) sessionLanAddress(System.getenv("QETARA_SESSION_ANDROID_HOST")) else loopback
+        if (lan) {
+            val adapter = checkNotNull(NetworkInterface.getByInetAddress(bind))
+            check(adapter.isUp && !adapter.isLoopback && !adapter.isPointToPoint && !adapter.isVirtual)
+            check(NetworkInterface.getByInetAddress(target) == null)
+            val bits = adapter.interfaceAddresses.single { it.address == bind }.networkPrefixLength.toInt()
+            require(onSessionTestSubnet(bind, target, bits)) { "Expected two hosts on the same private subnet" }
+        }
         val pcId = UUID.randomUUID().toString()
         val identity = DesktopIdentityStore.getOrCreateNoiseIdentity(temporary.newFolder("identity"))
         Socket(loopback, 39891).use { pc ->
@@ -33,21 +46,25 @@ class SessionEmulatorSocketTest {
             val input = DataInputStream(pc.getInputStream())
             val output = DataOutputStream(pc.getOutputStream())
             fun signal(value: String) { output.writeUTF(value); output.flush() }
-            signal("qetara-test-session-v2")
+            signal(if (lan) "qetara-test-session-lan-v1" else "qetara-test-session-v2")
+            if (lan) {
+                output.write(target.address)
+                output.write(bind.address)
+            }
             signal(pcId)
             val androidId = input.readUTF()
             val token = input.readUTF()
             val pin = input.readUTF()
-            signal(desktopConnectionSessionDetails("192.168.1.20", "8988", token, pin))
+            signal(desktopConnectionSessionDetails(if (lan) bind.hostAddress else "192.168.1.20", "8988", token, pin))
             assertEquals("draft-reviewed", input.readUTF())
             println("PASS desktop session copy prepared and checked on Android without applying")
-            val config = SenderConfig(token, pin, "127.0.0.1", 39892, pcId, "Windows QA", 1, identity)
+            val config = SenderConfig(token, pin, target.hostAddress, 39892, pcId, "Windows QA", 1, identity)
             val inbox = CopyOnWriteArrayList<DesktopChatEntry>()
             val received = CopyOnWriteArrayList<File>()
             val startup = CountDownLatch(1)
             val failure = AtomicReference<Throwable?>()
             val server = PcReceiverServer(
-                ReceiverConfig(token, pin, temporary.newFolder("inbox"), 39893, config.clientLabel, 180_000, false, pcId, loopback),
+                ReceiverConfig(token, pin, temporary.newFolder("inbox"), 39893, config.clientLabel, 180_000, false, pcId, bind),
                 identity, isGlobalLanJoined = { true }, onReady = { startup.countDown() },
                 onMessageReceived = { inbox.add(it) }, onFileReceived = { file, _ -> received.add(file) },
                 onTransferError = { failure.compareAndSet(null, it) }
@@ -111,6 +128,7 @@ class SessionEmulatorSocketTest {
                 failure.get()?.let { throw it }
                 checkPeer()
                 signal("done")
+                println(if (lan) "TRANSPORT LAN_TCP" else "TRANSPORT ADB_FORWARDED")
                 println("PASS Android <-> Windows WDRP session, first refusals, explicit approvals and confirmation after files")
                 println("PASS Direct chat at 2000, Channel, file offers, requests, byte-for-byte files, no duplicate receipts")
             } finally {
@@ -120,4 +138,25 @@ class SessionEmulatorSocketTest {
             }
         }
     }
+}
+
+internal fun sessionLanAddress(raw: String?): InetAddress {
+    val parts = requireNotNull(raw).split('.')
+    require(parts.size == 4)
+    val bytes = ByteArray(4) { index ->
+        val octet = parts[index].toInt()
+        require(octet in 0..255 && octet.toString() == parts[index])
+        octet.toByte()
+    }
+    return InetAddress.getByAddress(bytes).also { require(it.isSiteLocalAddress) }
+}
+
+internal fun onSessionTestSubnet(bind: InetAddress, target: InetAddress, bits: Int): Boolean {
+    if (bits !in 8..30 || bind == target || bind.address.size != 4 || target.address.size != 4) return false
+    if (!bind.isSiteLocalAddress || !target.isSiteLocalAddress) return false
+    fun number(ip: InetAddress) = java.nio.ByteBuffer.wrap(ip.address).int
+    val hostMask = -1 ushr bits
+    val host = number(target) and hostMask
+    return host != 0 && host != hostMask &&
+        (number(bind) ushr (32 - bits)) == (number(target) ushr (32 - bits))
 }

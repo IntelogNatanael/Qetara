@@ -20,6 +20,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
     private var localizationRelease = false
     private var localizationExpectedLanguage: String? = null
     private var sessionSockets = false
+    private var sessionLan = false
     private var flashSockets = false
     private var flashUdp = false
     private var emulatorDiscovery: Bundle? = null
@@ -42,6 +43,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         localizationRelease = arguments?.getString("scenario") == "localization-release"
         localizationExpectedLanguage = arguments?.getString("expected-language")
         sessionSockets = arguments?.getString("scenario") == "session-sockets"
+        sessionLan = arguments?.getString("scenario") == "session-lan-sockets"
         flashSockets = arguments?.getString("scenario") == "flash-sockets"
         flashUdp = arguments?.getString("scenario") == "flash-udp"
         emulatorDiscovery = arguments?.takeIf { it.getString("scenario") == "flash-emulator-discovery" }
@@ -72,8 +74,8 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
             LocalizationInstrumentationScenario(this, localizationExpectedLanguage).run()
             return
         }
-        if (sessionSockets) {
-            SessionSocketScenario(this).run()
+        if (sessionSockets || sessionLan) {
+            SessionSocketScenario(this, sessionLan).run()
             return
         }
         if (flashTextServiceSockets) {
