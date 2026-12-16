@@ -134,8 +134,8 @@ internal fun desktopChatCompletionFeedback(
 } else {
     DesktopChatCompletionFeedback(
         DesktopTaskPhase.IDLE,
-        if (visibleKey == desktopConversationKey(DesktopChatScope.GLOBAL_LAN)) "Conversación del Canal Wi-Fi."
-        else "Escribe un mensaje para este equipo.",
+        if (visibleKey == desktopConversationKey(DesktopChatScope.GLOBAL_LAN)) desktopCopy("Conversación del Canal Wi-Fi.", "Wi-Fi channel conversation.")
+        else desktopCopy("Escribe un mensaje para este equipo.", "Write a message to this device."),
         "$recipientLabel: $status"
     )
 }

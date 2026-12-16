@@ -75,7 +75,7 @@ class SessionEmulatorSocketTest {
                 fun channel(payload: String) = sendMessageToPeer(payload, DesktopChatScope.GLOBAL_LAN, config)
                 listOf(assertFails { direct() }, assertFails { share() }).forEach { error ->
                     assertTrue(error.message.orEmpty().contains("confirmacion_host_requerida"), error.toString())
-                    assertTrue(actionableDesktopError(error).contains("huella"))
+                    assertTrue(actionableDesktopError(error).contains(desktopCopy("huella", "fingerprint")))
                 }
                 signal("refused")
                 assertEquals("retry", input.readUTF())

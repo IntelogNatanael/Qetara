@@ -101,8 +101,8 @@ internal fun DesktopFlashPanel(
     var retainedSelection by remember(controller) { mutableStateOf(draftValue.selection) }
     var enterHeld by remember { mutableStateOf(false) }
     var shortcutArmed by remember { mutableStateOf<Pair<FlashPeer, Long>?>(null) }
-    var pasteFeedback by remember(controller) { mutableStateOf<DesktopFlashText?>(null) }
-    var statusFeedback by remember(controller) { mutableStateOf<DesktopFlashText?>(null) }
+    var pasteFeedback by remember(controller) { mutableStateOf<DesktopText?>(null) }
+    var statusFeedback by remember(controller) { mutableStateOf<DesktopText?>(null) }
     val draftBytes = remember(state.textDraft) { state.textDraft.toByteArray(Charsets.UTF_8).size }
     val canEdit = state.session.active
     val canSubmit = canEdit && !state.busy && selected != null
@@ -769,7 +769,7 @@ internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, 
                 localAddresses.isEmpty() -> Text(flashCopy("No hay una dirección local disponible. Comprueba tu conexión Wi-Fi o Ethernet.", "No local address available. Check your Wi-Fi or Ethernet connection."), style = MaterialTheme.typography.body2, color = qetaraMuted)
                 else -> {
                     localAddresses.distinct().forEach { address ->
-                        DesktopAddressRow(interfaceLabels[address], address, state.session.port.toString(), flash = true)
+                        DesktopAddressRow(interfaceLabels[address], address, state.session.port.toString())
                     }
                     Text(flashCopy("La otra persona puede usarla en Buscar por IP.", "The other person can use it in Search by IP."), style = MaterialTheme.typography.caption, color = qetaraMuted)
                 }
@@ -782,7 +782,7 @@ internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, 
 
 @Composable
 private fun FlashEntryDialog(entry: DesktopFlashTransfer, controller: DesktopFlashController, onDismiss: () -> Unit) {
-    var copyFeedback by remember(entry.id) { mutableStateOf<Pair<DesktopFlashText, Boolean>?>(null) }
+    var copyFeedback by remember(entry.id) { mutableStateOf<Pair<DesktopText, Boolean>?>(null) }
     FlashModal(if (entry.textBody != null) flashEntryTitle(entry) else flashCopy("Detalle de transferencia", "Transfer details"), onDismiss) {
         if (entry.textBody == null) SelectionContainer { Text(entry.fileName, style = MaterialTheme.typography.subtitle1) }
         Text((if (entry.outgoing) flashCopy("Para ", "To ") else flashCopy("De ", "From ")) + entry.peerLabel + " · " + formatBytes(entry.totalBytes), style = MaterialTheme.typography.body2, color = qetaraMuted)

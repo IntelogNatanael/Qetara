@@ -6,6 +6,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopWorkspaceFeedbackTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test
     fun collapsedDiscoveryKeepsASelectedDestinationBeyondTheFirstEight() {
         val peers = (1..10).map(::peer)

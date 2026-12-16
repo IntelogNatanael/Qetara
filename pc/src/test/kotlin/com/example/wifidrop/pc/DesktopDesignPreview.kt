@@ -47,11 +47,13 @@ object DesktopDesignPreview {
         val output = File(args.getOrElse(0) { ".local/design-review" }).absoluteFile
         check(output.isDirectory || output.mkdirs()) { "Cannot create design preview output" }
         val requested = args.getOrElse(1) { "all" }
+        val requestedLocale = args.getOrElse(2) { "" }
+        require(requestedLocale in listOf("", "es", "en"))
+        if (requestedLocale.isNotBlank()) Locale.setDefault(Locale.forLanguageTag(requestedLocale))
         if (requested == "interactions") {
             // Measured in the production scene at density 1. Use capture mode to inspect
             // intentional layout changes before updating interaction coordinates.
-            Locale.setDefault(Locale.forLanguageTag("es"))
-            DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run"))
+            DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run", requestedLocale.ifBlank { "es" }))
             val points = listOf(
                 "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,348],"latest":[940,694],"reply":[1042,381],"receiverChoice":[422,402],"manual":[730,524],"copyText":[375,301],"alternative":[415,447],"move":[762,494]}""",
                 "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,310],"manual":[554,434],"viewText":[159,407],"latest":[441,523],"reply":[679,442],"alternative":[205,352],"move":[590,403],"copyText":[198,212]}"""
@@ -62,9 +64,6 @@ object DesktopDesignPreview {
             }
             return
         }
-        val requestedLocale = args.getOrElse(2) { "" }
-        require(requestedLocale in listOf("", "es", "en"))
-        if (requestedLocale.isNotBlank()) Locale.setDefault(Locale.forLanguageTag(requestedLocale))
         val fontScale = args.getOrNull(3)?.toFloatOrNull() ?: 1f
         require(fontScale in 1f..2f)
         val standalone = args.getOrNull(4)?.toBooleanStrictOrNull() ?: false
@@ -297,16 +296,16 @@ object DesktopDesignPreview {
                 }, onDraftChange = {},
                 attachmentPath = if (scenario in listOf("channel-receiver-off", "channel-ready")) state.filePaths.first() else "",
                 onChooseAttachment = {}, onClearAttachment = {}, messages = sample,
-                status = if (direct) "El otro equipo confirmó la recepción." else if (queued) "2 solicitudes del canal pendientes." else "Conversación del Canal Wi-Fi.",
-                messagePhase = DesktopTaskPhase.IDLE, discoveryStatus = "1 equipo disponible.",
+                status = if (direct) desktopCopy("El otro equipo confirmó la recepción.", "The other device confirmed receipt.") else if (queued) desktopCopy("2 solicitudes del canal pendientes.", "2 channel requests pending.") else desktopCopy("Conversación del Canal Wi-Fi.", "Wi-Fi channel conversation."),
+                messagePhase = DesktopTaskPhase.IDLE, discoveryStatus = desktopCopy("1 equipo disponible.", "1 device available."),
                 discoveryPhase = DesktopTaskPhase.IDLE, onRefreshLan = {}, onSend = {},
                 autoDownloadChannelFiles = queued, onAutoDownloadChannelFilesChange = {},
                 onDownloadChannelFileOffer = {}, credentialsReady = true,
                 receiverActive = scenario !in listOf("channel-receiver-off", "channel-text-only"),
                 onOpenReceive = openReceive,
                 channelRequestStatuses = if (queued) mapOf(
-                    DesktopChannelOfferKey("192.0.2.20", "first") to DesktopChannelRequestStatus(DesktopChannelRequestPhase.REQUESTING, "Solicitando el archivo…"),
-                    DesktopChannelOfferKey("192.0.2.20", "second") to DesktopChannelRequestStatus(DesktopChannelRequestPhase.QUEUED, "Solicitud en cola.")
+                    DesktopChannelOfferKey("192.0.2.20", "first") to DesktopChannelRequestStatus(DesktopChannelRequestPhase.REQUESTING, desktopCopy("Solicitando el archivo…", "Requesting file…")),
+                    DesktopChannelOfferKey("192.0.2.20", "second") to DesktopChannelRequestStatus(DesktopChannelRequestPhase.QUEUED, desktopCopy("Solicitud en cola.", "Request queued."))
                 ) else emptyMap()
             )
         }
@@ -327,32 +326,32 @@ object DesktopDesignPreview {
             localEndpoints = listOf(LocalNetworkEndpoint("LAN", "192.0.2.10", 0)),
             peers = if (selected) listOf(DesktopLanPeer("preview-peer", "Android 02", "192.0.2.20", true, true, false, 0L)) else emptyList(),
             discoveryPhase = DesktopTaskPhase.IDLE,
-            discoveryStatus = if (selected) "Equipos detectados: 1."
-                else "Busca los equipos Qetara cercanos para elegir un destino.",
-            receiverPhase = DesktopTaskPhase.IDLE, receiverStatus = "Recepción desactivada.",
+            discoveryStatus = if (selected) desktopCopy("Equipos detectados: 1.", "1 device found.")
+                else desktopCopy("Busca los equipos Qetara cercanos para elegir un destino.", "Find nearby Qetara devices to choose a recipient."),
+            receiverPhase = DesktopTaskPhase.IDLE, receiverStatus = desktopCopy("Recepción desactivada.", "Receiving off."),
             sendingPhase = DesktopTaskPhase.IDLE,
-            sendingStatus = if (selected) "${selectedFiles.size} archivos listos para enviar."
-                else "Elige uno o varios archivos para compartir.",
+            sendingStatus = if (selected) desktopCopy("${selectedFiles.size} archivos listos para enviar.", "${selectedFiles.size} files ready to send.")
+                else desktopCopy("Elige uno o varios archivos para compartir.", "Select one or more files to share."),
             sendingProgress = null, receivingProgress = null,
             // Same missing-input issues and ordering as production's token/PIN/file/host validation.
             receiverIssues = if (selected) emptyList() else listOf(
-                "Crea una sesión o escribe el código del equipo receptor.",
-                "Escribe el PIN de 6 dígitos del equipo receptor."
+                desktopCopy("Crea una sesión o escribe el código del equipo receptor.", "Create a session or enter the receiving device’s code."),
+                desktopCopy("Escribe el PIN de 6 dígitos del equipo receptor.", "Enter the receiving device’s 6-digit PIN.")
             ),
             sendIssues = if (selected) emptyList() else listOf(
-                "Crea una sesión o escribe el código del equipo receptor.",
-                "Escribe el PIN de 6 dígitos del equipo receptor.",
-                "Selecciona al menos un archivo.",
-                "Busca un equipo receptor o escribe su IP."
+                desktopCopy("Crea una sesión o escribe el código del equipo receptor.", "Create a session or enter the receiving device’s code."),
+                desktopCopy("Escribe el PIN de 6 dígitos del equipo receptor.", "Enter the receiving device’s 6-digit PIN."),
+                desktopCopy("Selecciona al menos un archivo.", "Select at least one file."),
+                desktopCopy("Busca un equipo receptor o escribe su IP.", "Find a receiving device or enter its IP.")
             ),
             credentialsReady = selected, isFileDragActive = false,
             transfers = emptyList(), notice = null,
-            sessionRemaining = if (selected) "30 min" else "Sin sesión",
+            sessionRemaining = if (selected) "30 min" else desktopCopy("Sin sesión", "No session"),
             identityFingerprint = "3f1c 7a20 94d8 0b5e a612 2d80 fbc4 719e"
         )
         return when (scenario) {
             "channel-ready", "channel-queued", "channel-close" -> base.copy(
-                receiverPhase = DesktopTaskPhase.RUNNING, receiverStatus = "Recepción activa.",
+                receiverPhase = DesktopTaskPhase.RUNNING, receiverStatus = desktopCopy("Recepción activa.", "Receiving on."),
                 receivingProgress = if (scenario == "channel-close") .4f else null
             )
             "selected-many" -> base.copy(
@@ -363,12 +362,12 @@ object DesktopDesignPreview {
             )
             "send-needs-input" -> base.copy(
                 host = "", sendingPhase = DesktopTaskPhase.ERROR,
-                sendingStatus = "El equipo no responde. Activa Recibir en el otro equipo y comprueba la misma red y puerto.",
-                sendIssues = listOf("Busca un equipo receptor o escribe su IP.")
+                sendingStatus = actionableDesktopError(java.net.ConnectException()),
+                sendIssues = listOf(desktopCopy("Busca un equipo receptor o escribe su IP.", "Find a receiving device or enter its IP."))
             )
-            "receive-starting" -> base.copy(receiverPhase = DesktopTaskPhase.STARTING, receiverStatus = "Iniciando receptor en puerto 8988…")
-            "receive-stopping" -> base.copy(receiverPhase = DesktopTaskPhase.STOPPING, receiverStatus = "Deteniendo receptor…")
-            "receive-expired" -> base.copy(receiverStatus = "La sesión terminó. Activa Recibir para iniciar otra sesión.", sessionRemaining = "Sin sesión")
+            "receive-starting" -> base.copy(receiverPhase = DesktopTaskPhase.STARTING, receiverStatus = desktopCopy("Iniciando receptor en puerto 8988…", "Starting receiver on port 8988…"))
+            "receive-stopping" -> base.copy(receiverPhase = DesktopTaskPhase.STOPPING, receiverStatus = desktopCopy("Deteniendo receptor…", "Stopping receiver…"))
+            "receive-expired" -> base.copy(receiverStatus = desktopCopy("La sesión terminó. Activa Recibir para iniciar otra sesión.", "Session ended. Turn on receiving to start another session."), sessionRemaining = desktopCopy("Sin sesión", "No session"))
             else -> base
         }
     }

@@ -3,6 +3,8 @@ package com.example.wifidrop.pc
 import kotlin.test.*
 
 class DesktopChannelRequestsTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     private fun key(id: String, peer: String = "192.0.2.1") = DesktopChannelOfferKey(peer, id)
 
     @Test

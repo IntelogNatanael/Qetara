@@ -8,6 +8,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopFilesInspectionTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test
     fun movingASelectedFileIdentifiesItsNameAndHowToRecover() {
         val root = Files.createTempDirectory("qetara-inspection-").toFile()

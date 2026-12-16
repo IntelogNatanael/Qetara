@@ -75,13 +75,19 @@ Revisamos las pantallas de [Flash en español](https://www.figma.com/design/KRV4
 
 ![Antes de enviar el lote se indica el equipo y el número de archivos](images/pc-compartir-grupo-es.png)
 
+La aplicación de escritorio utiliza el idioma del sistema. La navegación, los estados de recepción y búsqueda, los errores y los controles de sesión y de archivos siguen la misma selección de español o inglés que Flash. Los textos escritos por los participantes y los nombres de archivo se conservan. El formato de red no depende del idioma. Esta revisión se centra en la interfaz gráfica.
+
+| Flash en inglés | Compartir en inglés |
+| --- | --- |
+| ![Flash y la navegación de la aplicación comparten idioma](images/pc-flash-en.png) | ![La selección y los datos de sesión aparecen en inglés](images/pc-compartir-en.png) |
+
 ### Cómo repetir el recorrido de escritorio
 
 ```powershell
 .\gradlew.bat -PqetaraDesktopOnly=true "-PpreviewScenario=interactions" "-PpreviewOutput=.local/desktop-ux" :protocol:test :pc:test :pc:designPreview
 ```
 
-Se superaron 179 pruebas de escritorio y 83 de protocolo. Se habilitan por separado tres pruebas con emulador y una de descubrimiento UDP en una LAN física. Los 29 recorridos de interfaz incluyen cinco de navegación, Chat, Canal, archivos y aprobación, además de doce de Flash por cada tamaño. Los recorridos envían eventos de puntero y teclado a escenas de Compose fuera de pantalla. Así se reprodujo y corrigió un fallo al pulsar Responder con el editor oculto en modo compacto. Las escenas no prueban la integración con el gestor de ventanas del sistema ni la entrega por red.
+Se superaron 183 pruebas de escritorio y 83 de protocolo. Se habilitan por separado tres pruebas con emulador y una de descubrimiento UDP en una LAN física. Los 29 recorridos de interfaz se repitieron en español e inglés. Incluyen cinco de navegación, Chat, Canal, archivos y aprobación, además de doce de Flash por cada tamaño. Para reproducir la segunda serie añade `-PpreviewLocale=en` y cambia el directorio de salida. Los recorridos envían eventos de puntero y teclado a escenas de Compose fuera de pantalla. Así se reprodujo y corrigió un fallo al pulsar Responder con el editor oculto en modo compacto. Las escenas no prueban la integración con el gestor de ventanas del sistema ni la entrega por red.
 
 ## Entre Android y escritorio
 

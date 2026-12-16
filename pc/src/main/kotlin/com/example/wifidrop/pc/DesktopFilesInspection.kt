@@ -12,10 +12,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal enum class DesktopSelectedFileProblem(val description: String) {
-    MISSING("Ya no está disponible"),
-    NOT_FILE("No es un archivo"),
-    UNREADABLE("No se puede leer")
+internal enum class DesktopSelectedFileProblem(private val label: DesktopText) {
+    MISSING(DesktopText("Ya no está disponible", "No longer available")),
+    NOT_FILE(DesktopText("No es un archivo", "Not a file")),
+    UNREADABLE(DesktopText("No se puede leer", "Unreadable"));
+
+    val description get() = label.resolve()
 }
 
 internal data class DesktopSelectedFileInfo(
@@ -32,10 +34,10 @@ internal data class DesktopFilesInspection(
     private val byFile: Map<File, DesktopSelectedFileInfo> = details.orEmpty().associateBy { it.file.absoluteFile.normalize() }
     fun detailFor(file: File): DesktopSelectedFileInfo? = byFile[file.absoluteFile.normalize()]
     val sendIssue: String? get() = when {
-        files.isEmpty() -> "Selecciona al menos un archivo."
-        details == null -> "Comprobando los archivos seleccionados…"
+        files.isEmpty() -> desktopCopy("Selecciona al menos un archivo.", "Select at least one file.")
+        details == null -> desktopCopy("Comprobando los archivos seleccionados…", "Checking selected files…")
         else -> details.firstOrNull { it.problem != null }?.let { info ->
-            "${info.file.name}: ${info.problem!!.description.lowercase()}. Revisa el archivo o quítalo de la selección."
+            desktopCopy("${info.file.name}: ${info.problem!!.description.lowercase()}. Revisa el archivo o quítalo de la selección.", "${info.file.name} · ${info.problem!!.description}. Check the file or remove it from your selection.")
         }
     }
 }

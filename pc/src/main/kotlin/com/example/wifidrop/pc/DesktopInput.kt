@@ -20,10 +20,10 @@ internal fun desktopNumber(text: String, range: IntRange): Int? {
 }
 
 internal fun desktopChatDropIssue(files: List<File>, attachmentPath: String): String? = when {
-    files.size != 1 -> "Adjunta un solo archivo en Mensajes. Para enviar un lote usa Compartir o Flash."
+    files.size != 1 -> desktopCopy("Adjunta un solo archivo en Mensajes. Para enviar un lote usa Compartir o Flash.", "Attach one file in Messages. Use Share or Flash to send a batch.")
     attachmentPath.isNotBlank() && File(attachmentPath) != files.single() ->
-        "Hay un adjunto en el borrador. Usa Cambiar para sustituirlo o Quitar para retirarlo."
-    inspectDesktopSelectedFile(files.single()).problem != null -> "Suelta un archivo que se pueda leer."
+        desktopCopy("Hay un adjunto en el borrador. Usa Cambiar para sustituirlo o Quitar para retirarlo.", "This draft already has an attachment. Select Change to replace it or Remove to take it out.")
+    inspectDesktopSelectedFile(files.single()).problem != null -> desktopCopy("Suelta un archivo que se pueda leer.", "Drop a readable file here.")
     else -> null
 }
 
@@ -31,8 +31,8 @@ internal fun desktopChatDropIssue(files: List<File>, attachmentPath: String): St
 internal fun desktopMessageIssue(draft: String): String? {
     val excess = draft.trim().length - MAX_MESSAGE_CHARS
     if (excess <= 0) return null
-    return if (excess == 1) "El mensaje supera el límite por 1 carácter. Acórtalo para enviar."
-        else "El mensaje supera el límite por $excess caracteres. Acórtalo para enviar."
+    return if (excess == 1) desktopCopy("El mensaje supera el límite por 1 carácter. Acórtalo para enviar.", "This message is 1 character over the limit. Shorten it to send.")
+        else desktopCopy("El mensaje supera el límite por $excess caracteres. Acórtalo para enviar.", "This message is $excess characters over the limit. Shorten it to send.")
 }
 
 internal fun desktopMessageBlocker(
@@ -48,15 +48,15 @@ internal fun desktopMessageBlocker(
 ): String? = when {
     desktopMessageIssue(draft) != null -> desktopMessageIssue(draft)
     attachment.files.isNotEmpty() && attachment.sendIssue != null -> attachment.sendIssue
-    !credentialsReady -> "Completa el código de sesión y el PIN en ambos equipos."
+    !credentialsReady -> desktopCopy("Completa el código de sesión y el PIN en ambos equipos.", "Enter the session code and PIN on both devices.")
     connectionIssue != null -> connectionIssue
-    scope == DesktopChatScope.GLOBAL_LAN && !channelJoined -> "Únete al canal para publicar."
-    scope == DesktopChatScope.DIRECT && selectedPeer == null -> "Elige con quién quieres conversar."
+    scope == DesktopChatScope.GLOBAL_LAN && !channelJoined -> desktopCopy("Únete al canal para publicar.", "Join the channel to post.")
+    scope == DesktopChatScope.DIRECT && selectedPeer == null -> desktopCopy("Elige con quién quieres conversar.", "Choose a device to chat with.")
     scope == DesktopChatScope.DIRECT && selectedPeer?.let(::desktopConversationPeerId) == null ->
-        "Busca equipos para identificar al destinatario."
-    scope == DesktopChatScope.DIRECT && !hasTarget -> "Equipo sin conexión. Puedes seguir escribiendo o volver a buscarlo."
+        desktopCopy("Busca equipos para identificar al destinatario.", "Find devices to identify your recipient.")
+    scope == DesktopChatScope.DIRECT && !hasTarget -> desktopCopy("Equipo sin conexión. Puedes seguir escribiendo o volver a buscarlo.", "This device is offline. Keep writing or search again.")
     scope == DesktopChatScope.GLOBAL_LAN && attachment.files.isNotEmpty() && !receiverActive ->
         desktopChannelPublicationIssue(scope, true, false)
-    !hasTarget -> "Busca equipos que se hayan unido al Canal Wi-Fi."
+    !hasTarget -> desktopCopy("Busca equipos que se hayan unido al Canal Wi-Fi.", "Find devices that have joined the Wi-Fi channel.")
     else -> null
 }

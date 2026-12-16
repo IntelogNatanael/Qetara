@@ -3,6 +3,8 @@ package com.example.wifidrop.pc
 import kotlin.test.*
 
 class DesktopConnectionNetworkTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test
     fun physicalWifiAndEthernetPrecedeExplicitVpn() {
         assertEquals(DesktopConnectionInterface("Wi-Fi", 0), desktopConnectionInterface("wlan0", "Intel Wi-Fi", false))

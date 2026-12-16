@@ -39,11 +39,11 @@ internal class DesktopChannelRequestQueue<T>(private val capacity: Int = 32, pri
             return DesktopChannelEnqueueResult.DUPLICATE
         }
         if (pending.size >= capacity) {
-            record(key, DesktopChannelRequestPhase.MANUAL, "Cola llena. Usa Descargar cuando termine una solicitud.")
+            record(key, DesktopChannelRequestPhase.MANUAL, desktopCopy("Cola llena. Usa Descargar cuando termine una solicitud.", "Queue full. Choose Download when another request finishes."))
             return DesktopChannelEnqueueResult.FULL
         }
         pending[key] = DesktopChannelRequestWork(key, value, automatic, generation)
-        record(key, DesktopChannelRequestPhase.QUEUED, "Solicitud en cola.")
+        record(key, DesktopChannelRequestPhase.QUEUED, desktopCopy("Solicitud en cola.", "Request queued."))
         return DesktopChannelEnqueueResult.QUEUED
     }
 
@@ -52,7 +52,7 @@ internal class DesktopChannelRequestQueue<T>(private val capacity: Int = 32, pri
         val key = pending.keys.firstOrNull() ?: return null
         return pending.remove(key)!!.also {
             active = it
-            record(key, DesktopChannelRequestPhase.REQUESTING, "Solicitando el archivo…")
+            record(key, DesktopChannelRequestPhase.REQUESTING, desktopCopy("Solicitando el archivo…", "Requesting file…"))
         }
     }
 
@@ -62,15 +62,15 @@ internal class DesktopChannelRequestQueue<T>(private val capacity: Int = 32, pri
         active = null
         if (work.generation != generation || work.cancellation.isCancelled) return false
         if (error == null) {
-            record(work.key, DesktopChannelRequestPhase.REQUESTED, "Solicitud aceptada. La recepción se confirma en Recibir.")
+            record(work.key, DesktopChannelRequestPhase.REQUESTED, desktopCopy("Solicitud aceptada. La recepción se confirma en Recibir.", "Request accepted. Check Receive for delivery."))
         } else {
-            record(work.key, DesktopChannelRequestPhase.MANUAL, "$error Usa Descargar para volver a intentarlo.")
+            record(work.key, DesktopChannelRequestPhase.MANUAL, desktopCopy("$error Usa Descargar para volver a intentarlo.", "$error Choose Download to try again."))
         }
         return true
     }
 
     fun cancelAutomatic() {
-        val reason = "Descarga automática desactivada. Puedes solicitar el archivo con Descargar."
+        val reason = desktopCopy("Descarga automática desactivada. Puedes solicitar el archivo con Descargar.", "Automatic download is off. Choose Download to request the file.")
         val keys = pending.filterValues { it.automatic }.keys.toList()
         keys.forEach { key ->
             pending.remove(key)
@@ -106,7 +106,7 @@ internal class DesktopChannelRequestQueue<T>(private val capacity: Int = 32, pri
 internal fun desktopChannelPublicationIssue(
     scope: DesktopChatScope, hasAttachment: Boolean, receiverActive: Boolean
 ): String? = if (scope == DesktopChatScope.GLOBAL_LAN && hasAttachment && !receiverActive) {
-    "Para publicar un archivo, activa Recibir con una sesión vigente. Puedes quitar el adjunto y enviar sólo el texto."
+    desktopCopy("Para publicar un archivo, activa Recibir con una sesión vigente. Puedes quitar el adjunto y enviar sólo el texto.", "To post a file, turn on receiving with an active session. You can remove the attachment and send just the text.")
 } else null
 
 internal fun desktopExitNeedsConfirmation(

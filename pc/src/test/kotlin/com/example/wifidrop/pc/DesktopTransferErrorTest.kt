@@ -13,6 +13,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesktopTransferErrorTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test fun deniedSocketAccessExplainsLocalNetworkPolicyInsteadOfFolderPermissions() {
         for (error in listOf(
             SocketException("Permission denied: connect"),

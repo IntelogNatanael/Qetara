@@ -1,26 +1,18 @@
 package com.example.wifidrop.pc
 
-import java.util.Locale
-
-/** Keep controller copy unresolved so retained errors/results follow the current desktop language. */
-internal data class DesktopFlashText(val spanish: String, val english: String) {
-    fun resolve(locale: Locale = Locale.getDefault()): String =
-        if (locale.language == "es") spanish else english
-}
-
-internal fun flashText(es: String, en: String) = DesktopFlashText(es, en)
-internal fun flashCopy(es: String, en: String): String = flashText(es, en).resolve()
+internal fun flashText(es: String, en: String) = DesktopText(es, en)
+internal fun flashCopy(es: String, en: String): String = desktopCopy(es, en)
 
 internal fun flashFileCount(count: Int): String =
     if (count == 1) flashCopy("1 archivo", "1 file") else flashCopy("$count archivos", "$count files")
 
-internal fun flashValidationText(code: String): DesktopFlashText = when (code) {
+internal fun flashValidationText(code: String): DesktopText = when (code) {
     "text_too_large" -> flashText("El texto no puede superar 16 KiB (16 384 bytes).", "Text cannot exceed 16 KiB (16,384 bytes).")
     else -> flashText("El texto contiene caracteres Unicode no válidos.", "The text contains invalid Unicode characters.")
 }
 
 /** Transport codes are stable; never expose the protocol's Spanish diagnostic or remote text as UI. */
-internal fun flashFailureText(code: String, message: Boolean = false): DesktopFlashText = when (code) {
+internal fun flashFailureText(code: String, message: Boolean = false): DesktopText = when (code) {
     "discovery_failed" -> flashText("No se pudo buscar esa dirección. Comprueba la IP, la red y que Flash esté activo en el otro equipo.", "Could not search that address. Check the IP, network and that Flash is active on the other device.")
     "cancelled" -> flashText("Transferencia cancelada.", "Transfer cancelled.")
     "rejected" -> flashText("La transferencia no fue aprobada en ambos equipos.", "The transfer was not approved on both devices.")

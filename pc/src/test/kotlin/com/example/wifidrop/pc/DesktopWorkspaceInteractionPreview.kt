@@ -21,14 +21,16 @@ import org.jetbrains.skia.EncodedImageFormat
 object DesktopWorkspaceInteractionPreview {
     @JvmStatic
     fun main(args: Array<String>) {
-        Locale.setDefault(Locale.forLanguageTag("es"))
+        val language = args.getOrElse(2) { "es" }
+        require(language in listOf("es", "en"))
+        Locale.setDefault(Locale.forLanguageTag(language))
         val output = File(args.firstOrNull() ?: ".local/desktop-ux").absoluteFile
         check(output.isDirectory || output.mkdirs())
         val capture = args.getOrNull(1) == "capture"
         val file = File(output, "Notas de ejemplo.txt").apply { writeText("Prueba local.\n") }
         val other = File(output, "Datos.csv").apply { writeText("mes,valor\n1,10\n") }
         val initial = DesktopDesignPreview.workspaceFixture(listOf(file, other), "selected")
-        var state by mutableStateOf(initial.copy(receiverPhase = DesktopTaskPhase.RUNNING, receiverStatus = "Recepción activa."))
+        var state by mutableStateOf(initial.copy(receiverPhase = DesktopTaskPhase.RUNNING, receiverStatus = desktopCopy("Recepción activa.", "Receiving on.")))
         val recipient = state.peers.first()
         var scope by mutableStateOf(DesktopChatScope.DIRECT)
         var joined by mutableStateOf(false)
@@ -51,8 +53,8 @@ object DesktopWorkspaceInteractionPreview {
             onOpenFlash = { flash = true }, onLeaveFlash = { flash = false },
             onChatVisibilityChange = { chatVisible = it },
             onRemoveFile = { removed -> state = state.copy(filePaths = state.filePaths.filterNot { it == removed.absolutePath }) },
-            onSend = { fileSends++; state = state.copy(sendingPhase = DesktopTaskPhase.RUNNING, sendingStatus = "Enviando…") },
-            onCancelSend = { state = state.copy(sendingPhase = DesktopTaskPhase.IDLE, sendingStatus = "Envío cancelado.",
+            onSend = { fileSends++; state = state.copy(sendingPhase = DesktopTaskPhase.RUNNING, sendingStatus = desktopCopy("Enviando…", "Sending…")) },
+            onCancelSend = { state = state.copy(sendingPhase = DesktopTaskPhase.IDLE, sendingStatus = desktopCopy("Envío cancelado.", "Sending cancelled."),
                 sendingOutcome = DesktopSendOutcome.CANCELLED) }
         )
         val scene = onEdt {
@@ -68,8 +70,8 @@ object DesktopWorkspaceInteractionPreview {
                                 onSelectDirectPeer = {}, globalLanJoined = joined, draft = draft, onDraftChange = { draft = it },
                                 attachmentPath = attached, onChooseAttachment = { attached = file.absolutePath },
                                 onClearAttachment = { attached = "" }, messages = messages,
-                                status = "Mensaje de prueba", messagePhase = if (active) DesktopTaskPhase.RUNNING else DesktopTaskPhase.IDLE,
-                                discoveryStatus = "1 equipo disponible.", discoveryPhase = DesktopTaskPhase.IDLE,
+                                status = desktopCopy("Mensaje de prueba", "Test message"), messagePhase = if (active) DesktopTaskPhase.RUNNING else DesktopTaskPhase.IDLE,
+                                discoveryStatus = desktopCopy("1 equipo disponible.", "1 device available."), discoveryPhase = DesktopTaskPhase.IDLE,
                                 onRefreshLan = { refreshes++ }, onSend = { sent++; active = true },
                                 autoDownloadChannelFiles = automatic, onAutoDownloadChannelFilesChange = { automatic = it },
                                 onDownloadChannelFileOffer = {}, onCancelSend = { cancelled++; active = false },

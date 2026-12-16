@@ -4,6 +4,8 @@ import org.junit.Test
 import kotlin.test.*
 
 class DesktopInputTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test fun selectionRequiresReselectingAfterAnAddressChangesOrGetsReused() {
         val peer = DesktopLanPeer("ana", "Móvil", "10.1.2.3", true, true, false, 25)
         assertNull(desktopDestinationIssue(peer.ip, peer, listOf(peer.copy(label = "Otro nombre"))))

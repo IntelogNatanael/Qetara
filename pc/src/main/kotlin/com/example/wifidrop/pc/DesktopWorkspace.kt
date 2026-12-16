@@ -109,12 +109,21 @@ internal data class DesktopWorkspaceActions(
     val onRemoveFile: (File) -> Unit = {}
 )
 
-internal enum class WorkspaceTab(val label: String, val title: String, val subtitle: String, val glyph: WorkspaceGlyph) {
-    SHARE("Compartir", "Compartir archivos", "Elige archivos y un equipo de tu red.", WorkspaceGlyph.SHARE),
-    RECEIVE("Recibir", "Recibir archivos", "Activa la recepción y comparte tu sesión.", WorkspaceGlyph.RECEIVE),
-    CHAT("Mensajes", "Mensajes", "Conversa con los equipos de tu sesión.", WorkspaceGlyph.CHAT),
-    ACTIVITY("Actividad", "Actividad", "El registro de esta sesión se borra al cerrar Qetara.", WorkspaceGlyph.ACTIVITY),
-    SETTINGS("Ajustes", "Ajustes", "Preferencias de este equipo y conexión local.", WorkspaceGlyph.SETTINGS)
+internal enum class WorkspaceTab(
+    private val tabLabel: DesktopText,
+    private val tabTitle: DesktopText,
+    private val tabDescription: DesktopText,
+    val glyph: WorkspaceGlyph
+) {
+    SHARE(DesktopText("Compartir", "Share"), DesktopText("Compartir archivos", "Share files"), DesktopText("Elige archivos y un equipo de tu red.", "Choose files and a device on your network."), WorkspaceGlyph.SHARE),
+    RECEIVE(DesktopText("Recibir", "Receive"), DesktopText("Recibir archivos", "Receive files"), DesktopText("Activa la recepción y comparte tu sesión.", "Start receiving and share your session."), WorkspaceGlyph.RECEIVE),
+    CHAT(DesktopText("Mensajes", "Messages"), DesktopText("Mensajes", "Messages"), DesktopText("Conversa con los equipos de tu sesión.", "Chat with devices in your session."), WorkspaceGlyph.CHAT),
+    ACTIVITY(DesktopText("Actividad", "Activity"), DesktopText("Actividad", "Activity"), DesktopText("El registro de esta sesión se borra al cerrar Qetara.", "Closing Qetara clears this session’s activity."), WorkspaceGlyph.ACTIVITY),
+    SETTINGS(DesktopText("Ajustes", "Settings"), DesktopText("Ajustes", "Settings"), DesktopText("Preferencias de este equipo y conexión local.", "Device preferences and local connection."), WorkspaceGlyph.SETTINGS);
+
+    val label get() = tabLabel.resolve()
+    val title get() = tabTitle.resolve()
+    val subtitle get() = tabDescription.resolve()
 }
 
 @Composable
@@ -205,19 +214,19 @@ internal fun DesktopWorkspace(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (!wide && needsConnection) {
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(if (state.credentialsReady) "Activa Recibir para recibir respuestas." else "Completa la sesión para enviar mensajes.",
+                                                Text(if (state.credentialsReady) desktopCopy("Activa Recibir para recibir respuestas.", "Turn on receiving to get replies.") else desktopCopy("Completa la sesión para enviar mensajes.", "Set up your session to send messages."),
                                                     Modifier.weight(1f), style = MaterialTheme.typography.body2, color = qetaraInk)
                                                 TextButton({ connectionExpanded = true }) {
-                                                    Text(if (state.credentialsReady) "Ver conexión" else "Configurar sesión")
+                                                    Text(if (state.credentialsReady) desktopCopy("Ver conexión", "View connection") else desktopCopy("Configurar sesión", "Set up session"))
                                                 }
                                             }
                                             if (connectionExpanded) AlertDialog(
                                                 onDismissRequest = { connectionExpanded = false },
-                                                title = { Text("Conexión") },
+                                                title = { Text(desktopCopy("Conexión", "Connection")) },
                                                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                     ChatConnectionCards(state, actions)
                                                 } },
-                                                confirmButton = { TextButton({ connectionExpanded = false }) { Text("Volver al chat") } }
+                                                confirmButton = { TextButton({ connectionExpanded = false }) { Text(desktopCopy("Volver al chat", "Back to chat")) } }
                                             )
                                         }
                                         ChatSurface(Modifier.weight(1f)) { chatContent { selectedTab = WorkspaceTab.RECEIVE } }
@@ -281,7 +290,7 @@ private fun WorkspaceNavigation(expanded: Boolean, selectedTab: WorkspaceTab, st
             Divider(color = qetaraLine)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(qetaraTeal, RoundedCornerShape(50)))
-                Text(if (expanded) "En tu red local" else "Local", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.caption, color = qetaraMuted)
+                Text(if (expanded) desktopCopy("En tu red local", "On your network") else "Local", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.caption, color = qetaraMuted)
             }
         }
     }
@@ -346,7 +355,7 @@ private fun WorkspaceDeviceStatus(state: DesktopWorkspaceState, modifier: Modifi
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkspaceIcon(WorkspaceGlyph.DEVICES, Modifier.size(18.dp), qetaraMuted)
-            Text(state.deviceName.ifBlank { "Este equipo" }, style = MaterialTheme.typography.body2, color = qetaraInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(state.deviceName.ifBlank { desktopCopy("Este equipo", "This device") }, style = MaterialTheme.typography.body2, color = qetaraInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         StatusBadge(
             receiverStateLabel(state.receiverPhase, separateFromFlash = state.flashActive),
@@ -362,7 +371,7 @@ private fun WorkspaceNotice(notice: String, onDismiss: () -> Unit) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             WorkspaceIcon(WorkspaceGlyph.INFO, color = qetaraTeal)
             Text(notice, Modifier.weight(1f), style = MaterialTheme.typography.body2, color = qetaraInk)
-            IconButton(onDismiss, modifier = Modifier.size(44.dp).semantics { contentDescription = "Cerrar aviso" }) { WorkspaceIcon(WorkspaceGlyph.CLOSE, Modifier.size(20.dp), qetaraMuted) }
+            IconButton(onDismiss, modifier = Modifier.size(44.dp).semantics { contentDescription = desktopCopy("Cerrar aviso", "Dismiss notice") }) { WorkspaceIcon(WorkspaceGlyph.CLOSE, Modifier.size(20.dp), qetaraMuted) }
         }
     }
 }
@@ -388,12 +397,12 @@ private fun WorkspaceCard(title: String, modifier: Modifier = Modifier, content:
 @Composable
 private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     var showPin by remember { mutableStateOf(false) }
-    WorkspaceCard("Sesión compartida") {
-        Text("Usa el mismo código y PIN en los dos equipos.", style = MaterialTheme.typography.body2, color = qetaraMuted)
+    WorkspaceCard(desktopCopy("Sesión compartida", "Shared session")) {
+        Text(desktopCopy("Usa el mismo código y PIN en los dos equipos.", "Use the same code and PIN on both devices."), style = MaterialTheme.typography.body2, color = qetaraMuted)
         OutlinedTextField(
             state.token, actions.onTokenChange,
-            label = { Text("Código de sesión") },
-            placeholder = { Text("Ej. QETARA24") },
+            label = { Text(desktopCopy("Código de sesión", "Session code")) },
+            placeholder = { Text(desktopCopy("Ej. QETARA24", "E.g. QETARA24")) },
             singleLine = true,
             enabled = !state.settingsLocked,
             isError = state.token.isNotBlank() && !desktopValidToken(state.token),
@@ -401,69 +410,69 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
         )
         OutlinedTextField(
             state.pin, actions.onPinChange,
-            label = { Text("PIN de 6 dígitos") },
+            label = { Text(desktopCopy("PIN de 6 dígitos", "6-digit PIN")) },
             singleLine = true,
             enabled = !state.settingsLocked,
             isError = state.pin.isNotBlank() && !desktopValidPin(state.pin),
             visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = { TextButton({ showPin = !showPin }, modifier = Modifier.heightIn(min = 44.dp)) { Text(if (showPin) "Ocultar" else "Ver") } },
+            trailingIcon = { TextButton({ showPin = !showPin }, modifier = Modifier.heightIn(min = 44.dp)) { Text(if (showPin) desktopCopy("Ocultar", "Hide") else desktopCopy("Ver", "Show")) } },
             modifier = Modifier.fillMaxWidth()
         )
         if (state.token.isNotBlank() && !desktopValidToken(state.token)) {
-            Text("Usa de 4 a 32 letras A–Z o números.", style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
+            Text(desktopCopy("Usa de 4 a 32 letras A–Z o números.", "Use 4 to 32 letters A–Z or digits."), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
         } else if (state.pin.isNotBlank() && !desktopValidPin(state.pin)) {
-            Text("El PIN debe tener exactamente 6 dígitos.", style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
+            Text(desktopCopy("El PIN debe tener exactamente 6 dígitos.", "The PIN must have exactly 6 digits."), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
         }
         if (!state.settingsLocked) {
             OutlinedButton(actions.onCreateSession, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
-                Text(if (state.credentialsReady) "Crear otra sesión" else "Crear sesión")
+                Text(if (state.credentialsReady) desktopCopy("Crear otra sesión", "New session") else desktopCopy("Crear sesión", "Create session"))
             }
         }
         if (state.credentialsReady) {
             Text(
                 when (state.receiverPhase) {
-                    DesktopTaskPhase.RUNNING -> "Recepción activa · " + state.sessionRemaining
-                    DesktopTaskPhase.STARTING -> "Activando recepción…"
-                    DesktopTaskPhase.STOPPING -> "Deteniendo recepción…"
+                    DesktopTaskPhase.RUNNING -> desktopCopy("Recepción activa · ", "Receiving · ") + state.sessionRemaining
+                    DesktopTaskPhase.STARTING -> desktopCopy("Activando recepción…", "Starting receiver…")
+                    DesktopTaskPhase.STOPPING -> desktopCopy("Deteniendo recepción…", "Stopping receiver…")
                     DesktopTaskPhase.ERROR -> state.receiverStatus
-                    DesktopTaskPhase.IDLE -> "Sesión lista. Activa la recepción para recibir aquí."
+                    DesktopTaskPhase.IDLE -> desktopCopy("Sesión lista. Activa la recepción para recibir aquí.", "Session ready. Turn on receiving here to get files and messages.")
                 },
                 style = MaterialTheme.typography.body2,
                 color = if (state.receiverPhase == DesktopTaskPhase.ERROR) MaterialTheme.colors.error else qetaraTeal
             )
             if (!state.receiverBusy) {
-                Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Activar recepción aquí") }
+                Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text(desktopCopy("Activar recepción aquí", "Receive on this device")) }
             }
             TextButton(actions.onCopySession, enabled = state.validPort, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                 WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(18.dp), qetaraTeal)
                 Spacer(Modifier.width(8.dp))
-                Text("Copiar sesión")
+                Text(desktopCopy("Copiar sesión", "Copy session"))
             }
         }
         if (state.settingsLocked) {
-            Text("La sesión queda fija mientras hay recepción o envíos activos.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+            Text(desktopCopy("La sesión queda fija mientras hay recepción o envíos activos.", "You can change sessions once sending and receiving have stopped."), style = MaterialTheme.typography.caption, color = qetaraMuted)
         }
         Divider(color = qetaraLine)
-        Text("Comparte estos datos solo con la persona destinataria.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Text(desktopCopy("Comparte estos datos solo con la persona destinataria.", "Share these details only with your recipient."), style = MaterialTheme.typography.caption, color = qetaraMuted)
     }
 }
 
 @Composable
 private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     var allPeersVisible by remember { mutableStateOf(false) }
-    WorkspaceCard("Archivos para compartir") {
+    WorkspaceCard(desktopCopy("Archivos para compartir", "Files to share")) {
         DesktopFileDropZone(state.filePath, state.isFileDragActive, actions.onChooseFile, enabled = !state.sendingBusy)
         DesktopSelectedFiles(state.filePaths.map(::File), enabled = !state.sendingBusy, onClear = actions.onClearFiles, onRemove = actions.onRemoveFile, inspection = state.selectedFilesInspection)
         Divider(color = qetaraLine)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 340.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Equipo receptor", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2, color = qetaraInk)
+                    Text(desktopCopy("Equipo receptor", "Receiving device"), Modifier.weight(1f), style = MaterialTheme.typography.subtitle2, color = qetaraInk)
                     SearchPeersButton(state, actions)
                 }
             } else {
                 Column {
-                    Text("Equipo receptor", style = MaterialTheme.typography.subtitle2, color = qetaraInk)
+                    Text(desktopCopy("Equipo receptor", "Receiving device"), style = MaterialTheme.typography.subtitle2, color = qetaraInk)
                     SearchPeersButton(state, actions)
                 }
             }
@@ -476,7 +485,7 @@ private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActi
                 WorkspaceIcon(WorkspaceGlyph.DEVICES, color = qetaraMuted)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(state.discoveryStatus, style = MaterialTheme.typography.body2, color = qetaraMuted)
-                    Text("Activa Recibir en el otro equipo o escribe su dirección.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+                    Text(desktopCopy("Activa Recibir en el otro equipo o escribe su dirección.", "Turn on receiving on the other device or enter its address."), style = MaterialTheme.typography.caption, color = qetaraMuted)
                 }
             }
         } else {
@@ -488,14 +497,14 @@ private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActi
             }
             if (state.peers.size > 8) {
                 TextButton({ allPeersVisible = !allPeersVisible }, modifier = Modifier.heightIn(min = 44.dp)) {
-                    Text(if (allPeersVisible) "Mostrar menos equipos" else "Mostrar todos los equipos (${state.peers.size})")
+                    Text(if (allPeersVisible) desktopCopy("Mostrar menos equipos", "Show fewer devices") else desktopCopy("Mostrar todos los equipos (${state.peers.size})", "Show all devices (${state.peers.size})"))
                 }
             }
         }
         OutlinedTextField(
             state.host, actions.onHostChange,
-            label = { Text("IP o nombre del equipo") },
-            placeholder = { Text("Ej. 192.168.1.25") },
+            label = { Text(desktopCopy("IP o nombre del equipo", "Device IP or name")) },
+            placeholder = { Text(desktopCopy("Ej. 192.168.1.25", "E.g. 192.168.1.25")) },
             singleLine = true, enabled = !state.sendingBusy,
             modifier = Modifier.fillMaxWidth()
         )
@@ -518,7 +527,7 @@ private fun DesktopSendFooter(state: DesktopWorkspaceState, actions: DesktopWork
                 if (!state.sendingBusy && state.selectedFilesCount > 0 && state.host.isNotBlank() &&
                     desktopDestinationIssue(state.host, state.fileRecipient, state.peers) == null) {
                     val chosen = state.peers.firstOrNull { it.ip == state.host }?.label?.takeIf { it != state.host && it.isNotBlank() }
-                    Text("Para " + state.host + (chosen?.let { " · $it" } ?: ""), style = MaterialTheme.typography.subtitle2,
+                    Text(desktopCopy("Para ", "To ") + state.host + (chosen?.let { " · $it" } ?: ""), style = MaterialTheme.typography.subtitle2,
                         color = qetaraInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(feedback.status, style = MaterialTheme.typography.body2,
@@ -532,14 +541,14 @@ private fun DesktopSendFooter(state: DesktopWorkspaceState, actions: DesktopWork
             if (state.sendingBusy) {
                 OutlinedButton(actions.onCancelSend, enabled = state.sendingPhase != DesktopTaskPhase.STOPPING,
                     modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) {
-                    Text(if (state.sendingPhase == DesktopTaskPhase.STOPPING) "Cancelando…" else "Cancelar envío")
+                    Text(if (state.sendingPhase == DesktopTaskPhase.STOPPING) desktopCopy("Cancelando…", "Canceling…") else desktopCopy("Cancelar envío", "Cancel transfer"))
                 }
             } else Button(actions.onSend, enabled = state.sendIssues.isEmpty(),
                 shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 48.dp), elevation = ButtonDefaults.elevation(0.dp)) {
                 Text(when {
-                    state.sendingPhase == DesktopTaskPhase.ERROR -> "Volver a intentar"
-                    state.selectedFilesCount <= 1 -> "Enviar archivo"
-                    else -> "Enviar ${state.selectedFilesCount} archivos"
+                    state.sendingPhase == DesktopTaskPhase.ERROR -> desktopCopy("Volver a intentar", "Try again")
+                    state.selectedFilesCount <= 1 -> desktopCopy("Enviar archivo", "Send file")
+                    else -> desktopCopy("Enviar ${state.selectedFilesCount} archivos", "Send ${state.selectedFilesCount} files")
                 }, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -548,7 +557,7 @@ private fun DesktopSendFooter(state: DesktopWorkspaceState, actions: DesktopWork
 
 @Composable
 private fun ReceiveCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
-    WorkspaceCard("Recepción en este equipo") {
+    WorkspaceCard(desktopCopy("Recepción en este equipo", "Receive on this device")) {
         Text(
             state.receiverStatus,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -557,16 +566,16 @@ private fun ReceiveCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
         )
         state.receivingProgress?.let { LinearProgressIndicator(it, Modifier.fillMaxWidth(), color = qetaraTeal) }
         if (state.receiverPhase == DesktopTaskPhase.RUNNING) {
-            StatusBadge("Sesión activa · " + state.sessionRemaining, true)
+            StatusBadge(desktopCopy("Sesión activa · ", "Active session · ") + state.sessionRemaining, true)
             val primary = desktopConnectionPrimaryEndpoint(state.localEndpoints)
             if (primary != null) DesktopAddressRow(primary.label, primary.address, state.port)
-            else Text("Sin una dirección de Wi-Fi o Ethernet disponible. Revisa Ajustes → Red local.",
+            else Text(desktopCopy("Sin una dirección de Wi-Fi o Ethernet disponible. Revisa Ajustes → Red local.", "No Wi-Fi or Ethernet address available. Check Settings → Local network."),
                 style = MaterialTheme.typography.caption, color = qetaraMuted)
         }
-        OutlinedTextField(state.outputDirectory, actions.onOutputDirectoryChange, label = { Text("Guardar archivos en") }, singleLine = true, enabled = !state.receiverBusy, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(state.outputDirectory, actions.onOutputDirectoryChange, label = { Text(desktopCopy("Guardar archivos en", "Save files in")) }, singleLine = true, enabled = !state.receiverBusy, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(actions.onChooseDirectory, enabled = !state.receiverBusy, modifier = Modifier.heightIn(min = 44.dp)) { Text("Elegir carpeta") }
-            TextButton(actions.onOpenDirectory, modifier = Modifier.heightIn(min = 44.dp)) { Text("Abrir carpeta") }
+            TextButton(actions.onChooseDirectory, enabled = !state.receiverBusy, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Elegir carpeta", "Choose folder")) }
+            TextButton(actions.onOpenDirectory, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Abrir carpeta", "Open folder")) }
         }
         if (!state.receiverBusy && state.receiverIssues.isNotEmpty()) {
             Text(state.receiverIssues.first(), style = MaterialTheme.typography.body2, color = qetaraMuted)
@@ -579,13 +588,13 @@ private fun ReceiveCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
             Text(when (state.receiverPhase) {
-                DesktopTaskPhase.STARTING -> "Activando recepción…"
-                DesktopTaskPhase.STOPPING -> "Deteniendo…"
-                DesktopTaskPhase.RUNNING -> "Detener recepción"
-                else -> "Activar recepción"
+                DesktopTaskPhase.STARTING -> desktopCopy("Activando recepción…", "Starting receiver…")
+                DesktopTaskPhase.STOPPING -> desktopCopy("Deteniendo…", "Stopping…")
+                DesktopTaskPhase.RUNNING -> desktopCopy("Detener recepción", "Stop receiving")
+                else -> desktopCopy("Activar recepción", "Start receiving")
             }, fontWeight = FontWeight.SemiBold)
         }
-        Text("Los equipos con tu código y PIN podrán enviarte archivos y mensajes mientras esté activa.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Text(desktopCopy("Los equipos con tu código y PIN podrán enviarte archivos y mensajes mientras esté activa.", "While receiving is on, devices with your code and PIN can send you files and messages."), style = MaterialTheme.typography.caption, color = qetaraMuted)
     }
 }
 
@@ -600,24 +609,24 @@ private fun ChatSurface(modifier: Modifier = Modifier, content: @Composable () -
 private fun ChatConnectionCards(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     if (!state.credentialsReady) SessionCard(state, actions)
     if (state.credentialsReady && state.receiverPhase != DesktopTaskPhase.RUNNING) {
-        WorkspaceCard("Recibir respuestas") {
-            Text("Activa la recepción para que puedan responderte en este equipo.", style = MaterialTheme.typography.body2, color = qetaraMuted)
-            Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty() && !state.receiverBusy, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Activar recepción") }
+        WorkspaceCard(desktopCopy("Recibir respuestas", "Receive replies")) {
+            Text(desktopCopy("Activa la recepción para que puedan responderte en este equipo.", "Turn on receiving to get replies on this device."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+            Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty() && !state.receiverBusy, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text(desktopCopy("Activar recepción", "Start receiving")) }
         }
     }
 }
 
 @Composable
 private fun RecentTransfers(entries: List<DesktopTransferEntry>, actions: DesktopWorkspaceActions) {
-    WorkspaceCard("Archivos recientes") {
+    WorkspaceCard(desktopCopy("Archivos recientes", "Recent files")) {
         if (entries.isEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = qetaraCanvas, shape = RoundedCornerShape(12.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { WorkspaceIcon(WorkspaceGlyph.FOLDER, color = qetaraMuted) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Aún no hay transferencias", style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, color = qetaraInk)
-                    Text("Los archivos de esta sesión aparecerán aquí.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+                    Text(desktopCopy("Aún no hay transferencias", "No transfers yet"), style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium, color = qetaraInk)
+                    Text(desktopCopy("Los archivos de esta sesión aparecerán aquí.", "Files from this session will appear here."), style = MaterialTheme.typography.caption, color = qetaraMuted)
                 }
             }
         }
@@ -630,7 +639,7 @@ private fun RecentTransfers(entries: List<DesktopTransferEntry>, actions: Deskto
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(entry.fileName, style = MaterialTheme.typography.body2, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = qetaraInk)
                     Text(
-                        (if (entry.incoming) "De " else "A ") + entry.peer + " · " + formatBytes(entry.bytes),
+                        (if (entry.incoming) desktopCopy("De ", "From ") else desktopCopy("A ", "To ")) + entry.peer + " · " + formatBytes(entry.bytes),
                         style = MaterialTheme.typography.caption,
                         color = qetaraMuted,
                         maxLines = 2,
@@ -638,7 +647,7 @@ private fun RecentTransfers(entries: List<DesktopTransferEntry>, actions: Deskto
                     )
                     Text(entry.timestamp + " · " + entry.outcome, style = MaterialTheme.typography.caption, color = qetaraMuted)
                     entry.path?.let { path ->
-                        TextButton({ actions.onOpenReceivedFile(path) }, modifier = Modifier.heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Ver en carpeta") }
+                        TextButton({ actions.onOpenReceivedFile(path) }, modifier = Modifier.heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 0.dp)) { Text(desktopCopy("Ver en carpeta", "Show in folder")) }
                     }
                 }
             }
@@ -658,11 +667,11 @@ private fun StatusBadge(label: String, active: Boolean, error: Boolean = false) 
 }
 
 private fun receiverStateLabel(phase: DesktopTaskPhase, separateFromFlash: Boolean): String = when (phase) {
-    DesktopTaskPhase.STARTING -> if (separateFromFlash) "Activando recepción habitual…" else "Activando recepción…"
-    DesktopTaskPhase.RUNNING -> if (separateFromFlash) "Recepción habitual activa" else "Disponible para recibir"
-    DesktopTaskPhase.STOPPING -> if (separateFromFlash) "Deteniendo recepción habitual…" else "Deteniendo recepción…"
-    DesktopTaskPhase.ERROR -> if (separateFromFlash) "Error de recepción habitual" else "Error de recepción"
-    DesktopTaskPhase.IDLE -> if (separateFromFlash) "Recepción habitual desactivada" else "Recepción desactivada"
+    DesktopTaskPhase.STARTING -> if (separateFromFlash) desktopCopy("Activando recepción habitual…", "Starting session receiver…") else desktopCopy("Activando recepción…", "Starting receiver…")
+    DesktopTaskPhase.RUNNING -> if (separateFromFlash) desktopCopy("Recepción habitual activa", "Session receiver on") else desktopCopy("Disponible para recibir", "Ready to receive")
+    DesktopTaskPhase.STOPPING -> if (separateFromFlash) desktopCopy("Deteniendo recepción habitual…", "Stopping session receiver…") else desktopCopy("Deteniendo recepción…", "Stopping receiver…")
+    DesktopTaskPhase.ERROR -> if (separateFromFlash) desktopCopy("Error de recepción habitual", "Session receiver error") else desktopCopy("Error de recepción", "Receiver error")
+    DesktopTaskPhase.IDLE -> if (separateFromFlash) desktopCopy("Recepción habitual desactivada", "Session receiver off") else desktopCopy("Recepción desactivada", "Receiving off")
 }
 
 @Composable
@@ -670,7 +679,7 @@ private fun SearchPeersButton(state: DesktopWorkspaceState, actions: DesktopWork
     TextButton(actions.onRefreshPeers, enabled = state.discoveryPhase !in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING), modifier = Modifier.heightIn(min = 44.dp)) {
         WorkspaceIcon(WorkspaceGlyph.SEARCH, Modifier.size(18.dp), qetaraTeal)
         Spacer(Modifier.width(6.dp))
-        Text(if (state.discoveryPhase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING)) "Buscando…" else "Buscar equipos")
+        Text(if (state.discoveryPhase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING)) desktopCopy("Buscando…", "Searching…") else desktopCopy("Buscar equipos", "Find devices"))
     }
 }
 
@@ -679,7 +688,7 @@ private fun SettingsCards(state: DesktopWorkspaceState, actions: DesktopWorkspac
     if (state.settingsLocked) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             WorkspaceIcon(WorkspaceGlyph.LOCK, Modifier.size(18.dp), qetaraTeal)
-            Text("Detén la recepción y termina los envíos para editar los ajustes.", style = MaterialTheme.typography.body2, color = qetaraMuted)
+            Text(desktopCopy("Detén la recepción y termina los envíos para editar los ajustes.", "Stop receiving and finish sending before changing settings."), style = MaterialTheme.typography.body2, color = qetaraMuted)
         }
     }
     if (wide) {
@@ -703,54 +712,54 @@ private fun SettingsCards(state: DesktopWorkspaceState, actions: DesktopWorkspac
 
 @Composable
 private fun DeviceSettingsCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
-    WorkspaceCard("Este equipo") {
-        OutlinedTextField(state.deviceName, actions.onDeviceNameChange, label = { Text("Nombre visible") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
-        Text("Huella de identidad", style = MaterialTheme.typography.subtitle2, color = qetaraInk)
+    WorkspaceCard(desktopCopy("Este equipo", "This device")) {
+        OutlinedTextField(state.deviceName, actions.onDeviceNameChange, label = { Text(desktopCopy("Nombre visible", "Display name")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+        Text(desktopCopy("Huella de identidad", "Identity fingerprint"), style = MaterialTheme.typography.subtitle2, color = qetaraInk)
         Surface(color = qetaraCanvas, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
             SelectionContainer { Text(state.identityFingerprint, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.caption, color = qetaraInk) }
         }
-        Text("Compárala con la solicitud de Android antes de aprobar la conexión.", style = MaterialTheme.typography.body2, color = qetaraMuted)
+        Text(desktopCopy("Compárala con la solicitud de Android antes de aprobar la conexión.", "Compare it with the request on Android before approving the connection."), style = MaterialTheme.typography.body2, color = qetaraMuted)
         TextButton(actions.onCopyFingerprint, modifier = Modifier.heightIn(min = 44.dp)) {
             WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(18.dp), qetaraTeal)
             Spacer(Modifier.width(8.dp))
-            Text("Copiar huella")
+            Text(desktopCopy("Copiar huella", "Copy fingerprint"))
         }
     }
 }
 
 @Composable
 private fun ConnectionSettingsCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
-    WorkspaceCard("Conexión") {
+    WorkspaceCard(desktopCopy("Conexión", "Connection")) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 440.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(state.port, actions.onPortChange, isError = !state.validPort, label = { Text("Puerto") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
-                    OutlinedTextField(state.retries, actions.onRetriesChange, isError = !state.validRetries, label = { Text("Reintentos (1–10)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
-                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, isError = !state.validMinutes, label = { Text("Sesión (min)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.port, actions.onPortChange, isError = !state.validPort, label = { Text(desktopCopy("Puerto", "Port")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.retries, actions.onRetriesChange, isError = !state.validRetries, label = { Text(desktopCopy("Reintentos (1–10)", "Retries (1–10)")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, isError = !state.validMinutes, label = { Text(desktopCopy("Sesión (min)", "Session (min)")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(state.port, actions.onPortChange, isError = !state.validPort, label = { Text("Puerto") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(state.retries, actions.onRetriesChange, isError = !state.validRetries, label = { Text("Reintentos (1–10)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, isError = !state.validMinutes, label = { Text("Sesión (minutos)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.port, actions.onPortChange, isError = !state.validPort, label = { Text(desktopCopy("Puerto", "Port")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.retries, actions.onRetriesChange, isError = !state.validRetries, label = { Text(desktopCopy("Reintentos (1–10)", "Retries (1–10)")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, isError = !state.validMinutes, label = { Text(desktopCopy("Sesión (minutos)", "Session (minutes)")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
         val settingsIssue = when {
-            !state.validPort -> "Escribe un puerto entre 1 y 65535."
-            !state.validRetries -> "Elige entre 1 y 10 reintentos."
-            !state.validMinutes -> "Elige una duración entre 1 y 1440 minutos."
+            !state.validPort -> desktopCopy("Escribe un puerto entre 1 y 65535.", "Enter a port from 1 to 65535.")
+            !state.validRetries -> desktopCopy("Elige entre 1 y 10 reintentos.", "Choose 1 to 10 retries.")
+            !state.validMinutes -> desktopCopy("Elige una duración entre 1 y 1440 minutos.", "Choose a duration from 1 to 1440 minutes.")
             else -> null
         }
         if (settingsIssue != null) Text(settingsIssue, style = MaterialTheme.typography.body2, color = MaterialTheme.colors.error)
-        Text("Usa el mismo puerto en ambos equipos. La recepción caduca en 1–1440 minutos.", style = MaterialTheme.typography.caption, color = qetaraMuted)
-        Button(actions.onSaveSettings, enabled = !state.settingsLocked && settingsIssue == null, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Guardar preferencias") }
-        Text("El código, PIN y mensajes no se guardan en las preferencias.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Text(desktopCopy("Usa el mismo puerto en ambos equipos. La recepción caduca en 1–1440 minutos.", "Use the same port on both devices. Receiving expires after 1–1440 minutes."), style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Button(actions.onSaveSettings, enabled = !state.settingsLocked && settingsIssue == null, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text(desktopCopy("Guardar preferencias", "Save preferences")) }
+        Text(desktopCopy("El código, PIN y mensajes no se guardan en las preferencias.", "Preferences exclude your code, PIN and messages."), style = MaterialTheme.typography.caption, color = qetaraMuted)
     }
 }
 
 @Composable
-internal fun DesktopAddressRow(label: String?, address: String, port: String?, flash: Boolean = false) {
+internal fun DesktopAddressRow(label: String?, address: String, port: String?) {
     var copied by remember(address) { mutableStateOf<Boolean?>(null) }
     var action by remember(address) { mutableIntStateOf(0) }
     LaunchedEffect(action) { if (copied != null) { kotlinx.coroutines.delay(3_000); copied = null } }
@@ -769,30 +778,30 @@ internal fun DesktopAddressRow(label: String?, address: String, port: String?, f
                 false -> flashText("Error al copiar", "Copy failed")
                 null -> flashText("Copiar IP", "Copy IP")
             }
-            Text(if (flash) copy.resolve() else copy.spanish, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(copy.resolve(), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }
 
 @Composable
 private fun LocalNetworkCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
-    WorkspaceCard("Red local") {
-        if (state.localEndpoints.isEmpty()) Text("Sin dirección local. Conéctate a Wi-Fi o Ethernet y actualiza la red.", style = MaterialTheme.typography.body2, color = qetaraMuted)
+    WorkspaceCard(desktopCopy("Red local", "Local network")) {
+        if (state.localEndpoints.isEmpty()) Text(desktopCopy("Sin dirección local. Conéctate a Wi-Fi o Ethernet y actualiza la red.", "No local address. Connect to Wi-Fi or Ethernet and refresh the network."), style = MaterialTheme.typography.body2, color = qetaraMuted)
         state.localEndpoints.forEach { endpoint ->
             DesktopAddressRow(endpoint.label, endpoint.address, null)
         }
-        TextButton(actions.onRefreshPeers, enabled = state.discoveryPhase != DesktopTaskPhase.RUNNING, modifier = Modifier.heightIn(min = 44.dp)) { Text("Actualizar red") }
-        Text("El otro equipo debe tener Recibir activo. Si usas una VPN, comprueba si permite acceder a la red local. Las redes de invitados pueden aislar los equipos.",
+        TextButton(actions.onRefreshPeers, enabled = state.discoveryPhase != DesktopTaskPhase.RUNNING, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Actualizar red", "Refresh network")) }
+        Text(desktopCopy("El otro equipo debe tener Recibir activo. Si usas una VPN, comprueba si permite acceder a la red local. Las redes de invitados pueden aislar los equipos.", "Turn on receiving on the other device. If you use a VPN, check whether it allows local network access. Guest networks may isolate devices."),
             style = MaterialTheme.typography.caption, color = qetaraMuted)
     }
 }
 
 @Composable
 private fun AboutCard(actions: DesktopWorkspaceActions, onShowLicenses: () -> Unit) {
-    WorkspaceCard("Acerca de Qetara") {
-        Text("Código abierto. Archivos y mensajes directos entre tus equipos.", style = MaterialTheme.typography.body2, color = qetaraMuted)
-        Text("Cada archivo verifica su integridad antes de confirmar la recepción.", style = MaterialTheme.typography.caption, color = qetaraMuted)
-        OutlinedButton(onShowLicenses, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Licencias de código abierto") }
-        TextButton(actions.onOpenSource, modifier = Modifier.heightIn(min = 44.dp)) { Text("Desarrollador en GitHub") }
+    WorkspaceCard(desktopCopy("Acerca de Qetara", "About Qetara")) {
+        Text(desktopCopy("Código abierto. Archivos y mensajes directos entre tus equipos.", "Open source. Send files and messages directly between your devices."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+        Text(desktopCopy("Cada archivo verifica su integridad antes de confirmar la recepción.", "Qetara checks each file’s integrity before confirming delivery."), style = MaterialTheme.typography.caption, color = qetaraMuted)
+        OutlinedButton(onShowLicenses, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text(desktopCopy("Licencias de código abierto", "Open-source licenses")) }
+        TextButton(actions.onOpenSource, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Desarrollador en GitHub", "Developer on GitHub")) }
     }
 }

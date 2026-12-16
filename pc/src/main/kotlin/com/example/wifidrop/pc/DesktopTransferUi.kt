@@ -14,7 +14,7 @@ internal data class DesktopTransferEntry(
     val peer: String,
     val incoming: Boolean,
     val path: String? = null,
-    val outcome: String = "Completado"
+    val outcome: String = desktopCopy("Completado", "Completed")
 )
 
 internal fun mergeDesktopFileSelections(existing: List<File>, added: List<File>): List<File> =
@@ -35,15 +35,15 @@ internal fun desktopPeerAfterFileSent(
 
 /** A manually entered host stays explicit. A chosen device is bound to its observed identity. */
 internal fun desktopDestinationIssue(host: String, selected: DesktopLanPeer?, peers: List<DesktopLanPeer>): String? {
-    if (host.isBlank()) return "Busca un equipo receptor o escribe su IP."
+    if (host.isBlank()) return desktopCopy("Busca un equipo receptor o escribe su IP.", "Find a receiving device or enter its IP.")
     val id = selected?.let(::desktopConversationPeerId) ?: return null
     val current = peers.firstOrNull { it.ip == host }
     return when {
         current != null && desktopConversationPeerId(current) != id ->
-            "La dirección ahora corresponde a otro equipo. Comprueba el destinatario y vuelve a elegirlo."
+            desktopCopy("La dirección ahora corresponde a otro equipo. Comprueba el destinatario y vuelve a elegirlo.", "This address now belongs to another device. Check the recipient and select it again.")
         peers.any { desktopConversationPeerId(it) == id && it.ip != host } ->
-            "La dirección del equipo cambió. Vuelve a elegirlo."
-        current?.sessionActive != true -> "El equipo elegido no está disponible. Vuelve a buscarlo o escribe una dirección."
+            desktopCopy("La dirección del equipo cambió. Vuelve a elegirlo.", "The device’s address changed. Select it again.")
+        current?.sessionActive != true -> desktopCopy("El equipo elegido no está disponible. Vuelve a buscarlo o escribe una dirección.", "The selected device is unavailable. Search again or enter an address.")
         else -> null
     }
 }
@@ -53,8 +53,8 @@ internal fun desktopTransferDestination(peers: List<DesktopLanPeer>, host: Strin
         ?.let { "$it ($host)" } ?: host
 
 internal fun desktopFilePreparationStatus(file: File, index: Int, count: Int, destination: String): String {
-    val prefix = if (count > 1) "Archivo ${index + 1} de $count · " else ""
-    return "${prefix}Preparando ${file.name} y conectando con $destination…"
+    val prefix = if (count > 1) desktopCopy("Archivo ${index + 1} de $count · ", "File ${index + 1} of $count · ") else ""
+    return desktopCopy("${prefix}Preparando ${file.name} y conectando con $destination…", "${prefix}Preparing ${file.name} and connecting to $destination…")
 }
 
 /** Keep the chosen destination visible when a discovered list is collapsed. */
@@ -92,9 +92,11 @@ internal fun desktopSendFeedback(
 /** Storage failures opening a local attachment need source-file guidance, not a save folder. */
 internal fun actionableDesktopSendError(error: Throwable): String = when (error) {
     is java.io.FileNotFoundException, is java.nio.file.NoSuchFileException ->
-        "No se pudo abrir uno de los archivos seleccionados. Comprueba que siga disponible y tengas permiso para leerlo, o quítalo de la selección."
+        desktopCopy("No se pudo abrir uno de los archivos seleccionados. Comprueba que siga disponible y tengas permiso para leerlo, o quítalo de la selección.", "Could not open a selected file. Check that it’s still available and readable, or remove it from the selection.")
     is java.nio.file.AccessDeniedException ->
-        "No se puede leer uno de los archivos seleccionados. Revisa sus permisos o quítalo de la selección."
+        desktopCopy("No se puede leer uno de los archivos seleccionados. Revisa sus permisos o quítalo de la selección.", "Could not read a selected file. Check its permissions or remove it from the selection.")
+    is java.net.SocketTimeoutException -> desktopCopy("Se agotó la espera. Comprueba la conexión y si llegó el archivo. Si quedó incompleto, puedes reanudarlo.",
+        "Connection timed out. Check the connection and whether the file arrived. You can resume an incomplete transfer.")
     else -> actionableDesktopError(error)
 }
 
@@ -117,40 +119,44 @@ internal class DesktopTransferCancellation {
     }
 
     fun throwIfCancelled() {
-        if (cancelled.get()) throw CancellationException("Transferencia cancelada")
+        if (cancelled.get()) throw CancellationException(desktopCopy("Transferencia cancelada", "Transfer canceled"))
     }
+}
+
+internal data class DesktopDeliveryFailure(val address: String, val part: String, val reason: String) {
+    fun logLine() = "$address · $part · $reason"
 }
 
 internal fun actionableDesktopError(error: Throwable): String {
     val raw = error.message.orEmpty()
     return when {
         raw.contains("confirmacion_host_requerida") ->
-            "Aprueba este equipo en el teléfono y vuelve a enviar. Compara antes la huella con Ajustes → Este equipo."
+            desktopCopy("Aprueba este equipo en el teléfono y vuelve a enviar. Compara antes la huella con Ajustes → Este equipo.", "Compare the fingerprint in Settings → This device. Approve this device on the phone and send again.")
         // Socket permissions describe network access, including ConnectException/BindException;
         // the same OS wording on a file exception must keep its storage guidance below.
         error is java.net.SocketException && (error is java.net.NoRouteToHostException ||
             listOf("Permission denied", "Access denied", "Operation not permitted", "denegado",
                 "unreachable", "No route to host", "red inaccesible", "red no accesible")
                 .any { raw.contains(it, ignoreCase = true) }) ->
-            "La conexión con la red local está bloqueada o no tiene una ruta disponible. Comprueba que ambos equipos estén en la misma red y revisa si la VPN o el firewall permiten a Qetara acceder a la red local."
-        error is java.net.BindException -> "El puerto está ocupado. Cierra otra instancia de Qetara o cambia el puerto en Ajustes."
-        error is java.net.UnknownHostException -> "No se encuentra ese equipo. Revisa la dirección o usa Buscar equipos."
-        error is java.net.ConnectException -> "El equipo no responde. Activa Recibir en el otro equipo y comprueba la misma red y puerto."
-        error is java.net.SocketTimeoutException -> "Se agotó la espera. Acerca los equipos al Wi-Fi y vuelve a intentar; el archivo puede reanudarse."
+            desktopCopy("La conexión con la red local está bloqueada o no tiene una ruta disponible. Comprueba que ambos equipos estén en la misma red y revisa si la VPN o el firewall permiten a Qetara acceder a la red local.", "No route to the local network. Check that both devices are on the same network and your VPN or firewall allows Qetara to use it.")
+        error is java.net.BindException -> desktopCopy("El puerto está ocupado. Cierra otra instancia de Qetara o cambia el puerto en Ajustes.", "Port in use. Close another copy of Qetara or change the port in Settings.")
+        error is java.net.UnknownHostException -> desktopCopy("No se encuentra ese equipo. Revisa la dirección o usa Buscar equipos.", "Device not found. Check the address or use Find devices.")
+        error is java.net.ConnectException -> desktopCopy("El equipo no responde. Activa Recibir en el otro equipo y comprueba la misma red y puerto.", "No reply. Turn on receiving on the other device and check that the network and port match.")
+        error is java.net.SocketTimeoutException -> desktopCopy("Se agotó la espera. Comprueba la conexión y si el envío llegó antes de repetirlo.", "Connection timed out. Check your connection and whether the delivery arrived before trying again.")
         raw.contains("auth", ignoreCase = true) || raw.contains("autentic", ignoreCase = true) ->
-            "El código o PIN no coincide. Copia la sesión del equipo receptor y vuelve a intentar."
+            desktopCopy("El código o PIN no coincide. Copia la sesión del equipo receptor y vuelve a intentar.", "The code or PIN doesn’t match. Copy the session details from the receiving device and try again.")
         raw.contains("espacio insuficiente", ignoreCase = true) ->
-            "No hay espacio suficiente en el equipo receptor. Libera espacio allí o elige otra carpeta antes de intentar de nuevo."
+            desktopCopy("No hay espacio suficiente en el equipo receptor. Libera espacio allí o elige otra carpeta antes de intentar de nuevo.", "The receiving device is low on space. Free up space there or choose another folder and try again.")
         error is java.nio.file.AccessDeniedException || raw.contains("denegado", ignoreCase = true) || raw.contains("Permission denied", ignoreCase = true) ->
-            "No se puede acceder a esa carpeta. Elige una carpeta donde tengas permiso para guardar archivos."
-        raw.contains("canal_no_unido") -> "El equipo no se ha unido al Canal Wi-Fi. Actívalo allí y vuelve a intentar."
+            desktopCopy("No se puede acceder a esa carpeta. Elige una carpeta donde tengas permiso para guardar archivos.", "Cannot access this folder. Choose a folder you can save to.")
+        raw.contains("canal_no_unido") -> desktopCopy("El equipo no se ha unido al Canal Wi-Fi. Actívalo allí y vuelve a intentar.", "The other device hasn’t joined the Wi-Fi channel. Join it there and try again.")
         raw.contains("integridad", ignoreCase = true) || raw.contains("SHA-256", ignoreCase = true) ->
-            "No se pudo verificar el archivo. Vuelve a enviarlo; no se guardó una copia dañada."
-        raw.contains("expir", ignoreCase = true) -> "La sesión terminó. Crea una nueva sesión en el equipo receptor."
+            desktopCopy("No se pudo verificar el archivo. Qetara descartó la copia dañada. Vuelve a enviarlo.", "The file failed verification. Qetara discarded the damaged copy. Send it again.")
+        raw.contains("expir", ignoreCase = true) -> desktopCopy("La sesión terminó. Crea una nueva sesión en el equipo receptor.", "Session expired. Create a new session on the receiving device.")
         error is java.net.SocketException || error is java.io.EOFException ->
-            "Se interrumpió la conexión. Comprueba que el receptor siga activo y vuelve a intentar."
+            desktopCopy("Se interrumpió la conexión. Comprueba que el receptor siga activo y vuelve a intentar.", "Connection interrupted. Check that the receiver is still on and try again.")
         raw.isNotBlank() -> raw
-        else -> "No se pudo completar la operación. Revisa la conexión y vuelve a intentar."
+        else -> desktopCopy("No se pudo completar la operación. Revisa la conexión y vuelve a intentar.", "Could not finish. Check the connection and try again.")
     }
 }
 

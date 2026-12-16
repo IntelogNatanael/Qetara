@@ -3,6 +3,8 @@ package com.example.wifidrop.pc
 import kotlin.test.*
 
 class DesktopConversationsTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test
     fun closingProtectsUnsentTextFromAllConversationsButNotAlreadyDeliveredDrafts() {
         val drafts = DesktopConversationDrafts()

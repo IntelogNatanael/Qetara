@@ -40,14 +40,14 @@ internal fun DesktopSelectedFiles(files: List<File>, enabled: Boolean, onClear: 
                     onRemove?.let { remove -> DesktopRemoveFileButton(file, index, files.size, enabled) { remove(file) } }
                 }
             }
-            if (files.size > 3) Text("+${files.size - 3} más", Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.caption, color = qetaraMuted)
+            if (files.size > 3) Text(desktopCopy("+${files.size - 3} más", "+${files.size - 3} more"), Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.caption, color = qetaraMuted)
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton({ reviewing = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 0.dp)) {
-            Text(if (files.size == 1) "Revisar archivo" else "Revisar ${files.size} archivos", modifier = Modifier.fillMaxWidth())
+            Text(if (files.size == 1) desktopCopy("Revisar archivo", "Review file") else desktopCopy("Revisar ${files.size} archivos", "Review ${files.size} files"), modifier = Modifier.fillMaxWidth())
         }
-        TextButton(onClear, enabled = enabled, modifier = Modifier.heightIn(min = 44.dp)) { Text("Quitar todos") }
+        TextButton(onClear, enabled = enabled, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Quitar todos", "Remove all")) }
     }
 }
 
@@ -59,10 +59,10 @@ internal fun DesktopSelectedFilesDialog(files: List<File>, enabled: Boolean = tr
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 720.dp),
         shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
-        title = { Text(if (files.size == 1) "Archivo seleccionado" else "${files.size} archivos seleccionados", fontWeight = FontWeight.SemiBold) },
+        title = { Text(if (files.size == 1) desktopCopy("Archivo seleccionado", "Selected file") else desktopCopy("${files.size} archivos seleccionados", "${files.size} selected files"), fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Revisa los nombres completos y sus carpetas antes de enviar. Quitar un archivo de esta lista conserva el original.", style = MaterialTheme.typography.body2, color = qetaraMuted)
+                Text(desktopCopy("Revisa los nombres completos y sus carpetas antes de enviar. Quitar un archivo de esta lista conserva el original.", "Check the full names and folders before sending. Removing a file from this list keeps the original."), style = MaterialTheme.typography.body2, color = qetaraMuted)
                 Box(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
                     LazyColumn(state = scroll, modifier = Modifier.fillMaxWidth().padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(files, key = { _, file -> file.absolutePath }) { index, file ->
@@ -83,14 +83,14 @@ internal fun DesktopSelectedFilesDialog(files: List<File>, enabled: Boolean = tr
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text("Cerrar") } }
+        confirmButton = { TextButton(onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Cerrar", "Close")) } }
     )
 }
 
 @Composable
 private fun DesktopSelectedFileDetail(info: DesktopSelectedFileInfo?) {
     Text(
-        info?.problem?.description ?: info?.bytes?.let(::formatBytes) ?: "Comprobando…",
+        info?.problem?.description ?: info?.bytes?.let(::formatBytes) ?: desktopCopy("Comprobando…", "Checking…"),
         style = MaterialTheme.typography.caption,
         color = if (info?.problem != null) MaterialTheme.colors.error else qetaraMuted
     )
@@ -99,7 +99,7 @@ private fun DesktopSelectedFileDetail(info: DesktopSelectedFileInfo?) {
 @Composable
 private fun DesktopRemoveFileButton(file: File, index: Int, count: Int, enabled: Boolean, onRemove: () -> Unit) {
     IconButton(onRemove, enabled = enabled, modifier = Modifier.size(44.dp).semantics {
-        contentDescription = "Quitar ${file.name} de la selección, archivo ${index + 1} de $count"
+        contentDescription = desktopCopy("Quitar ${file.name} de la selección, archivo ${index + 1} de $count", "Remove ${file.name} from selection, file ${index + 1} of $count")
     }) {
         WorkspaceIcon(WorkspaceGlyph.CLOSE, Modifier.size(18.dp), if (enabled) qetaraMuted else qetaraMuted.copy(alpha = 0.38f))
     }

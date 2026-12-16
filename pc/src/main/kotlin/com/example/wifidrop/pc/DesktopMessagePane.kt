@@ -41,7 +41,7 @@ internal fun DesktopChatTabs(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         for (tab in DesktopChatScope.entries) {
             val selected = scope == tab
-            val label = if (tab == DesktopChatScope.DIRECT) "Chat directo" + count(direct) else (if (joined) "Canal Wi-Fi" else "Unirme al canal") + count(channel)
+            val label = if (tab == DesktopChatScope.DIRECT) desktopCopy("Chat directo", "Direct chat") + count(direct) else (if (joined) desktopCopy("Canal Wi-Fi", "Wi-Fi channel") else desktopCopy("Unirme al canal", "Join channel")) + count(channel)
             TextButton(
                 onClick = if (tab == DesktopChatScope.DIRECT) onDirect else onChannel,
                 shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 40.dp).semantics {
@@ -53,7 +53,7 @@ internal fun DesktopChatTabs(
             ) { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) }
         }
         Spacer(Modifier.weight(1f))
-        if (joined) TextButton(onLeave) { Text("Salir del canal") }
+        if (joined) TextButton(onLeave) { Text(desktopCopy("Salir del canal", "Leave channel")) }
     }
 }
 
@@ -110,11 +110,11 @@ internal fun DesktopChatScopeContent(
     val editorFocus = remember { FocusRequester() }
     fun closeSearch() { searching = false; query = ""; editorFocus.requestFocus() }
     val searchBusy = discoveryPhase == DesktopTaskPhase.STARTING || discoveryPhase == DesktopTaskPhase.RUNNING
-    val fieldLabel = if (direct) selected?.let { it.label.ifBlank { it.ip } } ?: "Elegir equipo"
-        else if (globalLanJoined) "Canal activo" else "Canal inactivo"
-    val subtitle = if (direct) selected?.ip?.let { it + if (!hasTarget) " · sin conexión" else "" }
-        ?: if (choices.isEmpty()) "Busca equipos en tu red" else "Ver conversaciones"
-        else if (active.size == 1) "1 destinatario" else "${active.size} destinatarios"
+    val fieldLabel = if (direct) selected?.let { it.label.ifBlank { it.ip } } ?: desktopCopy("Elegir equipo", "Select device")
+        else if (globalLanJoined) desktopCopy("Canal activo", "Channel active") else desktopCopy("Canal inactivo", "Channel inactive")
+    val subtitle = if (direct) selected?.ip?.let { it + if (!hasTarget) desktopCopy(" · sin conexión", " · offline") else "" }
+        ?: if (choices.isEmpty()) desktopCopy("Busca equipos en tu red", "Find devices on your network") else desktopCopy("Ver conversaciones", "View conversations")
+        else if (active.size == 1) desktopCopy("1 destinatario", "1 recipient") else desktopCopy("${active.size} destinatarios", "${active.size} recipients")
     if (choosing) DesktopConversationPicker(
         direct, choices, selected, unreadCounts, searchBusy, discoveryStatus, onRefreshLan, onSelect = {
             onSelectDirectPeer(it)
@@ -147,12 +147,12 @@ internal fun DesktopChatScopeContent(
         Column(parent, verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             if (searching) {
                 LaunchedEffect(Unit) { searchFocus.requestFocus() }
-                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Buscar en esta conversación") },
+                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(desktopCopy("Buscar en esta conversación", "Search this conversation")) },
                     modifier = Modifier.fillMaxWidth().focusRequester(searchFocus), shape = RoundedCornerShape(10.dp),
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(results.size.toString(), style = MaterialTheme.typography.caption)
-                            IconButton(::closeSearch, modifier = Modifier.semantics { contentDescription = "Cerrar búsqueda" }) {
+                            IconButton(::closeSearch, modifier = Modifier.semantics { contentDescription = desktopCopy("Cerrar búsqueda", "Close search") }) {
                                 WorkspaceIcon(WorkspaceGlyph.CLOSE, Modifier.size(18.dp), qetaraTeal)
                             }
                         }
@@ -167,16 +167,16 @@ internal fun DesktopChatScopeContent(
                             Text(fieldLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.subtitle2, color = qetaraInk)
                             Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.caption, color = qetaraMuted)
                         }
-                        if (direct && selected != null) Text("Cambiar")
+                        if (direct && selected != null) Text(desktopCopy("Cambiar", "Change"))
                     }
                     if (!direct) TextButton({ showDownloads = true }) {
-                        Text(if (autoDownloadChannelFiles) "Descarga automática" else "Descarga manual")
+                        Text(if (autoDownloadChannelFiles) desktopCopy("Descarga automática", "Auto-download") else desktopCopy("Descarga manual", "Manual download"))
                     }
                     if (direct && choices.isEmpty()) TextButton({
                         onRefreshLan()
                         choosing = true
-                    }, enabled = !searchBusy) { Text(if (searchBusy) "Buscando…" else "Buscar equipos") }
-                    IconButton({ searching = true }, Modifier.size(40.dp).semantics { contentDescription = "Buscar en el chat (Ctrl + F)" }) {
+                    }, enabled = !searchBusy) { Text(if (searchBusy) desktopCopy("Buscando…", "Searching…") else desktopCopy("Buscar equipos", "Find devices")) }
+                    IconButton({ searching = true }, Modifier.size(40.dp).semantics { contentDescription = desktopCopy("Buscar en el chat (Ctrl + F)", "Search chat (Ctrl + F)") }) {
                         WorkspaceIcon(WorkspaceGlyph.SEARCH, Modifier.size(20.dp), qetaraTeal)
                     }
                 }
@@ -197,14 +197,14 @@ internal fun DesktopChatScopeContent(
                 messageBusy -> status
                 messagePhase == DesktopTaskPhase.ERROR && blocker != null && status != blocker -> "$status $blocker"
                 blocker != null -> blocker
-                !direct && attachment != null -> "Mantén Recibir activo para que puedan descargar el archivo."
+                !direct && attachment != null -> desktopCopy("Mantén Recibir activo para que puedan descargar el archivo.", "Keep receiving on so others can download the file.")
                 else -> status
             }
             val error = !messageBusy && (desktopMessageIssue(draft) != null ||
                 (inspection.details?.any { it.problem != null } == true) || messagePhase == DesktopTaskPhase.ERROR)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 DesktopChatFeedback(feedback, error, Modifier.weight(1f))
-                if (!messageBusy && publicationBlocked) TextButton({ onOpenReceive?.invoke() }) { Text("Ir a Recibir") }
+                if (!messageBusy && publicationBlocked) TextButton({ onOpenReceive?.invoke() }) { Text(desktopCopy("Ir a Recibir", "Go to Receive")) }
             }
         }
         if (fallback && scroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(scroll),
@@ -229,10 +229,10 @@ private fun DesktopChatHistory(
             if (messages.isEmpty()) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(when {
-                        maxHeight < 100.dp -> if (query.isBlank()) "Sin mensajes" else "Sin coincidencias"
-                        query.isNotBlank() -> "Sin coincidencias en esta conversación."
-                        direct -> "Todavía no hay mensajes. Escribe o arrastra un archivo."
-                        else -> "Los mensajes y archivos se comparten con los equipos del canal."
+                        maxHeight < 100.dp -> if (query.isBlank()) desktopCopy("Sin mensajes", "No messages") else desktopCopy("Sin coincidencias", "No matches")
+                        query.isNotBlank() -> desktopCopy("Sin coincidencias en esta conversación.", "No matches in this conversation.")
+                        direct -> desktopCopy("Todavía no hay mensajes. Escribe o arrastra un archivo.", "No messages yet. Write a message or drop a file here.")
+                        else -> desktopCopy("Los mensajes y archivos se comparten con los equipos del canal.", "Everyone in the channel can see the messages and files you share.")
                     }, modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.body2, color = qetaraMuted)
                 }
             } else {
@@ -244,7 +244,7 @@ private fun DesktopChatHistory(
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(), reverseLayout = true)
                 if (!atBottom) Button({ coroutine.launch { list.scrollToItem(0) } },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(if (newest != seen) "Nuevos mensajes ↓" else "Ir al último ↓", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(if (newest != seen) desktopCopy("Nuevos mensajes ↓", "New messages ↓") else desktopCopy("Ir al último ↓", "Go to latest ↓"), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
             }
         }
@@ -265,7 +265,7 @@ private fun DesktopChatEditor(
         OutlinedTextField(text, {
             armed = false
             onChange(it)
-        }, label = { Text(if (direct) "Mensaje" else "Mensaje para el canal") },
+        }, label = { Text(if (direct) desktopCopy("Mensaje", "Message") else desktopCopy("Mensaje para el canal", "Message the channel")) },
             shape = RoundedCornerShape(10.dp), maxLines = if (compact) 2 else 4, isError = invalid,
             modifier = Modifier.weight(1f).focusRequester(editor).onFocusChanged {
                 if (!it.isFocused) { held = false; armed = false }
@@ -290,23 +290,23 @@ private fun DesktopChatEditor(
             })
         if (busy && onCancel != null) {
             OutlinedButton(onCancel, enabled = phase != DesktopTaskPhase.STOPPING, modifier = Modifier.heightIn(min = 44.dp)) {
-                Text(if (phase == DesktopTaskPhase.STOPPING) "Cancelando…" else "Cancelar envío")
+                Text(if (phase == DesktopTaskPhase.STOPPING) desktopCopy("Cancelando…", "Canceling…") else desktopCopy("Cancelar envío", "Cancel transfer"))
             }
         } else Button(onSend, enabled = canSend, shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 44.dp),
-            elevation = ButtonDefaults.elevation(0.dp)) { Text(if (busy) "Enviando…" else "Enviar") }
+            elevation = ButtonDefaults.elevation(0.dp)) { Text(if (busy) desktopCopy("Enviando…", "Sending…") else desktopCopy("Enviar", "Send")) }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton(onChoose, contentPadding = PaddingValues(horizontal = 6.dp)) {
             WorkspaceIcon(WorkspaceGlyph.FILE, Modifier.size(18.dp), qetaraTeal)
             Spacer(Modifier.width(4.dp))
-            Text(if (attachment == null) "Adjuntar" else "Cambiar")
+            Text(if (attachment == null) desktopCopy("Adjuntar", "Attach") else desktopCopy("Cambiar", "Change"))
         }
         if (attachment != null) {
             Text(attachment.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.body2)
             TextButton(onRemove, contentPadding = PaddingValues(horizontal = 4.dp),
-                modifier = Modifier.semantics { contentDescription = "Quitar ${attachment.name}" }) { Text("Quitar") }
+                modifier = Modifier.semantics { contentDescription = desktopCopy("Quitar ${attachment.name}", "Remove ${attachment.name}") }) { Text(desktopCopy("Quitar", "Remove")) }
         } else {
-            Text("Ctrl + Enter envía · Enter añade una línea", Modifier.weight(1f),
+            Text(desktopCopy("Ctrl + Enter envía · Enter añade una línea", "Ctrl + Enter sends · Enter adds a line"), Modifier.weight(1f),
                 color = qetaraMuted, style = MaterialTheme.typography.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text("${text.trim().length}/$MAX_MESSAGE_CHARS", style = MaterialTheme.typography.caption,
@@ -322,11 +322,11 @@ private fun DesktopChatFeedback(feedback: String, error: Boolean, modifier: Modi
         Text(feedback, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.caption, color = if (error) MaterialTheme.colors.error else qetaraMuted,
             maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { overflow = it.hasVisualOverflow })
-        if (overflow) TextButton({ expanded = true }) { Text("Ver más") }
+        if (overflow) TextButton({ expanded = true }) { Text(desktopCopy("Ver más", "Show more")) }
     }
     if (expanded) AlertDialog(onDismissRequest = { expanded = false }, text = {
         SelectionContainer { Text(feedback, Modifier.verticalScroll(rememberScrollState())) }
-    }, confirmButton = { TextButton({ expanded = false }) { Text("Cerrar") } })
+    }, confirmButton = { TextButton({ expanded = false }) { Text(desktopCopy("Cerrar", "Close")) } })
 }
 
 @Composable
@@ -338,10 +338,10 @@ private fun DesktopConversationPicker(
     val choices = peers.filter { it.label.contains(query.trim(), true) || it.ip.contains(query.trim()) }
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.widthIn(max = 580.dp),
         shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated,
-        title = { Text(if (direct) "Conversaciones" else "Equipos del Canal Wi-Fi") },
+        title = { Text(if (direct) desktopCopy("Conversaciones", "Conversations") else desktopCopy("Equipos del Canal Wi-Fi", "Wi-Fi channel devices")) },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (peers.isNotEmpty()) OutlinedTextField(query, { query = it }, label = { Text("Nombre o IP") },
+                if (peers.isNotEmpty()) OutlinedTextField(query, { query = it }, label = { Text(desktopCopy("Nombre o IP", "Name or IP")) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp))
                 if (choices.isNotEmpty()) {
                     val scroll = rememberScrollState()
@@ -356,14 +356,14 @@ private fun DesktopConversationPicker(
                         }
                         if (scroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                     }
-                } else Text(if (query.isNotBlank()) "Sin coincidencias." else "No hay equipos disponibles.", color = qetaraMuted)
+                } else Text(if (query.isNotBlank()) desktopCopy("Sin coincidencias.", "No matches.") else desktopCopy("No hay equipos disponibles.", "No devices available."), color = qetaraMuted)
                 Text(status, style = MaterialTheme.typography.caption, color = qetaraMuted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                if (peers.none { it.sessionActive }) Text("Comprueba la red local y el puerto. Si usas una VPN, revisa si permite acceso a la red local.",
+                if (peers.none { it.sessionActive }) Text(desktopCopy("Comprueba la red local y el puerto. Si usas una VPN, revisa si permite acceso a la red local.", "Check the local network and port. If you use a VPN, check whether it allows local network access."),
                     color = qetaraMuted, style = MaterialTheme.typography.caption)
             }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cerrar") } },
-        confirmButton = { OutlinedButton(onRefresh, enabled = !busy) { Text(if (busy) "Buscando…" else "Buscar equipos") } })
+        dismissButton = { TextButton(onDismiss) { Text(desktopCopy("Cerrar", "Close")) } },
+        confirmButton = { OutlinedButton(onRefresh, enabled = !busy) { Text(if (busy) desktopCopy("Buscando…", "Searching…") else desktopCopy("Buscar equipos", "Find devices")) } })
 }
 
 @Composable
@@ -371,20 +371,20 @@ private fun DesktopDownloadSettings(
     enabled: Boolean, onChange: (Boolean) -> Unit, receiving: Boolean, onReceive: (() -> Unit)?, onDismiss: () -> Unit
 ) {
     AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated,
-        title = { Text("Descargas del Canal Wi-Fi") },
+        title = { Text(desktopCopy("Descargas del Canal Wi-Fi", "Wi-Fi channel downloads")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Checkbox(enabled, onCheckedChange = null)
-                    Text("Descargar archivos nuevos automáticamente", style = MaterialTheme.typography.subtitle2)
+                    Text(desktopCopy("Descargar archivos nuevos automáticamente", "Download new files automatically"), style = MaterialTheme.typography.subtitle2)
                 }
-                Text("Se aplica a ofertas nuevas mientras sigas en el canal y tengas Recibir activo. Al desactivar la opción se retiran las solicitudes automáticas pendientes. Un archivo ya solicitado puede seguir llegando.",
+                Text(desktopCopy("Se aplica a ofertas nuevas mientras sigas en el canal y tengas Recibir activo. Al desactivar la opción se retiran las solicitudes automáticas pendientes. Un archivo ya solicitado puede seguir llegando.", "This applies to new offers while you’re in the channel with receiving on. Turning it off removes pending automatic requests. A file you already requested may still arrive."),
                     style = MaterialTheme.typography.body2)
-                if (!receiving && onReceive != null) TextButton({ onDismiss(); onReceive() }) { Text("Ir a Recibir") }
+                if (!receiving && onReceive != null) TextButton({ onDismiss(); onReceive() }) { Text(desktopCopy("Ir a Recibir", "Go to Receive")) }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Listo") } })
+        confirmButton = { TextButton(onDismiss) { Text(desktopCopy("Listo", "Done")) } })
 }
 
 internal fun desktopChatSearch(messages: List<DesktopChatEntry>, query: String): List<DesktopChatEntry> {
@@ -412,16 +412,16 @@ private fun DesktopChatMessageRow(
             border = BorderStroke(1.dp, if (entry.isError) MaterialTheme.colors.error.copy(alpha = .48f) else qetaraLine)) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val label = if (outgoing) "Tú" else entry.peerLabel.ifBlank { entry.peerAddress }
+                    val label = if (outgoing) desktopCopy("Tú", "You") else entry.peerLabel.ifBlank { entry.peerAddress }
                     Text("$label · ${entry.timestamp}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.caption,
                         fontWeight = FontWeight.SemiBold, color = if (entry.isError) MaterialTheme.colors.error else qetaraTeal,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (offer == null) {
-                        if (copyResult != null) Text(if (copyResult == true) "Copiado" else "No se pudo copiar",
+                        if (copyResult != null) Text(if (copyResult == true) desktopCopy("Copiado", "Copied") else desktopCopy("No se pudo copiar", "Could not copy"),
                             color = if (copyResult == true) qetaraTeal else MaterialTheme.colors.error,
                             style = MaterialTheme.typography.caption, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         IconButton({ copyResult = runCatching { copyToClipboard(entry.message) }.isSuccess },
-                            Modifier.size(34.dp).semantics { contentDescription = "Copiar mensaje de $label" }) {
+                            Modifier.size(34.dp).semantics { contentDescription = desktopCopy("Copiar mensaje de $label", "Copy message from $label") }) {
                             WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(17.dp), qetaraTeal)
                         }
                     }
@@ -432,17 +432,17 @@ private fun DesktopChatMessageRow(
                         WorkspaceIcon(WorkspaceGlyph.FILE, Modifier.size(20.dp), qetaraMuted)
                         Column(Modifier.weight(1f)) {
                             Text(offer.fileName, style = MaterialTheme.typography.body2, fontWeight = FontWeight.SemiBold, color = qetaraInk)
-                            Text(if (offer.fileSizeBytes >= 0L) formatBytes(offer.fileSizeBytes) else "Tamaño no disponible",
+                            Text(if (offer.fileSizeBytes >= 0L) formatBytes(offer.fileSizeBytes) else desktopCopy("Tamaño no disponible", "Size unavailable"),
                                 style = MaterialTheme.typography.caption, color = qetaraMuted)
                         }
                         if (!outgoing) {
                             val accepted = request?.phase == DesktopChannelRequestPhase.REQUESTED
                             if (!receiverActive && onReceive != null) {
-                                TextButton(onReceive) { Text("Ir a Recibir") }
+                                TextButton(onReceive) { Text(desktopCopy("Ir a Recibir", "Go to Receive")) }
                             } else {
                                 OutlinedButton({ if (accepted) repeatRequest = true else onDownload() },
                                     enabled = request?.phase != DesktopChannelRequestPhase.QUEUED && request?.phase != DesktopChannelRequestPhase.REQUESTING
-                                ) { Text(if (accepted) "Volver a solicitar" else "Descargar") }
+                                ) { Text(if (accepted) desktopCopy("Volver a solicitar", "Request again") else desktopCopy("Descargar", "Download")) }
                             }
                         }
                     }
@@ -453,8 +453,8 @@ private fun DesktopChatMessageRow(
         }
     }
     if (repeatRequest) AlertDialog(onDismissRequest = { repeatRequest = false },
-        title = { Text("¿Solicitar otra copia?") },
-        text = { Text("La primera solicitud fue aceptada. Comprueba en Recibir si el archivo llegó antes de pedirlo de nuevo.") },
-        dismissButton = { TextButton({ repeatRequest = false }) { Text("Cancelar") } },
-        confirmButton = { TextButton({ repeatRequest = false; onDownload() }) { Text("Volver a solicitar") } })
+        title = { Text(desktopCopy("¿Solicitar otra copia?", "Request another copy?")) },
+        text = { Text(desktopCopy("La primera solicitud fue aceptada. Comprueba en Recibir si el archivo llegó antes de pedirlo de nuevo.", "The first request was accepted. Check Receive to see if the file arrived before requesting it again.")) },
+        dismissButton = { TextButton({ repeatRequest = false }) { Text(desktopCopy("Cancelar", "Cancel")) } },
+        confirmButton = { TextButton({ repeatRequest = false; onDownload() }) { Text(desktopCopy("Volver a solicitar", "Request again")) } })
 }

@@ -20,7 +20,7 @@ internal fun desktopLicenseNotices(): String =
     DesktopWorkspaceState::class.java.classLoader
         .getResourceAsStream("open_source_licenses/NOTICES.txt")
         ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        ?: "No se encontró el archivo de licencias de esta instalación. Consulta LICENSE y los avisos de terceros que acompañan la distribución."
+        ?: desktopCopy("No se encontró el archivo de licencias de esta instalación. Consulta LICENSE y los avisos de terceros que acompañan la distribución.", "License file unavailable. See LICENSE and the third-party notices included with this distribution.")
 
 @Composable
 internal fun DesktopLicensesDialog(onDismiss: () -> Unit) {
@@ -29,7 +29,7 @@ internal fun DesktopLicensesDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 720.dp),
-        title = { Text("Licencias de código abierto") },
+        title = { Text(desktopCopy("Licencias de código abierto", "Open-source licenses")) },
         text = {
             Box(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 SelectionContainer {
@@ -46,6 +46,6 @@ internal fun DesktopLicensesDialog(onDismiss: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(desktopCopy("Cerrar", "Close")) } }
     )
 }

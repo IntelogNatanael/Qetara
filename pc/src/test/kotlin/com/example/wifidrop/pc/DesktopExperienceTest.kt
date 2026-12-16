@@ -7,6 +7,8 @@ import java.util.Properties
 import kotlin.test.*
 
 class DesktopExperienceTest {
+    @get:org.junit.Rule val language = desktopTestLanguage("es-PE")
+
     @Test
     fun preferencesRoundTripOnlyNonSecretSettings() {
         val root = Files.createTempDirectory("qetara-preferences-test-").toFile()

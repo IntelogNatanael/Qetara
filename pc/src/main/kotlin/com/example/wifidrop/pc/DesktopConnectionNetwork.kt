@@ -37,5 +37,5 @@ internal fun desktopConnectionSessionDetails(address: String?, port: String, tok
     buildString {
         append("Qetara\n")
         if (!address.isNullOrBlank()) append("IP: $address\n")
-        append("Puerto: $port\nCódigo: $token\nPIN: $pin")
+        append(desktopCopy("Puerto: $port\nCódigo: $token\nPIN: $pin", "Port: $port\nCode: $token\nPIN: $pin"))
     }

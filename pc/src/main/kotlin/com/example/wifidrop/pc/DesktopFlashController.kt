@@ -25,7 +25,7 @@ internal data class DesktopFlashTransfer(
     val outgoing: Boolean,
     val transferredBytes: Long = 0,
     val phase: DesktopFlashPhase = DesktopFlashPhase.WAITING,
-    val detailText: DesktopFlashText = flashText("Preparando conexión y verificación…", "Preparing connection and verification…"),
+    val detailText: DesktopText = flashText("Preparando conexión y verificación…", "Preparing connection and verification…"),
     val file: File? = null,
     val cancelling: Boolean = false,
     val textBody: String? = null,
@@ -50,7 +50,7 @@ internal data class DesktopFlashUiState(
     // Never auto-select the destination of content retained after deactivation.
     val retainedDestination: FlashPeer? = null,
     val transfers: List<DesktopFlashTransfer> = emptyList(),
-    val statusText: DesktopFlashText = flashText("Flash está desactivado.", "Flash is off."),
+    val statusText: DesktopText = flashText("Flash está desactivado.", "Flash is off."),
     val statusRevision: Long = 0,
     val error: Boolean = false
 ) {
@@ -457,7 +457,7 @@ internal class DesktopFlashController(
         }.onFailure { state = state.copy(statusText = flashText("No se pudo abrir la carpeta. Comprueba su ubicación en Flash.", "Could not open the folder. Check its location in Flash."), error = true) }
     }
 
-    private fun command(failure: DesktopFlashText, action: (DesktopFlashTransport) -> Unit) {
+    private fun command(failure: DesktopText, action: (DesktopFlashTransport) -> Unit) {
         if (closed.get()) return
         val token = generation
         commands.execute {
