@@ -2773,7 +2773,6 @@ private fun runDesktopGui(cli: CliArgs) {
         }
         val windowIcon = remember { QetaraWindowIconPainter() }
         val availableWindowBounds = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
-        val primaryLocalEndpoint = desktopConnectionPrimaryEndpoint(localNetworkEndpoints)
 
         fun hasWorkInProgress() = desktopExitNeedsConfirmation(
             otherOperationActive = activeSendCancellation != null || receivingProgress != null ||
@@ -2845,13 +2844,15 @@ private fun runDesktopGui(cli: CliArgs) {
                         pinText = randomPin()
                         notice = desktopCopy("Sesión creada. Activa Recibir aquí y escribe este código y PIN en el otro equipo.", "Session created. Start receiving here and enter this code and PIN on the other device.")
                     },
-                    onCopySession = {
+                    onCopySession = { address ->
                         runCatching {
-                            copyToClipboard(desktopConnectionSessionDetails(primaryLocalEndpoint?.address, portText, tokenText, pinText))
+                            check(address == null || localNetworkEndpoints.any { it.address == address })
+                            copyToClipboard(desktopConnectionSessionDetails(address, portText, tokenText, pinText))
                         }.onSuccess {
-                            notice = if (primaryLocalEndpoint == null) {
-                                desktopCopy("Sesión copiada sin IP automática. Elige la dirección del receptor en Ajustes → Red local.", "Session copied without an IP. Find the receiving address in Settings → Local network.")
-                            } else desktopCopy("Datos de conexión copiados. Compártelos con la persona que conectará el otro equipo.", "Connection details copied. Share them with the person connecting the other device.")
+                            notice = if (address == null) {
+                                desktopCopy("Sesión copiada sin IP. Puedes ver las direcciones en Ajustes → Red local.", "Session copied without an IP. Find addresses in Settings → Local network.")
+                            } else desktopCopy("Sesión copiada con la IP $address. Compártela solo con la persona destinataria.",
+                                "Session copied with IP $address. Share it only with your recipient.")
                         }
                             .onFailure { notice = desktopCopy("No se pudo copiar. Puedes seleccionar los datos manualmente.", "Could not copy. You can select the details manually.") }
                     },

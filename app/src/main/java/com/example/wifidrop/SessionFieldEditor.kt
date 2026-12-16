@@ -35,6 +35,7 @@ internal fun SessionFieldEditor(
     val manual = isSessionSyncManualPairingRequired(state.tokenSyncStatus)
     val help = when {
         state.transferBusy -> R.string.session_wait_transfer
+        manual && fields.complete -> R.string.session_check_pair
         manual -> R.string.session_edit_requirements
         edited -> R.string.session_edits_only
         else -> R.string.conn_matching_credentials_hint
@@ -53,9 +54,22 @@ internal fun SessionFieldEditor(
     P2pSessionPinField(state = state, onValueChange = onPinChange, modifier = Modifier.fillMaxWidth())
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (fields.token.isNotEmpty()) TextButton(onClick = onCopyToken) { Text(stringResource(R.string.conn_copy_code)) }
-        TextButton(onClick = onPasteToken, enabled = state.canChangeSession) { Text(stringResource(R.string.conn_paste_code)) }
+        TextButton(onClick = { focus.clearFocus(); onPasteToken() }, enabled = state.canChangeSession) { Text(stringResource(R.string.conn_paste_code)) }
     }
     if ((edited || hasTarget) && !state.sessionExpired) {
+        if (hasTarget && fields.complete) {
+            val direct = state.activeConnectionMode == ConnectionMode.WIFI_DIRECT
+            val ip = if (direct) state.directTargetIp else state.resolvedTargetIp
+            val label = if (direct) state.directTargetLabel else state.resolvedTargetLabel
+            if (!ip.isNullOrBlank()) {
+                Text(
+                    text = if (label.isNullOrBlank() || label == ip) ip else "$label · $ip",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        }
         Button(
             onClick = { focus.clearFocus(); onApply() },
             enabled = fields.complete && state.canChangeSession,

@@ -8,6 +8,11 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import com.example.wifidrop.ChatMessageScopeCodec.DecodedChatPayload
+import com.example.wifidrop.presentation.P2pSessionState
+import com.example.wifidrop.presentation.SessionCredentialDraft
+import com.example.wifidrop.presentation.SessionInput
+import com.example.wifidrop.presentation.editSessionInput
+import com.example.wifidrop.presentation.editorValues
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -67,7 +72,7 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
     }
 
     private suspend fun exercise(input: DataInputStream, output: DataOutputStream) = coroutineScope {
-        check(input.readUTF() == "qetara-test-session-v1")
+        check(input.readUTF() == "qetara-test-session-v2")
         val pcId = input.readUTF()
         val localId = LocalDeviceIdentity.getOrCreate(context)
         val token = FileTransfer.randomToken()
@@ -105,6 +110,14 @@ internal class SessionSocketScenario(private val runner: Instrumentation) {
             output.writeUTF(localId)
             output.writeUTF(token)
             output.writeUTF(pin)
+            output.flush()
+            // This is a desktop clipboard record, independent of the redirected test ports.
+            val draft = P2pSessionState("INITIAL", "000000", System.currentTimeMillis() + 180_000,
+                localDeviceIdShort = "qa", connectionTargetIp = "192.168.1.20")
+            val edit = draft.editSessionInput(input.readUTF(), SessionInput.PASTE)
+            check(edit.feedback?.isError == false && edit.state.editorValues == SessionCredentialDraft(token, pin))
+            check(edit.state.token == draft.token && edit.state.pin == draft.pin && edit.state.confirmation == null)
+            output.writeUTF("draft-reviewed")
             output.flush()
             check(input.readUTF() == "refused")
             check(prompts.get() == 2 && incoming.isEmpty() && received.isEmpty())

@@ -66,13 +66,16 @@ class P2pSessionPresenter(
         return TransferSecurity.isExpired(_state.value.expiresAtMs, nowMs)
     }
 
-    fun normalizeAndSetToken(raw: String) {
-        _state.update { current -> current.editCredentials { it.copy(token = normalizeSessionToken(raw)) } }
+    private fun editInput(raw: String, input: SessionInput): P2pSessionFeedback? {
+        val current = _state.value
+        val edit = current.editSessionInput(raw, input)
+        if (!_state.compareAndSet(current, edit.state)) return P2pSessionFeedback(appString(R.string.pr_session_review), true)
+        return edit.feedback
     }
 
-    fun normalizeAndSetPin(raw: String) {
-        _state.update { current -> current.editCredentials { it.copy(pin = normalizeSessionPin(raw)) } }
-    }
+    fun normalizeAndSetToken(raw: String) = editInput(raw, SessionInput.CODE)
+
+    fun normalizeAndSetPin(raw: String) = editInput(raw, SessionInput.PIN)
 
     fun discardCredentialDraft() {
         _state.update { it.copy(credentialDraft = null) }
@@ -134,17 +137,8 @@ class P2pSessionPresenter(
         }.getOrElse { P2pSessionFeedback(appString(R.string.session_copy_failed), isError = true) }
     }
 
-    fun pasteToken(): P2pSessionFeedback {
-        val pasted = runCatching {
-            clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-        }.getOrNull().orEmpty()
-        return if (normalizeSessionToken(pasted).isNotEmpty()) {
-            normalizeAndSetToken(pasted)
-            P2pSessionFeedback(appString(R.string.pr_session_code_pasted))
-        } else {
-            P2pSessionFeedback(appString(R.string.pr_clipboard_empty), isError = true)
-        }
-    }
+    fun pasteToken(): P2pSessionFeedback =
+        checkNotNull(editInput(readSessionText(clipboard), SessionInput.PASTE))
 
     fun markConnectingForSync() {
         _state.update { current ->

@@ -10,10 +10,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.Density
 import java.io.File
 import java.util.Locale
 import javax.swing.SwingUtilities
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 
 /** Exercises production controls off screen. All callbacks use local synthetic state. */
@@ -42,6 +45,7 @@ object DesktopWorkspaceInteractionPreview {
         var cancelled = 0
         var refreshes = 0
         var fileSends = 0
+        val copiedSessions = mutableListOf<String?>()
         var chatVisible = false
         var flash by mutableStateOf(false)
         var approval by mutableStateOf<com.example.wifidrop.protocol.flash.FlashApproval?>(null)
@@ -52,40 +56,60 @@ object DesktopWorkspaceInteractionPreview {
         val actions = DesktopDesignPreview.previewActions().copy(
             onOpenFlash = { flash = true }, onLeaveFlash = { flash = false },
             onChatVisibilityChange = { chatVisible = it },
+            onCopySession = { copiedSessions.add(it) },
             onRemoveFile = { removed -> state = state.copy(filePaths = state.filePaths.filterNot { it == removed.absolutePath }) },
             onSend = { fileSends++; state = state.copy(sendingPhase = DesktopTaskPhase.RUNNING, sendingStatus = desktopCopy("Enviando…", "Sending…")) },
             onCancelSend = { state = state.copy(sendingPhase = DesktopTaskPhase.IDLE, sendingStatus = desktopCopy("Envío cancelado.", "Sending cancelled."),
                 sendingOutcome = DesktopSendOutcome.CANCELLED) }
         )
+        var windowFocused by mutableStateOf(true)
         val scene = onEdt {
             ImageComposeScene(1160, 800, density = Density(1f)) {
-                MaterialTheme(colors = qetaraDesktopColors, typography = qetaraTypography, shapes = qetaraShapes) {
-                    DesktopWorkspace(state, actions, initialTab = WorkspaceTab.CHAT, flashVisible = flash,
-                        chatContent = { openReceive ->
-                            DesktopChatTabs(scope, emptyMap(), joined,
-                                onDirect = { scope = DesktopChatScope.DIRECT },
-                                onChannel = { scope = DesktopChatScope.GLOBAL_LAN; joined = true },
-                                onLeave = { joined = false; scope = DesktopChatScope.DIRECT })
-                            DesktopChatScopeContent(scope, listOf(recipient.copy(globalLanJoined = joined)), recipient,
-                                onSelectDirectPeer = {}, globalLanJoined = joined, draft = draft, onDraftChange = { draft = it },
-                                attachmentPath = attached, onChooseAttachment = { attached = file.absolutePath },
-                                onClearAttachment = { attached = "" }, messages = messages,
-                                status = desktopCopy("Mensaje de prueba", "Test message"), messagePhase = if (active) DesktopTaskPhase.RUNNING else DesktopTaskPhase.IDLE,
-                                discoveryStatus = desktopCopy("1 equipo disponible.", "1 device available."), discoveryPhase = DesktopTaskPhase.IDLE,
-                                onRefreshLan = { refreshes++ }, onSend = { sent++; active = true },
-                                autoDownloadChannelFiles = automatic, onAutoDownloadChannelFilesChange = { automatic = it },
-                                onDownloadChannelFileOffer = {}, onCancelSend = { cancelled++; active = false },
-                                receiverActive = true, onOpenReceive = openReceive)
-                        }, activityContent = {},
-                        flashContent = { DesktopFlashPanel(memory, "Laptop", emptyList(), actions.onLeaveFlash, {}, {}) })
-                    approval?.let { request ->
-                        DesktopFlashApprovalDialog(request, 1, 1_000L) { decisions += it; approval = null }
+                val original = LocalWindowInfo.current
+                val window = remember(original) {
+                    object : WindowInfo by original {
+                        override val isWindowFocused: Boolean get() = windowFocused
+                    }
+                }
+                CompositionLocalProvider(LocalWindowInfo provides window) {
+                    MaterialTheme(colors = qetaraDesktopColors, typography = qetaraTypography, shapes = qetaraShapes) {
+                        DesktopWorkspace(state, actions, initialTab = WorkspaceTab.CHAT, flashVisible = flash,
+                            chatContent = { openReceive ->
+                                DesktopChatTabs(scope, emptyMap(), joined,
+                                    onDirect = { scope = DesktopChatScope.DIRECT },
+                                    onChannel = { scope = DesktopChatScope.GLOBAL_LAN; joined = true },
+                                    onLeave = { joined = false; scope = DesktopChatScope.DIRECT })
+                                DesktopChatScopeContent(scope, listOf(recipient.copy(globalLanJoined = joined)), recipient,
+                                    onSelectDirectPeer = {}, globalLanJoined = joined, draft = draft, onDraftChange = { draft = it },
+                                    attachmentPath = attached, onChooseAttachment = { attached = file.absolutePath },
+                                    onClearAttachment = { attached = "" }, messages = messages,
+                                    status = desktopCopy("Mensaje de prueba", "Test message"), messagePhase = if (active) DesktopTaskPhase.RUNNING else DesktopTaskPhase.IDLE,
+                                    discoveryStatus = desktopCopy("1 equipo disponible.", "1 device available."), discoveryPhase = DesktopTaskPhase.IDLE,
+                                    onRefreshLan = { refreshes++ }, onSend = { sent++; active = true },
+                                    autoDownloadChannelFiles = automatic, onAutoDownloadChannelFilesChange = { automatic = it },
+                                    onDownloadChannelFileOffer = {}, onCancelSend = { cancelled++; active = false },
+                                    receiverActive = true, onOpenReceive = openReceive)
+                            }, activityContent = {},
+                            flashContent = { DesktopFlashPanel(memory, "Laptop", emptyList(), actions.onLeaveFlash, {}, {}) })
+                        approval?.let { request ->
+                            DesktopFlashApprovalDialog(request, 1, 1_000L) { decisions += it; approval = null }
+                        }
                     }
                 }
             }
         }
         var frame = 0L
         fun render() = onEdt { repeat(5) { scene.render(++frame * 16_666_667L).close() } }
+        // Inspect only the synthetic field value, excluding the border, label and reveal button.
+        fun fieldPixels(y: Int) = onEdt {
+            scene.render(++frame * 16_666_667L).use { image ->
+                Bitmap().use { pixels ->
+                    check(pixels.allocN32Pixels(96, 22))
+                    check(image.readPixels(pixels, 797, y))
+                    IntArray(96 * 22) { pixels.getColor(it % 96, it / 96) }
+                }
+            }
+        }
         fun snapshot(name: String) {
             render()
             val bytes = onEdt {
@@ -171,6 +195,61 @@ object DesktopWorkspaceInteractionPreview {
             click(64, 119)
             snapshot("share")
             check(!flash && !chatVisible) { "Navigation left the wrong workspace active" }
+            if (!capture) {
+                val masked = fieldPixels(292)
+                check(masked.any { (it and 0xff) < 140 } && fieldPixels(212).any { (it and 0xff) < 140 }) {
+                    "Active session credentials should be legible while locked"
+                }
+                click(1071, 303)
+                val visible = fieldPixels(292)
+                check(!visible.contentEquals(masked)) { "Could not reveal active PIN" }
+                onEdt { windowFocused = false }
+                render()
+                check(masked.contentEquals(fieldPixels(292))) { "PIN stayed visible in background" }
+                click(1071, 303)
+                check(masked.contentEquals(fieldPixels(292))) { "Inactive window revealed PIN" }
+                onEdt { windowFocused = true }
+                render()
+                check(masked.contentEquals(fieldPixels(292))) { "Focus restored the PIN" }
+                click(1071, 303)
+                check(visible.contentEquals(fieldPixels(292)))
+                onEdt { state = state.copy(token = "QETARA24", pin = "654321") }
+                render()
+                check(masked.contentEquals(fieldPixels(292))) { "New session inherited PIN visibility" }
+                onEdt { state = state.copy(token = initial.token, pin = initial.pin) }
+                render()
+                println("PASS legible locked credentials, PIN focus loss, return and session replacement")
+            }
+            val wifi = LocalNetworkEndpoint("Wi-Fi", "192.168.1.20", 0)
+            val vpn = LocalNetworkEndpoint("VPN", "10.8.0.4", 2)
+            onEdt { state = state.copy(localEndpoints = listOf(vpn, wifi)) }
+            render()
+            click(948, 404)
+            snapshot("choose-session-ip")
+            check(copiedSessions.isEmpty())
+            key(Key.Escape)
+            check(copiedSessions.isEmpty())
+            if (!capture) {
+                click(948, 404)
+                click(580, 387)
+                check(copiedSessions == listOf(wifi.address))
+                click(948, 404)
+                click(580, 445)
+                check(copiedSessions == listOf(wifi.address, vpn.address))
+                click(948, 404)
+                click(780, 522)
+                check(copiedSessions == listOf(wifi.address, vpn.address, null))
+                copiedSessions.clear()
+            }
+            click(948, 404)
+            onEdt { state = state.copy(localEndpoints = listOf(wifi)) }
+            render()
+            check(copiedSessions.isEmpty())
+            click(948, 404)
+            check(copiedSessions == listOf(wifi.address)) { "A network change left a stale address choice visible" }
+            if (!capture) println("PASS session address, explicit VPN, omit IP and network change")
+            onEdt { state = state.copy(localEndpoints = initial.localEndpoints) }
+            render()
             if (!capture) {
                 click(684, 286)
                 check(state.filePaths == listOf(other.absolutePath)) { "Did not remove the intended attachment" }

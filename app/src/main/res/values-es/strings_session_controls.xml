@@ -19,4 +19,12 @@
     <string name="session_address_pending">Aplica o descarta la dirección nueva antes de enviar.</string>
     <string name="session_use_address">Usar dirección</string>
     <string name="session_clear_address">Volver a la selección automática</string>
+    <string name="session_invalid_pin_input">El PIN solo admite seis dígitos. Se conserva lo que habías escrito.</string>
+    <string name="session_invalid_code_input">El código admite de 4 a 32 letras de la A a la Z o números. Para usar los datos del PC, pulsa Pegar código o sesión.</string>
+    <string name="session_invalid_clip">Copia solo el código o usa Copiar sesión en Qetara para escritorio.</string>
+    <string name="session_clip_port">Este teléfono usa el puerto %1$d. Selecciona ese puerto en los ajustes del PC y vuelve a copiar la sesión.</string>
+    <string name="session_select_before_paste">Elige primero el equipo en Conectar y vuelve a pegar la sesión.</string>
+    <string name="session_clip_other_address">La sesión copiada es para %1$s. Comprueba el equipo elegido. No se cambió ningún dato.</string>
+    <string name="session_check_pair">Comprueba que el código y el PIN coincidan con los del equipo elegido antes de usar la sesión.</string>
+    <string name="session_pasted_for_review">Código y PIN pegados. Falta confirmar la sesión.</string>
 </resources>

@@ -235,8 +235,12 @@ fun buildP2pScreenEventWiring(
                 input.requestWifiPermissions()
             }
         },
-        onTokenChange = { sessionPresenter.normalizeAndSetToken(it) },
-        onPinChange = { sessionPresenter.normalizeAndSetPin(it) },
+        onTokenChange = { raw ->
+            sessionPresenter.normalizeAndSetToken(raw)?.let { input.pushFeedback(it.message, it.isError) }
+        },
+        onPinChange = { raw ->
+            sessionPresenter.normalizeAndSetPin(raw)?.let { input.pushFeedback(it.message, it.isError) }
+        },
         onGenerateToken = { sessionPresenter.generateToken() },
         onGeneratePin = { sessionPresenter.generatePin() },
         onRenewSession = { sessionPresenter.renewSession(minutes = 30) },

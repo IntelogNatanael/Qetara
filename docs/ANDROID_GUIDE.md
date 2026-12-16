@@ -24,15 +24,19 @@ El selector bajo el nombre Qetara también permite cambiar de modo. La vista **C
 ## Primer uso con un PC
 
 1. Conecta el Android y el PC a la misma red Wi-Fi. Abre Qetara en ambos.
-2. En el PC, crea una sesión y deja visibles su **IP**, **código de sesión** y **PIN de 6 dígitos**.
+2. En el PC, crea una sesión, pulsa **Activar recepción aquí** y comprueba que el puerto sea **8988** en **Ajustes**. Ten a mano su **IP**, **código de sesión** y **PIN de 6 dígitos**.
 3. En Android, entra en **Conectar → Misma Wi-Fi**. Si ves el permiso de Wi-Fi Direct, usa **Conectar con un PC por Wi-Fi**. Selecciona el PC cuando aparezca en **Equipos en esta red**. Para repetir la búsqueda, toca **Actualizar**.
 4. Si no aparece, abre **Conectar por dirección IP**, escribe la IP que muestra el PC y toca **Conectar por IP**. Escribe solo la dirección, como **192.168.1.8**, sin protocolo, puerto ni espacios.
-5. La versión de PC usa emparejamiento manual. Cuando Android muestre **Sesión del otro equipo**, introduce el código y el PIN del PC. La IP selecciona el equipo; el código y el PIN preparan la sesión para compartir con él.
-6. Toca **Usar esta sesión** para aplicar el código y el PIN juntos. Luego elige **Abrir chat** o ve a **Enviar**. Aplicar esos datos no envía nada.
+5. En **Sesión del otro equipo**, introduce el código y el PIN del PC. Si ya tienes los datos de **Copiar sesión** del PC en el portapapeles de Android, pulsa **Pegar código o sesión**. Qetara acepta los datos en español o inglés.
+6. Revisa el nombre y la IP junto a **Usar esta sesión**. Toca ese botón para aplicar el código y el PIN juntos. Luego elige **Abrir chat** o ve a **Enviar**. Aplicar esos datos no envía nada.
 
 Si el PC va a enviar por primera vez a Android, usa en el PC el código y el PIN que muestra Android. El teléfono puede pedirte aprobar la conexión: compara la huella con **Ajustes → Este equipo** del PC, aprueba y vuelve a intentar el envío desde el PC.
 
-Para volver al formulario, usa **Mostrar código y PIN** en Conectar. **Copiar código** copia el valor del campo y **Pegar código** lo toma del portapapeles. Escribe el PIN por separado. Mientras editas, la sesión anterior sigue activa. Puedes **Descartar cambios**. Para cambiar de sesión con una transferencia en curso, espera a que termine.
+Para volver al formulario, usa **Mostrar código y PIN** en Conectar. **Copiar código** copia solo el código. Al pegar únicamente un código, el PIN del formulario se conserva. Compruébalo antes de continuar. Mientras editas, la sesión anterior sigue activa. Puedes **Descartar cambios**. Para cambiar de sesión con una transferencia en curso, espera a que termine.
+
+**Si los datos pegados son de otra IP o puerto**, el formulario conserva lo que habías escrito. Revisa el equipo seleccionado y elige la IP correcta en el PC al copiar la sesión. Si la copia no incluye una IP, verifica el destino con especial atención. Qetara no sincroniza los portapapeles de los dos dispositivos. Si usas Android 1.4.5 de F-Droid, escribe el PIN por separado y pega solo el código.
+
+**Si utilizas una VPN**, comprueba si admite conexiones a la red local. La dirección IP ayuda cuando no llegan los anuncios de búsqueda. Si tampoco responde al introducir la IP, verifica que el receptor sigue activo y que la red permite la conexión entre equipos.
 
 El PIN está oculto mientras lo introduces. **Mostrar** permite comprobarlo sin abandonar el campo; **Ocultar** vuelve a cubrirlo. Al pausar la aplicación, girar la pantalla o cambiar la sesión, vuelve a ocultarse. También se oculta al perder el foco de la ventana, aunque Qetara siga activa, y no se revela automáticamente al regresar. Para mostrarlo otra vez, la ventana debe estar activa y tener el foco. Este ajuste se comprobó en emulador Android 16; puedes tocar **Ocultar** antes de abrir Recientes cuando necesites cubrirlo de inmediato.
 

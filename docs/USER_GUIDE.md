@@ -17,12 +17,14 @@ Desde 1.4.5, también puedes escribir o pegar un mensaje y pulsar **Enviar texto
 
 Conecta ambos a la misma Wi-Fi. En PC crea una sesión y activa la recepción. En Android elige **Misma Wi-Fi**, selecciona el PC o introduce su IP y copia su código de sesión y PIN. Confirma esos datos, elige uno o varios archivos y envíalos. Espera la confirmación antes de cerrar Qetara.
 
-El código tiene ocho caracteres y el PIN seis cifras. Son temporales: usa los que aparecen en la sesión activa. El intercambio automático de credenciales con aprobación de identidad está disponible entre Android compatibles; el PC utiliza código y PIN manuales.
+El código generado tiene ocho caracteres y el PIN seis cifras. Usa los que aparecen en la sesión activa. El intercambio automático de credenciales con aprobación de identidad está disponible entre Android compatibles; el PC utiliza código y PIN manuales.
+
+En la versión en desarrollo puedes usar **Copiar sesión** en Windows y, si tienes esos datos en el portapapeles de Android, **Pegar código o sesión**. Ambos equipos conservan sus propios portapapeles. Revisa el nombre y la IP en Android antes de pulsar **Usar esta sesión**. En Android 1.4.5 de F-Droid introduce el código y el PIN por separado.
 
 ## Si no conecta
 
 - Comprueba que el receptor sigue activo y que la sesión no caducó.
-- Usa la dirección local del receptor si el descubrimiento no lo muestra.
+- Usa la dirección local del receptor si el descubrimiento no lo muestra. Si usas una VPN, comprueba si permite el acceso a la red local. La conexión por IP también necesita que el receptor sea accesible.
 - Una red de invitados puede impedir la comunicación entre equipos incluso si comparten Wi-Fi.
 - Si Windows solicita acceso de red, revisa el aviso y limita el permiso a una red privada de confianza. No hace falta desactivar el firewall.
 - Entre dos Android compatibles puedes usar Wi-Fi Direct. Sigue los permisos y las indicaciones del sistema.

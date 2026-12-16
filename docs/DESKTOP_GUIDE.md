@@ -2,6 +2,8 @@
 
 Qetara permite compartir archivos y conversar entre equipos de una misma red local. Puedes conectar una PC con Android o con otra PC, sin crear una cuenta ni subir los archivos a un servicio de almacenamiento.
 
+Esta guía describe la [versión en desarrollo](EXPERIENCE-2026-12-16.md). Si usas 1.4.5, algunas acciones y nombres pueden variar.
+
 ## Flash opcional
 
 El botón **Flash** abre el envío temporal sin escribir código de sesión ni PIN. Actívalo en ambos equipos, elige uno o varios archivos y el destino y solicita el envío. Revisa la lista completa y el tamaño total, compara los cuatro grupos en ambas pantallas y acepta una vez en cada equipo para ese lote. Los archivos se transfieren en orden, con resultados individuales. Cada nuevo lote requiere otra confirmación. **Flash activo** mantiene visible la disponibilidad aunque vuelvas a otro espacio. Cada activación caduca a los 30 minutos; **Desactivar** termina únicamente Flash. La carpeta de recepción se elige antes de activarlo y **Ver en carpeta** permite localizar lo recibido. La [guía de Flash](FLASH.md) incluye el recorrido completo, la compatibilidad y la alternativa por dirección local.
@@ -14,7 +16,7 @@ La ventana se adapta al área disponible del monitor. Si una vista tiene más co
 
 | Vista | Para qué sirve |
 | --- | --- |
-| **Compartir** | Elegir un archivo y el equipo que lo recibirá. |
+| **Compartir** | Revisar uno o varios archivos y elegir el equipo que los recibirá. |
 | **Recibir** | Activar la recepción, elegir dónde guardar y revisar archivos recibidos. |
 | **Mensajes** | Conversar directamente o participar en el Canal Wi-Fi. |
 | **Actividad** | Revisar operaciones y errores de esta apertura de Qetara. |
@@ -24,15 +26,19 @@ La ventana se adapta al área disponible del monitor. Si una vista tiene más co
 
 Ambos equipos deben usar **el mismo código de sesión y el mismo PIN**.
 
-1. En la PC que recibirá, abre **Compartir** o **Recibir** y pulsa **Crear una sesión**.
+1. En la PC que recibirá, abre **Compartir** o **Recibir** y pulsa **Crear sesión**.
 2. Qetara genera un código de ocho caracteres y un PIN de seis dígitos. Usa **Ver** para mostrar el PIN si necesitas leerlo.
 3. Pulsa **Activar recepción aquí**, o ve a **Recibir → Activar recepción**.
 4. En el otro equipo, introduce ese código y PIN. En Android, utiliza la conexión manual de su vista de conexión.
-5. Indica la dirección de la PC receptora si no aparece al buscar equipos. Se muestra en **Recibir** cuando está activa y en **Ajustes → Tu red local**.
+5. Indica la dirección de la PC receptora si no aparece al buscar equipos. Se muestra en **Recibir** cuando está activa y en **Ajustes → Red local**.
 
-**Copiar datos para conectar** copia dirección, puerto, código y PIN al portapapeles. Compártelos con la persona que conectará el otro equipo.
+Puedes consultar el código y el PIN con la recepción en marcha. Para modificarlos, detén la recepción y espera a que terminen los envíos. Si cambias de ventana o creas otra sesión, el PIN vuelve a ocultarse.
 
-Si la sesión ya se creó en Android o en otra PC, escribe sus datos en la tarjeta **Conecta los dos equipos**. No pulses **Crear otra sesión**: eso generaría datos distintos. Que el código y PIN sean válidos no confirma que coincidan con los del receptor; la comprobación ocurre al conectar.
+**Copiar sesión** coloca el puerto, el código y el PIN en el portapapeles del PC. Si solo hay una dirección de Wi-Fi o Ethernet disponible, la incluye. Cuando se ofrecen varias direcciones o solo hay una VPN, elige la IP que el otro equipo ve para este PC o pulsa **Copiar sin IP**. Comparte estos datos únicamente con la persona que va a conectarse.
+
+Para conectar con Android, usa el puerto **8988**. Si los datos de la sesión ya están en el portapapeles de [Android](ANDROID_GUIDE.md#primer-uso-con-un-pc), selecciona el PC en el teléfono y pulsa **Pegar código o sesión**. Revisa el destino antes de pulsar **Usar esta sesión**. En Android 1.4.5, introduce el código y el PIN por separado.
+
+Si la sesión ya se creó en Android o en otra PC, escribe sus datos en la tarjeta **Sesión compartida**. **Crear otra sesión** generaría datos distintos. Que el código y PIN sean válidos no confirma que coincidan con los del receptor; la comprobación ocurre al conectar.
 
 Qetara PC usa emparejamiento manual. No entrega el código ni el PIN a quien los solicite por red.
 
@@ -123,7 +129,7 @@ Las preferencias guardan el nombre, carpeta y opciones de conexión. **No guarda
 
 Comprueba que Qetara esté abierto, la recepción esté activa y ambos equipos estén en la misma red. Pulsa **Buscar equipos** de nuevo o introduce la IP manualmente. Una red de invitados puede impedir que sus equipos se comuniquen entre sí.
 
-Si cambiaste de Wi-Fi o conectaste un cable de red, utiliza **Ajustes → Actualizar red**.
+Si cambiaste de Wi-Fi o conectaste un cable de red, utiliza **Ajustes → Red local → Actualizar red**. Con una VPN, comprueba si permite el acceso a la red local. Si la conexión directa al receptor también está bloqueada, introducir su IP no bastará.
 
 ### Windows pregunta por el acceso a la red
 

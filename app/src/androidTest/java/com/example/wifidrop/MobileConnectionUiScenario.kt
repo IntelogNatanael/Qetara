@@ -2,6 +2,8 @@ package com.example.wifidrop
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -36,11 +38,21 @@ internal class MobileConnectionUiScenario(
     private var connectionAttempts = 0
     private var chatOpens = 0
     private var appliedAddress = ""
+    private val clipboard = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
+    private var editFeedback: P2pSessionFeedback? = null
+
+    private fun input(text: String, source: SessionInput) {
+        val edit = session.value.editSessionInput(text, source)
+        editFeedback = edit.feedback
+        session.value = edit.state
+    }
 
     fun run() {
         val context = instrumentation.targetContext
         val result = Bundle()
         val checks = mutableListOf<String>()
+        var previous: ClipData? = null
+        var restoreClipboard = false
         var activity: FlashActivity? = null
         var directory: File? = null
         try {
@@ -92,11 +104,46 @@ internal class MobileConnectionUiScenario(
             check(session.value.editorValues == SessionCredentialDraft("", ""))
             check(ui.matching("QETARAQA") == null)
             checks += "pc_manual_pairing_opens_without_local_codes"
+
+            // A desktop in the other language copied its credentials with a leading zero in the PIN.
+            val details = if (language == "es") "Port: 8988\r\nCode: DEMO8942" else "Puerto: 8988\r\nCódigo: DEMO8942"
+            val copied = "Qetara\r\nIP: ${target.ip}\r\n$details\r\nPIN: 012345"
+            instrumentation.runOnMainSync {
+                previous = clipboard.primaryClip
+                restoreClipboard = true
+                copySensitiveText(context, "QA", copied)
+            }
+            click(R.string.conn_paste_code)
+            ui.await("desktop session in draft") { session.value.editorValues == SessionCredentialDraft("DEMO8942", "012345") }
+            check(editFeedback?.isError == false && session.value.confirmation == null && session.value.token == "QETARAQA")
+            check(session.value.pin == "123456" && connectionAttempts == 1 && chatOpens == 0)
+            ui.scrollTo(appString(R.string.session_check_pair))
+            ui.visible(appString(R.string.session_check_pair))
+            ui.scrollTo(appString(R.string.msg_pin_six_digits))
+            ui.await("PIN concealed") { ui.nodes().any { it.isPassword && it.isEditable && it.isVisibleToUser } }
+            check(ui.matching("012345") == null)
+            ui.scrollTo(appString(R.string.conn_use_session))
+            ui.visible("${target.label} · ${target.ip}")
+            checks += "selected_device_and_address_visible_when_confirming_pasted_session"
+            // Let the system clipboard overlay leave the frame before saving the review screen.
+            if (android.os.Build.VERSION.SDK_INT >= 33) SystemClock.sleep(5_000)
+            ui.capture(host, output, "desktop-paste-review")
+            checks += "opposite_language_session_paste_stages_both_fields_with_hidden_pin"
+            instrumentation.runOnMainSync { copySensitiveText(context, "QA", copied.replace(target.ip, "192.168.1.21")) }
+            click(R.string.conn_paste_code)
+            ui.await("reject mismatch") { editFeedback?.isError == true }
+            check(session.value.editorValues == SessionCredentialDraft("DEMO8942", "012345"))
+            check(session.value.connectionTargetIp == target.ip && session.value.confirmation == null && connectionAttempts == 1)
+            click(R.string.session_discard_changes)
+            ui.await("discard") { session.value.credentialDraft == null }
+            check(session.value.editorValues == SessionCredentialDraft("", ""))
+            checks += "mismatched_session_preserves_draft_and_target_then_discard_restores_fields"
             editCredential("TEST7890", password = false)
             editCredential("456", password = true)
             ui.await("partial pair") { session.value.editorValues == SessionCredentialDraft("TEST7890", "456") }
             assertDisabled(R.string.conn_use_session)
-            check(session.value.token == "QETARAQA" && session.value.confirmation == null)
+            check(session.value.token == "QETARAQA" && session.value.pin == "123456" && session.value.confirmation == null)
+            check(!session.value.editorValues.complete && connectionAttempts == 1 && chatOpens == 0)
             instrumentation.runOnMainSync { expired.value = true }
             click(R.string.conn_renew_session)
             ui.await("renew without silently applying") { !expired.value && session.value.credentialDraft != null }
@@ -149,7 +196,14 @@ internal class MobileConnectionUiScenario(
             result.putString("failure", error.stackTraceToString())
             if (activity != null && directory != null) runCatching { ui.capture(activity, directory, "failure-app-only") }
         } finally {
-            activity?.let { host -> instrumentation.runOnMainSync { host.finish() } }
+            activity?.let { host -> instrumentation.runOnMainSync {
+                if (restoreClipboard) {
+                    if (previous != null) clipboard.setPrimaryClip(previous!!)
+                    else if (android.os.Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
+                    else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+                host.finish()
+            } }
             result.putString("checks", checks.joinToString(","))
             result.putInt("checks_passed", checks.size)
             directory?.let { File(it, "manifest.json").writeText(JSONObject().put("captures", ui.captures)
@@ -163,8 +217,14 @@ internal class MobileConnectionUiScenario(
         ui.scrollTo(text)
         ui.await("disabled action $text") {
             var node = ui.matching(text)
-            while (node != null && node.isEnabled && !node.isClickable) node = node.parent
-            node?.isEnabled == false
+            // The label and its parent are cached separately across an enabled -> disabled transition.
+            while (node != null && node.refresh()) {
+                if (node.isClickable || node.className?.toString() == "android.widget.Button") {
+                    return@await !node.isEnabled
+                }
+                node = node.parent
+            }
+            false
         }
     }
 
@@ -217,9 +277,10 @@ internal class MobileConnectionUiScenario(
                 session.value = session.value.renewLocalSession(30, System.currentTimeMillis())
                 expired.value = false
             },
-            onTokenChange = { raw -> session.value = session.value.editCredentials { it.copy(token = normalizeSessionToken(raw)) } },
-            onPinChange = { raw -> session.value = session.value.editCredentials { it.copy(pin = normalizeSessionPin(raw)) } },
-            onCopyToken = {}, onPasteToken = {}, onOpenSend = {}, onOpenChat = { chatOpens++ },
+            onTokenChange = { raw -> input(raw, SessionInput.CODE) },
+            onPinChange = { raw -> input(raw, SessionInput.PIN) },
+            onCopyToken = {}, onPasteToken = { input(readSessionText(clipboard), SessionInput.PASTE) },
+            onOpenSend = {}, onOpenChat = { chatOpens++ },
             onSaveFavorite = {}, onSkipFavorite = {}, onTrustPeer = {}, onRequestForgetPeer = {}
         )
     }

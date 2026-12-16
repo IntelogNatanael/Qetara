@@ -27,6 +27,12 @@ internal fun desktopConnectionPrimaryEndpoint(endpoints: List<LocalNetworkEndpoi
     endpoints.filter { it.priority in 0..1 }
         .minWithOrNull(compareBy<LocalNetworkEndpoint> { it.priority }.thenBy { it.label }.thenBy { it.address })
 
+/** Only explicitly chosen VPN addresses may be copied. Unknown and virtual adapters stay in Settings. */
+internal fun desktopSessionAddressChoices(endpoints: List<LocalNetworkEndpoint>): List<LocalNetworkEndpoint> =
+    endpoints.filter { it.priority in 0..1 || it.label == "VPN" }
+        .sortedWith(compareBy<LocalNetworkEndpoint> { it.priority }.thenBy { it.label }.thenBy { it.address })
+        .distinctBy { it.address }
+
 /** VPN appearance on its own is not a physical network change. */
 internal fun desktopLocalNetworkChanged(previous: List<LocalNetworkEndpoint>, latest: List<LocalNetworkEndpoint>): Boolean {
     val known = previous.filter { it.priority in 0..1 }.map { it.address }

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.wifidrop.protocol.DEFAULT_PORT
 import java.io.File
 
 internal data class DesktopWorkspaceState(
@@ -87,7 +89,7 @@ internal data class DesktopWorkspaceActions(
     val onRetriesChange: (String) -> Unit,
     val onSessionMinutesChange: (String) -> Unit,
     val onCreateSession: () -> Unit,
-    val onCopySession: () -> Unit,
+    val onCopySession: (String?) -> Unit,
     val onChooseFile: () -> Unit,
     val onClearFiles: () -> Unit,
     val onChooseDirectory: () -> Unit,
@@ -395,8 +397,53 @@ private fun WorkspaceCard(title: String, modifier: Modifier = Modifier, content:
 }
 
 @Composable
+private fun CopySessionButton(state: DesktopWorkspaceState, onCopy: (String?) -> Unit) {
+    val choices = remember(state.localEndpoints) { desktopSessionAddressChoices(state.localEndpoints) }
+    val primary = desktopConnectionPrimaryEndpoint(choices)
+    val needsChoice = choices.size > 1 || (choices.isNotEmpty() && primary == null)
+    // A network refresh can remove or reassign a displayed address. Dismiss the prior choice.
+    var choosing by remember(choices, state.token, state.pin, state.port) { mutableStateOf(false) }
+    TextButton(
+        onClick = { if (needsChoice) choosing = true else onCopy(primary?.address) },
+        enabled = state.validPort, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+    ) {
+        WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(18.dp), qetaraTeal)
+        Spacer(Modifier.width(8.dp))
+        Text(if (needsChoice) desktopCopy("Copiar sesión…", "Copy session…") else desktopCopy("Copiar sesión", "Copy session"))
+    }
+    if (!choosing) return
+    fun copy(address: String?) {
+        choosing = false
+        onCopy(address)
+    }
+    AlertDialog(
+        onDismissRequest = { choosing = false }, modifier = Modifier.widthIn(max = 510.dp),
+        shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
+        title = { Text(desktopCopy("¿Qué IP quieres compartir?", "Which IP should you share?")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(desktopCopy("Elige la dirección que muestra el otro equipo para este PC. Se copiarán también el puerto, el código y el PIN.",
+                    "Choose the address shown for this PC on the other device. This also copies the port, code and PIN."))
+                choices.forEach { endpoint ->
+                    OutlinedButton({ copy(endpoint.address) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(8.dp)) {
+                        WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(18.dp), qetaraTeal)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${endpoint.label} · ${endpoint.address}")
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton({ choosing = false }) { Text(desktopCopy("Cancelar", "Cancel")) } },
+        confirmButton = { TextButton({ copy(null) }) { Text(desktopCopy("Copiar sin IP", "Copy without IP")) } }
+    )
+}
+
+@Composable
 private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
-    var showPin by remember { mutableStateOf(false) }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    // Reading a PIN is an explicit choice for this session and this window focus only.
+    var showPin by remember(state.token, focused) { mutableStateOf(false) }
     WorkspaceCard(desktopCopy("Sesión compartida", "Shared session")) {
         Text(desktopCopy("Usa el mismo código y PIN en los dos equipos.", "Use the same code and PIN on both devices."), style = MaterialTheme.typography.body2, color = qetaraMuted)
         OutlinedTextField(
@@ -404,7 +451,7 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             label = { Text(desktopCopy("Código de sesión", "Session code")) },
             placeholder = { Text(desktopCopy("Ej. QETARA24", "E.g. QETARA24")) },
             singleLine = true,
-            enabled = !state.settingsLocked,
+            readOnly = state.settingsLocked,
             isError = state.token.isNotBlank() && !desktopValidToken(state.token),
             modifier = Modifier.fillMaxWidth()
         )
@@ -412,10 +459,14 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             state.pin, actions.onPinChange,
             label = { Text(desktopCopy("PIN de 6 dígitos", "6-digit PIN")) },
             singleLine = true,
-            enabled = !state.settingsLocked,
+            readOnly = state.settingsLocked,
             isError = state.pin.isNotBlank() && !desktopValidPin(state.pin),
             visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = { TextButton({ showPin = !showPin }, modifier = Modifier.heightIn(min = 44.dp)) { Text(if (showPin) desktopCopy("Ocultar", "Hide") else desktopCopy("Ver", "Show")) } },
+            trailingIcon = {
+                TextButton({ showPin = !showPin }, enabled = focused, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text(if (showPin) desktopCopy("Ocultar", "Hide") else desktopCopy("Ver", "Show"))
+                }
+            },
             modifier = Modifier.fillMaxWidth()
         )
         if (state.token.isNotBlank() && !desktopValidToken(state.token)) {
@@ -424,7 +475,7 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             Text(desktopCopy("El PIN debe tener exactamente 6 dígitos.", "The PIN must have exactly 6 digits."), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
         }
         if (!state.settingsLocked) {
-            OutlinedButton(actions.onCreateSession, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
+            OutlinedButton({ showPin = false; actions.onCreateSession() }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
                 Text(if (state.credentialsReady) desktopCopy("Crear otra sesión", "New session") else desktopCopy("Crear sesión", "Create session"))
             }
         }
@@ -443,10 +494,11 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             if (!state.receiverBusy) {
                 Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text(desktopCopy("Activar recepción aquí", "Receive on this device")) }
             }
-            TextButton(actions.onCopySession, enabled = state.validPort, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
-                WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(18.dp), qetaraTeal)
-                Spacer(Modifier.width(8.dp))
-                Text(desktopCopy("Copiar sesión", "Copy session"))
+            CopySessionButton(state, actions.onCopySession)
+            if (state.validPort && state.port.toIntOrNull() != DEFAULT_PORT) {
+                Text(desktopCopy("Para conectar con Android, usa el puerto $DEFAULT_PORT en Ajustes.",
+                    "To connect to Android, use port $DEFAULT_PORT in Settings."),
+                    style = MaterialTheme.typography.caption, color = qetaraInk)
             }
         }
         if (state.settingsLocked) {
@@ -752,7 +804,7 @@ private fun ConnectionSettingsCard(state: DesktopWorkspaceState, actions: Deskto
             else -> null
         }
         if (settingsIssue != null) Text(settingsIssue, style = MaterialTheme.typography.body2, color = MaterialTheme.colors.error)
-        Text(desktopCopy("Usa el mismo puerto en ambos equipos. La recepción caduca en 1–1440 minutos.", "Use the same port on both devices. Receiving expires after 1–1440 minutes."), style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Text(desktopCopy("Usa el mismo puerto en ambos equipos. Android usa el $DEFAULT_PORT. La recepción caduca en 1–1440 minutos.", "Use the same port on both devices. Android uses $DEFAULT_PORT. Receiving expires after 1–1440 minutes."), style = MaterialTheme.typography.caption, color = qetaraMuted)
         Button(actions.onSaveSettings, enabled = !state.settingsLocked && settingsIssue == null, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text(desktopCopy("Guardar preferencias", "Save preferences")) }
         Text(desktopCopy("El código, PIN y mensajes no se guardan en las preferencias.", "Preferences exclude your code, PIN and messages."), style = MaterialTheme.typography.caption, color = qetaraMuted)
     }

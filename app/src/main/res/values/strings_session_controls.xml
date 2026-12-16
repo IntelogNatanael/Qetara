@@ -19,4 +19,12 @@
     <string name="session_address_pending">Apply or discard the new address before sending.</string>
     <string name="session_use_address">Use address</string>
     <string name="session_clear_address">Use automatic selection</string>
+    <string name="session_invalid_pin_input">The PIN accepts only six digits. Your previous entry is unchanged.</string>
+    <string name="session_invalid_code_input">Use 4 to 32 letters from A to Z or numbers. For desktop details, tap Paste code or session.</string>
+    <string name="session_invalid_clip">Copy just the code or choose Copy session in Qetara on your computer.</string>
+    <string name="session_clip_port">This phone uses port %1$d. Set that port in the desktop settings and copy the session again.</string>
+    <string name="session_select_before_paste">Choose the device in Connect first, then paste the session again.</string>
+    <string name="session_clip_other_address">The copied session is for %1$s. Check the selected device. Your entries are unchanged.</string>
+    <string name="session_check_pair">Check that the code and PIN match the selected device before using this session.</string>
+    <string name="session_pasted_for_review">Code and PIN pasted. Session not yet confirmed.</string>
 </resources>

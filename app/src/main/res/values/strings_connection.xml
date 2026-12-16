@@ -99,7 +99,7 @@
     <string name="conn_matching_credentials_hint">Copy the credentials Qetara shows on the receiver. The code and PIN must match on both devices.</string>
     <string name="conn_session_code">Session code</string>
     <string name="conn_copy_code">Copy code</string>
-    <string name="conn_paste_code">Paste code</string>
+    <string name="conn_paste_code">Paste code or session</string>
     <string name="conn_use_session">Use this session</string>
     <string name="conn_nearby_devices">Nearby devices</string>
     <string name="conn_nearby_android">Nearby Android device</string>

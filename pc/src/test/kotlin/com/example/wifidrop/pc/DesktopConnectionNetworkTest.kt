@@ -46,6 +46,19 @@ class DesktopConnectionNetworkTest {
     }
 
     @Test
+    fun onlyAnExplicitChoiceCanIncludeTheVpnWhenSharing() {
+        val tunnel = LocalNetworkEndpoint("VPN", "10.0.0.2", 4)
+        val wifi = LocalNetworkEndpoint("Wi-Fi", "192.168.10.2", 0)
+        val ethernet = LocalNetworkEndpoint("Ethernet", "192.168.11.2", 1)
+        val virtual = LocalNetworkEndpoint("Virtual", "172.18.0.1", 3)
+        val choices = desktopSessionAddressChoices(listOf(tunnel, virtual, ethernet, wifi, wifi, tunnel))
+        assertEquals(listOf(wifi, ethernet, tunnel), choices)
+        assertEquals(wifi, desktopConnectionPrimaryEndpoint(choices))
+        assertNull(desktopConnectionPrimaryEndpoint(desktopSessionAddressChoices(listOf(tunnel, virtual))))
+        assertTrue(desktopSessionAddressChoices(listOf(virtual)).isEmpty())
+    }
+
+    @Test
     fun copyingSessionWithoutSafeDefaultNeverCopiesAnEmptyAddress() {
         assertEquals("Qetara\nPuerto: 8988\nCódigo: QETARA24\nPIN: 123456",
             desktopConnectionSessionDetails(null, "8988", "QETARA24", "123456"))
