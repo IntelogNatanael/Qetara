@@ -11,8 +11,19 @@ internal fun flashValidationText(code: String): DesktopText = when (code) {
     else -> flashText("El texto contiene caracteres Unicode no válidos.", "The text contains invalid Unicode characters.")
 }
 
+internal val localNetworkDeniedText = DesktopText(
+    "El sistema impidió la conexión. Revisa si la VPN o el firewall permiten el acceso a la red local.",
+    "The system blocked the connection. Check whether your VPN or firewall allows local network access."
+)
+internal val localNetworkUnreachableText = DesktopText(
+    "No hay una ruta disponible al otro equipo. Comprueba que ambos sigan en la misma red local.",
+    "No route to the other device. Make sure both devices are still on the same local network."
+)
+
 /** Transport codes are stable; never expose the protocol's Spanish diagnostic or remote text as UI. */
 internal fun flashFailureText(code: String, message: Boolean = false, incoming: Boolean = false): DesktopText = when (code) {
+    "network_access_denied" -> localNetworkDeniedText
+    "network_unreachable" -> localNetworkUnreachableText
     "discovery_failed" -> flashText("No se pudo completar la búsqueda. Comprueba la red local, la IP y que Flash esté activo en el otro equipo.", "Search failed. Check the local network, the IP address and that Flash is on at the other device.")
     "cancelled" -> flashText("Transferencia cancelada.", "Transfer cancelled.")
     "rejected" -> flashText("La transferencia no fue aprobada en ambos equipos.", "The transfer was not approved on both devices.")

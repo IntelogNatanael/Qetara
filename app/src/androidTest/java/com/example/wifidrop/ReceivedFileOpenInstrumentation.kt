@@ -29,6 +29,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
     private var flashTextUi = false
     private var flashFileSendUi = false
     private var flashComposerUi = false
+    private var flashConversationUi = false
     private var flashBilingualUi = false
     private var connectionUi = false
     private var shareUi = false
@@ -50,6 +51,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         flashTextUi = arguments?.getString("scenario") == "flash-text-ui"
         flashFileSendUi = arguments?.getString("scenario") == "flash-file-send-ui"
         flashComposerUi = arguments?.getString("scenario") == "flash-composer-ui"
+        flashConversationUi = arguments?.getString("scenario") == "flash-conversation-ui"
         flashBilingualUi = arguments?.getString("scenario") == "flash-bilingual-ui"
         connectionUi = arguments?.getString("scenario") == "connection-ui"
         shareUi = arguments?.getString("scenario") == "share_ui"
@@ -94,8 +96,9 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
             FlashBilingualUiScenario(this, localizationExpectedLanguage).run()
             return
         }
-        if (flashTextUi || flashFileSendUi || flashComposerUi) {
+        if (flashTextUi || flashFileSendUi || flashComposerUi || flashConversationUi) {
             FlashTextUiScenario(this).run(fileSendOnly = flashFileSendUi, composerOnly = flashComposerUi,
+                conversationOnly = flashConversationUi,
                 expectedLanguage = localizationExpectedLanguage)
             return
         }

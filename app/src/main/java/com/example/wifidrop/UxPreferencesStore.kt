@@ -83,6 +83,19 @@ object UxPreferencesStore {
     private const val KEY_JOINED_GLOBAL_LAN = "joined_global_lan"
     private const val KEY_AUTO_DOWNLOAD_CHANNEL_FILES = "auto_download_channel_files"
     private const val KEY_SESSION_ENABLED = "session_enabled"
+    private const val KEY_FLASH_LABEL = "flash_label"
+
+    fun flashLabel(context: Context, fallback: String): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_FLASH_LABEL, null)?.let(::normalizedFlashLabel) ?: fallback
+
+    /** An explicit display preference, independent of normal sessions, transfers and peer trust. */
+    fun saveFlashLabel(context: Context, label: String, fallback: String) {
+        val name = normalizedFlashLabel(label) ?: return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            if (name == fallback) remove(KEY_FLASH_LABEL) else putString(KEY_FLASH_LABEL, name)
+        }
+    }
 
     @Synchronized
     fun load(context: Context): UxPreferences {

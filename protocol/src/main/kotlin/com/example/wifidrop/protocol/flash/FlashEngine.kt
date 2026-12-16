@@ -61,7 +61,7 @@ class FlashEngine(
                     if (config.discoveryEnabled) next.discovery = FlashDiscovery(config.discoveryPort,
                         ownPeer = { ownPeer(next) }, onPeer = { peer, nonce -> rememberPeer(next, peer, broadcast = nonce) }, isActive = { isActive(next) },
                         bindAddress = bind, broadcastAddresses = config.discoveryBroadcastAddresses ?: ::defaultFlashBroadcastAddresses,
-                        onFailure = { nonce -> broadcastFailed(next, nonce) })
+                        onFailure = { nonce, issue -> broadcastFailed(next, nonce, issue) })
                     session = next
                     next.timer.schedule({ deactivate(next, "expired") }, config.lifetimeMs, TimeUnit.MILLISECONDS)
                     next.timer.scheduleAtFixedRate({
@@ -151,15 +151,16 @@ class FlashEngine(
         notifyState()
     }
 
-    private fun broadcastFailed(current: Session, nonce: String?) {
+    private fun broadcastFailed(current: Session, nonce: String?, issue: LocalNetworkIssue?) {
+        val code = issue?.code ?: "discovery_failed"
         synchronized(lock) {
             if (!isActive(current) || nonce != null && nonce != current.broadcast) return
             if (current.search?.address != null) return
             current.broadcast = null
-            current.search = FlashSearch(phase = FlashSearchPhase.FAILED)
+            current.search = FlashSearch(phase = FlashSearchPhase.FAILED, failureCode = code)
         }
         notifyState()
-        reportError(null, FlashFailure("discovery_failed"), discovery = true)
+        reportError(null, code)
     }
 
     /** Explicit fallback for broadcast isolation. No DNS or public internet addresses are accepted. */
@@ -177,6 +178,7 @@ class FlashEngine(
         }
         notifyState()
         fun failed(error: Exception) {
+            val code = flashFailureCode(error, discovery = true)
             synchronized(lock) {
                 if (!isActive(current) || current.search !== lookup) return
                 // Retire only the exact hint present before this probe. Keep the draft and
@@ -184,10 +186,10 @@ class FlashEngine(
                 if (previous != null && (error as? FlashFailure)?.code != "busy" && current.peers[previous.id] === previous) {
                     current.peers.remove(previous.id)
                 }
-                current.search = lookup.copy(phase = FlashSearchPhase.FAILED)
+                current.search = lookup.copy(phase = FlashSearchPhase.FAILED, failureCode = code)
             }
             notifyState()
-            reportError(null, error, discovery = true)
+            reportError(null, code)
         }
         try {
             current.workers.execute {
@@ -603,17 +605,13 @@ class FlashEngine(
             event { listener.onProgress(FlashProgress(op.info.id, transferred, op.info.totalBytes, op.info.outgoing)) }
         }
     }
-    private fun reportError(operationId: String?, error: Exception, discovery: Boolean = false) {
-        val failureCode = when (error) {
-            is FlashFailure -> error.code
-            is InterruptedException, is CancellationException -> "cancelled"
-            is TimeoutException, is SocketTimeoutException -> "timeout"
-            is javax.crypto.BadPaddingException -> "integrity_failed"
-            else -> error.message?.takeIf { it in setOf("invalid_file", "invalid_batch", "invalid_address", "incompatible", "peer_changed", "storage_unavailable", "invalid_frame", "unconfirmed") } ?: "connection_failed"
-        }
-        // A probe exchanges no file data, even when files are selected or another transfer is active.
-        val code = if (discovery && failureCode !in setOf("busy", "incompatible", "invalid_address")) "discovery_failed" else failureCode
+    private fun reportError(operationId: String?, error: Exception) =
+        reportError(operationId, flashFailureCode(error))
+
+    private fun reportError(operationId: String?, code: String) {
         val message = when (code) {
+            "network_access_denied" -> "El sistema impidió la conexión. Revisa el acceso a la red local en la VPN o el cortafuegos."
+            "network_unreachable" -> "No hay ruta al otro equipo. Comprueba la red local en ambos equipos."
             "discovery_failed" -> "No se pudo buscar esa dirección. Comprueba la IP, la red y que Flash esté activo en el otro equipo."
             "cancelled" -> "Transferencia cancelada."
             "rejected" -> "La transferencia no fue aprobada en ambos equipos."
@@ -635,6 +633,20 @@ class FlashEngine(
 }
 
 internal class FlashFailure(val code: String) : IOException(code)
+
+internal fun flashFailureCode(error: Exception, discovery: Boolean = false): String {
+    localNetworkIssue(error)?.let { return it.code }
+    val code = when (error) {
+        is FlashFailure -> error.code
+        is InterruptedException, is CancellationException -> "cancelled"
+        is TimeoutException, is SocketTimeoutException -> "timeout"
+        is javax.crypto.BadPaddingException -> "integrity_failed"
+        else -> error.message?.takeIf { it in setOf("invalid_file", "invalid_batch", "invalid_address", "incompatible",
+            "peer_changed", "storage_unavailable", "invalid_frame", "unconfirmed") } ?: "connection_failed"
+    }
+    // A probe exchanges no file data, even when files are selected or another transfer is active.
+    return if (discovery && code !in setOf("busy", "incompatible", "invalid_address")) "discovery_failed" else code
+}
 internal fun daemonFactory(name: String) = ThreadFactory { task -> Thread(task, "qetara-$name").apply { isDaemon = true } }
 internal fun cleanFlashLabel(value: String): String = sanitizePeerLabel(value.filter { !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt() })
 internal fun writeFlashPeer(output: DataOutputStream, peer: FlashPeer) {

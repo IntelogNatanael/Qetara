@@ -172,6 +172,7 @@ class FlashForegroundService : Service() {
                         statusText = if (state.search != old.engine?.search &&
                             state.search?.phase == FlashSearchPhase.SEARCHING &&
                             old.statusText.resourceId in setOf(R.string.flash_error_discovery, R.string.flash_check_address,
+                                R.string.flash_network_access_denied, R.string.flash_network_unreachable,
                                 R.string.flash_error_invalid_address, R.string.flash_error_incompatible)
                         ) flashText(R.string.flash_active) else old.statusText,
                         confirmedOperationId = old.confirmedOperationId?.takeIf { id -> state.operations.any { it.id == id } },
@@ -722,6 +723,8 @@ internal fun flashErrorCopy(code: String): String = flashErrorText(code).resolve
 
 internal fun flashErrorText(code: String): FlashText = when (code) {
     "discovery_failed" -> flashText(R.string.flash_error_discovery)
+    "network_access_denied" -> flashText(R.string.flash_network_access_denied)
+    "network_unreachable" -> flashText(R.string.flash_network_unreachable)
     "cancelled" -> flashText(R.string.flash_error_cancelled)
     "rejected" -> flashText(R.string.flash_error_rejected)
     "expired" -> flashText(R.string.flash_error_expired)

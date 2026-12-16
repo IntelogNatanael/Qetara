@@ -101,7 +101,8 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         }
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var label by rememberSaveable { mutableStateOf(Build.MODEL.take(60)) }
+    val defaultName = remember { normalizedFlashLabel(Build.MODEL) ?: "Android" }
+    var label by remember { mutableStateOf(UxPreferencesStore.flashLabel(activity, defaultName)) }
     var manualAddress by rememberSaveable(state.engine?.localId) {
         mutableStateOf(state.engine?.search?.address.orEmpty())
     }
@@ -291,6 +292,14 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         )
     }
 
+    if (editName && state.phase == FlashAndroidPhase.OFF) {
+        FlashNameDialog(label, defaultName, onDismiss = { editName = false }) { chosen ->
+            UxPreferencesStore.saveFlashLabel(activity, chosen, defaultName)
+            label = chosen
+            editName = false
+        }
+    }
+
     // Destination selection is an immediate overlay; dismissing it never changes prepared content.
     if (state.active && choosingPeer && approval == null) {
         val search = state.engine?.search
@@ -330,7 +339,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                             val feedback = when (search.phase) {
                                 FlashSearchPhase.SEARCHING -> R.string.flash_discovery_requested
                                 FlashSearchPhase.NO_REPLY -> R.string.flash_search_no_reply
-                                FlashSearchPhase.FAILED -> R.string.flash_error_discovery
+                                FlashSearchPhase.FAILED -> flashSearchProblem(search.failureCode, byAddress = false)
                                 else -> null
                             }
                             if (feedback != null) Text(stringResource(feedback),
@@ -357,7 +366,10 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                                 }
                             }
                         }
-                        if (state.vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
+                        if (state.vpnActive && search?.phase != FlashSearchPhase.FAILED) {
+                            Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (peers.isEmpty() && !checkingAddress) FlashReceiveHelp(state.localAddresses)
                     }
                 }
             },
@@ -659,10 +671,8 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
             when (state.phase) {
                 FlashAndroidPhase.OFF -> item("introduction") {
                     FlashIntroduction(
-                        label = if (editName) label else label.ifBlank { Build.MODEL },
-                        editingName = editName,
-                        onLabelChange = { label = it.take(60) },
-                        onToggleName = { editName = !editName },
+                        label = label,
+                        onEditName = { editName = true },
                         onActivate = { notice = null; FlashForegroundService.activate(activity, label) }
                     )
                 }
@@ -711,7 +721,8 @@ private fun FlashAddressSearch(
     val error = own || address.isNotBlank() && !valid
     val canSearch = !busy && !checking && valid && !own
     val found = search?.result(livePeers)?.takeIf { it.address == canonical && !own }
-    val failed = search?.address == canonical && search?.phase == FlashSearchPhase.FAILED
+    val failed = !error && !own && canonical != null && search?.address == canonical &&
+        search.phase == FlashSearchPhase.FAILED
     val searchAddress = {
         if (canSearch && canonical != null) {
             // In keyboard mode clearFocus alone can focus the first field in the dialog again.
@@ -735,9 +746,7 @@ private fun FlashAddressSearch(
         val problem = when {
             own -> R.string.session_own_address
             error -> R.string.flash_error_invalid_address
-            state.statusText.resourceId == R.string.flash_error_incompatible -> R.string.flash_error_incompatible
-            state.statusText.resourceId == R.string.flash_error_busy -> R.string.flash_error_busy
-            else -> R.string.flash_address_no_reply
+            else -> flashSearchProblem(search?.failureCode, byAddress = true)
         }
         Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -754,10 +763,32 @@ private fun FlashAddressSearch(
         Text(stringResource(if (checking) R.string.flash_address_requested else R.string.flash_search_address),
             textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
-    if (found == null) {
-        Text(stringResource(R.string.flash_manual_address_help), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (failed && search?.suggestReverseLookup == true && state.localAddresses.isNotEmpty()) {
+        key(search) { FlashReceiveHelp(state.localAddresses) }
+    } else if (found == null && !failed) {
+        Text(stringResource(R.string.flash_manual_address_help),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** The displayed list comes from the same LAN snapshot as Details. Never persist its visibility. */
+@Composable
+private fun FlashReceiveHelp(addresses: List<String>) {
+    if (addresses.isEmpty()) return
+    var visible by remember(addresses) { mutableStateOf(false) }
+    TextButton(onClick = { visible = !visible }, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(stringResource(if (visible) R.string.flash_hide_my_ip else R.string.flash_show_my_ip))
+    }
+    if (visible) {
+        Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.flash_receive_instead),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            addresses.forEach { address ->
+                Text(address, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+            }
+        }
     }
 }
 

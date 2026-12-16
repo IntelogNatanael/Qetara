@@ -32,11 +32,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.EOFException
+import com.example.wifidrop.protocol.isRetryableTransportFailure
 import java.io.File
-import java.net.ConnectException
-import java.net.SocketException
-import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.UUID
 
@@ -1394,7 +1391,7 @@ class TransferForegroundService : Service() {
                 return
             }
 
-            val errorCause = error?.message ?: error?.javaClass?.simpleName ?: "error_desconocido"
+            val errorCause = error?.let(::transportFailureReason) ?: "error_desconocido"
             val shouldRetry = synchronized(sendLock) {
                 val latest = sendSnapshots[transferId] ?: return@synchronized false
                 isRetryableSendError(error) && latest.retriesUsed < latest.maxRetries && !latest.cancelRequested
@@ -1615,12 +1612,7 @@ class TransferForegroundService : Service() {
     }
 
     private fun isRetryableSendError(error: Throwable?): Boolean {
-        if (error == null) return false
-        return error is SocketTimeoutException ||
-            error is SocketException ||
-            error is ConnectException ||
-            error is UnknownHostException ||
-            error is EOFException
+        return error != null && (error is UnknownHostException || isRetryableTransportFailure(error))
     }
 
     private fun queryUriSize(uri: Uri): Long {
@@ -2553,7 +2545,7 @@ class TransferForegroundService : Service() {
                     if (publishFeedback) updateForegroundNotification(getString(R.string.rt_message_sent))
                 },
                 onFailure = { error ->
-                    val cause = error.message ?: error::class.java.simpleName
+                    val cause = transportFailureReason(error)
                     val retryable = isRetryableSendError(error)
                     val now = System.currentTimeMillis()
                     val maxRetries = minOf(task.maxRetries, MAX_MESSAGE_RETRIES)

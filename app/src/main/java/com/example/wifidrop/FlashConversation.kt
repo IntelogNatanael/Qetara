@@ -207,7 +207,7 @@ private fun FlashStartConversation(
             val feedback = when (search.phase) {
                 FlashSearchPhase.SEARCHING -> R.string.flash_discovery_requested
                 FlashSearchPhase.NO_REPLY -> R.string.flash_search_no_reply
-                FlashSearchPhase.FAILED -> R.string.flash_error_discovery
+                FlashSearchPhase.FAILED -> flashSearchProblem(search.failureCode, byAddress = false)
                 else -> null
             }
             if (feedback != null) Text(stringResource(feedback), style = MaterialTheme.typography.bodySmall,

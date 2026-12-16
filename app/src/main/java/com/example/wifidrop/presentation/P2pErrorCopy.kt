@@ -10,6 +10,9 @@ fun actionableTransferIssue(cause: String?, fallback: String): String? {
     if (normalized.isBlank()) return null
 
     return when {
+        normalized == "network_access_denied" -> appString(R.string.flash_network_access_denied)
+        normalized == "network_unreachable" -> appString(R.string.flash_network_unreachable)
+
         normalized.contains("sesion_cerrada") -> {
             appString(R.string.pr_error_session_closed)
         }

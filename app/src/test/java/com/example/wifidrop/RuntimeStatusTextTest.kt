@@ -1,9 +1,35 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.presentation.actionableTransferIssue
+import com.example.wifidrop.presentation.buildSessionSyncFailureStatus
+import com.example.wifidrop.presentation.sessionSyncRequiresUserAction
+import java.io.FileNotFoundException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RuntimeStatusTextTest : LocalizedResourcesTest() {
+    @Test fun localRestrictionsStayDistinctFromMissingDocumentAccessAndPairingFailures() {
+        val detail = "connect failed: EACCES (Permission denied)"
+        val denied = transportFailureReason(ConnectException(detail))
+        val missing = transportFailureReason(NoRouteToHostException("No route to host"))
+        assertEquals("network_access_denied", denied)
+        assertEquals("network_unreachable", missing)
+        assertEquals(detail, transportFailureReason(FileNotFoundException(detail)))
+        assertEquals(true, sessionSyncRequiresUserAction(denied))
+        assertEquals(false, sessionSyncRequiresUserAction(missing))
+        for (locale in listOf("es", "en")) {
+            useAppLocale(locale)
+            for ((code, id) in listOf(denied to R.string.flash_network_access_denied,
+                missing to R.string.flash_network_unreachable)) {
+                assertEquals(appString(id), actionableTransferIssue(code, "unexpected"))
+                assertEquals(appString(id), buildSessionSyncFailureStatus(code))
+                assertEquals(appString(id), runtimeFailureText(code))
+            }
+        }
+    }
+
     @Test fun retainedChannelRecipientCountsAndChannelNamesFollowBothLanguageChanges() {
         for ((source, target) in listOf("es" to "en", "en" to "es")) {
             for (quantity in listOf(1, 2)) {

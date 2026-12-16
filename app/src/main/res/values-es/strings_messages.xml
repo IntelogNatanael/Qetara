@@ -12,6 +12,8 @@
     <string name="msg_choose_devices">"Elige uno o varios equipos"</string>
     <string name="msg_waiting_participants">"Esperando participantes"</string>
     <string name="msg_choose_device">"Elige un equipo"</string>
+    <string name="msg_recipient_filter">Nombre o IP</string>
+    <string name="msg_no_recipient_matches">No se encontraron equipos</string>
     <string name="msg_searching_devices">"Buscando equipos"</string>
     <string name="msg_direct_not_ready">"Directo todavía no está listo"</string>
     <string name="msg_permission_connect">"Concede el permiso y luego vuelve a Conectar para completar el enlace."</string>

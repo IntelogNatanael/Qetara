@@ -9,7 +9,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.OutlinedTextField
@@ -210,6 +210,7 @@ internal fun P2pMessagesTab(
         isDirectWifiMode -> directWifiPeers
         else -> directLanPeers
     }
+    var choosingRecipient by remember(activeChannel, directChatMode) { mutableStateOf(false) }
     val canPickRecipient = availablePeers.any { it.ip != state.chatDirectTargetIp } ||
         (isDirectWifiMode && directTargetCount > 1 && availablePeers.isNotEmpty())
     // On a LAN several peers can share a display name. Keep their addresses distinct
@@ -521,12 +522,9 @@ internal fun P2pMessagesTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (directChannelReady && canPickRecipient) {
-                                ChatRecipientMenu(
-                                    peers = availablePeers,
-                                    selectedIps = if (isDirectWifiMode) state.chatDirectTargetIps else listOfNotNull(state.chatDirectTargetIp),
-                                    multiSelect = isDirectWifiMode,
-                                    onSelect = onSelectChatDirectPeer
-                                )
+                                IconButton(onClick = { choosingRecipient = true }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.Devices, contentDescription = appString(R.string.conn_change_device))
+                                }
                             }
                             if (filteredMessages.isNotEmpty()) {
                                 IconButton(onClick = { composerMoreExpanded = false; searchVisible = true }, modifier = Modifier.size(48.dp)) {
@@ -817,7 +815,9 @@ internal fun P2pMessagesTab(
                                     onShareMessage = { shareChatMessage(context, item) }
                                 )
                             }
-                        } else {
+                        } else if (!keyboardVisible || searchVisible || showDirectSetupCard || showChannelJoinPrompt) {
+                            // With the keyboard up the recipient and next action are already pinned.
+                            // A full-height starter card here would be clipped behind the composer.
                             item(key = "chat_empty") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
@@ -984,6 +984,16 @@ internal fun P2pMessagesTab(
         }
     }
 
+    // A dialog's IME may collapse the header. Keep the picker and its query outside that branch.
+    if (choosingRecipient) {
+        ChatRecipientDialog(
+            peers = availablePeers,
+            selectedIps = if (isDirectWifiMode) state.chatDirectTargetIps else listOfNotNull(state.chatDirectTargetIp),
+            multiSelect = isDirectWifiMode,
+            onSelect = onSelectChatDirectPeer,
+            onDismiss = { choosingRecipient = false }
+        )
+    }
     if (pendingDeleteMessageId != null) {
         val pendingMessage = state.chatMessages.firstOrNull { it.id == pendingDeleteMessageId }
         AlertDialog(
@@ -1065,53 +1075,93 @@ internal fun P2pMessagesTab(
 private val chatRecipientOrder = compareByDescending<KnownPeerSnapshot> { it.trusted }
     .thenBy { it.label }.thenBy { it.ip }
 
+internal fun List<KnownPeerSnapshot>.matchingChatRecipients(input: String): List<KnownPeerSnapshot> {
+    val query = input.trim()
+    return if (query.isEmpty()) this else filter { peer ->
+        peer.label.contains(query, ignoreCase = true) || peer.ip.contains(query)
+    }
+}
+
 @Composable
-private fun ChatRecipientMenu(
+private fun ChatRecipientDialog(
     peers: List<KnownPeerSnapshot>,
     selectedIps: List<String>,
     multiSelect: Boolean,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    var expanded by remember(multiSelect) { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Rounded.Devices, contentDescription = appString(R.string.conn_change_device))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            Text(
-                appString(if (multiSelect) R.string.msg_choose_devices else R.string.msg_choose_device),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-            for (peer in peers) {
-                val chosen = peer.ip in selectedIps
-                DropdownMenuItem(
-                    modifier = Modifier.heightIn(min = 56.dp).semantics { selected = chosen },
-                    text = {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(peer.label.ifBlank { peer.ip }, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
-                            if (peer.label.isNotBlank() && peer.label != peer.ip) {
-                                Text(peer.ip, style = MaterialTheme.typography.bodySmall)
+    var query by rememberSaveable { mutableStateOf("") }
+    val matches = remember(peers, query) { peers.matchingChatRecipients(query) }
+    val list = rememberLazyListState()
+    LaunchedEffect(query) { list.scrollToItem(0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(appString(if (multiSelect) R.string.msg_choose_devices else R.string.msg_choose_device),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (peers.size > 5 || query.isNotEmpty()) {
+                    val focus = LocalFocusManager.current
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it.limitedUtf16(96) },
+                        label = { Text(appString(R.string.msg_recipient_filter)) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                        trailingIcon = if (query.isEmpty()) null else ({
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = appString(R.string.msg_clear_search))
+                            }
+                        })
+                    )
+                }
+                LazyColumn(state = list, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (matches.isEmpty()) item {
+                        Text(appString(R.string.msg_no_recipient_matches), style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                    }
+                    items(matches, key = { it.ip }) { peer ->
+                        val chosen = peer.ip in selectedIps
+                        val select = {
+                            if (!multiSelect) onDismiss()
+                            if (multiSelect || !chosen) onSelect(peer.ip)
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).then(
+                                if (multiSelect) Modifier.toggleable(chosen, role = Role.Checkbox, onValueChange = { select() })
+                                else Modifier.selectable(chosen, role = Role.RadioButton, onClick = select)
+                            ),
+                            color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    if (peer.label.isNotBlank() && peer.label != peer.ip) {
+                                        Text(peer.label, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium)
+                                    }
+                                    Text(peer.ip, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (multiSelect) Checkbox(checked = chosen, onCheckedChange = null)
+                                else if (chosen) Icon(Icons.Rounded.Check, contentDescription = null)
                             }
                         }
-                    },
-                    trailingIcon = {
-                        if (multiSelect) Checkbox(checked = chosen, onCheckedChange = null)
-                        else if (chosen) Icon(Icons.Rounded.Check, contentDescription = null)
-                    },
-                    onClick = {
-                        if (!multiSelect) expanded = false
-                        if (multiSelect || !chosen) onSelect(peer.ip)
                     }
-                )
+                }
             }
-            if (multiSelect) {
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text(appString(R.string.shell_done)) }, onClick = { expanded = false })
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(appString(if (multiSelect) R.string.shell_done else R.string.shell_close))
             }
         }
-    }
+    )
 }
 
 @Composable

@@ -1,7 +1,12 @@
 package com.example.wifidrop
 
 import com.example.wifidrop.presentation.localizeKnownStatus
+import com.example.wifidrop.protocol.localNetworkIssue
 import java.util.Locale
+
+/** Classify before discarding the exception type. A document permission is unrelated to LAN access. */
+internal fun transportFailureReason(error: Throwable): String =
+    localNetworkIssue(error)?.code ?: error.message ?: error::class.java.simpleName
 
 /** Display-only translations. Keep the original exception and persisted/wire codes unchanged. */
 internal fun runtimeFailureText(raw: String?): String {
@@ -141,6 +146,8 @@ private val runtimeErrorResources = mapOf(
     "timeout" to R.string.rt_error_timeout,
     "connection refused" to R.string.rt_error_connection_refused,
     "connectexception" to R.string.rt_error_connection_refused,
+    "network_access_denied" to R.string.flash_network_access_denied,
+    "network_unreachable" to R.string.flash_network_unreachable,
     "network is unreachable" to R.string.rt_error_network_unreachable,
     "no route to host" to R.string.rt_error_network_unreachable,
     "noroutetohostexception" to R.string.rt_error_network_unreachable,
@@ -233,6 +240,8 @@ private val runtimeErrorStringResources = intArrayOf(
     R.string.rt_error_timeout,
     R.string.rt_error_connection_refused,
     R.string.rt_error_network_unreachable,
+    R.string.flash_network_access_denied,
+    R.string.flash_network_unreachable,
     R.string.rt_error_unexpected_end,
     R.string.rt_error_file_rejected,
     R.string.rt_error_message_rejected,

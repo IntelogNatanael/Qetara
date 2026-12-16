@@ -47,7 +47,8 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
     private var actionCharacterBounds = emptyMap<String, List<RectF>>()
     private var primaryActionColor = 0
 
-    fun run(fileSendOnly: Boolean = false, composerOnly: Boolean = false, expectedLanguage: String? = null) {
+    fun run(fileSendOnly: Boolean = false, composerOnly: Boolean = false, conversationOnly: Boolean = false,
+        expectedLanguage: String? = null) {
         val result = Bundle()
         val original = FlashAndroidRuntime.state.value
         val checks = mutableListOf<String>()
@@ -62,6 +63,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             }
             val context = instrumentation.targetContext
             val scenario = when {
+                conversationOnly -> "flash-conversation-ui"
                 fileSendOnly -> "flash-file-send-ui"
                 composerOnly -> "flash-composer-ui"
                 else -> "flash-text-ui"
@@ -84,6 +86,12 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             val host = instrumentation.startActivitySync(Intent(context, FlashActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as FlashActivity
             activity = host
+            if (conversationOnly) {
+                // This separate route never reads or writes the device clipboard.
+                assertConversation(host, peer, directory, checks, exerciseCopy = false)
+                result.putString("result", "PASS")
+                return
+            }
             if (composerOnly) {
                 instrumentation.runOnMainSync {
                     originalClipboard = clipboard.primaryClip
@@ -219,9 +227,10 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
                 .put("network", "none; transfer success is tested separately")
                 .put("scenario", result.getString("scenario"))
                 .put("effective_language", result.getString("effective_language"))
-                .put("font_scales", if (fileSendOnly) listOf(1f) else listOf(1f, 1.6f, 2f))
+                .put("font_scales", JSONArray(if (fileSendOnly || conversationOnly) listOf(1f) else listOf(1f, 1.6f, 2f)))
+                .put("clipboard_exercised", clipboardSaved)
                 .put("persistent_preferences_changed", false)
-                .put("result", result.getString("result")).put("failure", result.getString("failure")).put("checks", checks)
+                .put("result", result.getString("result")).put("failure", result.getString("failure")).put("checks", JSONArray(checks))
                 .put("assertions", ui.assertions).put("captures", ui.captures).toString(2)) }
             instrumentation.runOnMainSync {
                 if (clipboardSaved) {
@@ -386,7 +395,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
     }
 
     private fun assertConversation(
-        host: FlashActivity, first: FlashPeer, directory: File, checks: MutableList<String>
+        host: FlashActivity, first: FlashPeer, directory: File, checks: MutableList<String>, exerciseCopy: Boolean = true
     ) {
         val other = first.copy(id = "qa-other", address = "192.0.2.21")
         val question = if (spanish) "¿Nos vemos a las cuatro?" else "Shall we meet at four?"
@@ -454,13 +463,15 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         val older = checkNotNull(many[15].textBody)
         ui.scrollTo(older)
         ui.visible(appString(R.string.flash_latest))
-        ui.click(appString(R.string.flash_copy))
-        ui.await("copy acknowledgement is visible without leaving the reader", 10_000) {
-            ui.matching(appString(R.string.flash_text_copied)) != null && ui.matching(older) != null
+        if (exerciseCopy) {
+            ui.click(appString(R.string.flash_copy))
+            ui.await("copy acknowledgement is visible without leaving the reader", 10_000) {
+                ui.matching(appString(R.string.flash_text_copied)) != null && ui.matching(older) != null
+            }
+            ui.click(appString(R.string.flash_got_it))
+            ui.await("copy acknowledgement dismissed") { ui.matching(appString(R.string.flash_text_copied)) == null }
+            checks += "copy_on_an_older_message_acknowledges_in_view"
         }
-        ui.click(appString(R.string.flash_got_it))
-        ui.await("copy acknowledgement dismissed") { ui.matching(appString(R.string.flash_text_copied)) == null }
-        checks += "copy_on_an_older_message_acknowledges_in_view"
         instrumentation.runOnMainSync {
             FlashAndroidRuntime.update { it.copy(engine = checkNotNull(it.engine).copy(operations = listOf(
                 com.example.wifidrop.protocol.flash.FlashOperation("in-progress", first, "qa.txt", 100, false)
@@ -527,11 +538,11 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         ui.visible(appString(R.string.flash_other_device_ip))
         val previous = first.copy(id = "old-session", address = "192.168.1.8")
         val fresh = previous.copy(id = "new-session", label = "Qetara Windows")
-        fun showLookup(phase: FlashSearchPhase, peers: List<FlashPeer>) {
+        fun showLookup(phase: FlashSearchPhase, peers: List<FlashPeer>, failureCode: String? = null) {
             instrumentation.runOnMainSync {
                 FlashAndroidRuntime.update { current ->
                     val lookup = FlashSearch(previous.address, previous.port, phase,
-                        if (phase == FlashSearchPhase.FOUND) fresh.id else null)
+                        if (phase == FlashSearchPhase.FOUND) fresh.id else null, failureCode)
                     current.copy(engine = checkNotNull(current.engine).copy(peers = peers, search = lookup))
                 }
             }
@@ -542,6 +553,23 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         showLookup(FlashSearchPhase.FAILED, emptyList())
         ui.visible(appString(R.string.flash_address_no_reply))
         ui.capture(host, directory, "flash-vpn-no-reply")
+        showLookup(FlashSearchPhase.FAILED, emptyList(), "network_access_denied")
+        ui.visible(appString(R.string.flash_network_access_denied))
+        check(ui.matching(appString(R.string.flash_address_no_reply)) == null)
+        ui.capture(host, directory, "flash-network-access-denied")
+        check(ui.matching("192.168.1.5") == null)
+        ui.click(appString(R.string.flash_show_my_ip))
+        ui.visible("192.168.1.5")
+        ui.capture(host, directory, "flash-receive-instead")
+        ui.click(appString(R.string.flash_hide_my_ip))
+        ui.await("hide own IP without changing the destination") {
+            ui.matching("192.168.1.5") == null && ui.nodes().any { it.isEditable && it.text?.toString() == "192.168.1.8" }
+        }
+        check(FlashAndroidRuntime.state.value.selectedPeer == null)
+        checks += "reverse_lookup_reveals_only_on_request_and_preserves_typed_address"
+        showLookup(FlashSearchPhase.FAILED, emptyList(), "network_unreachable")
+        ui.visible(appString(R.string.flash_network_unreachable))
+        checks += "local_denial_no_route_and_silence_are_distinct"
         showLookup(FlashSearchPhase.FOUND, listOf(fresh))
         ui.visible(appString(R.string.flash_choose_address_result, fresh.label, fresh.address))
         check(FlashAndroidRuntime.state.value.selectedPeer == null)

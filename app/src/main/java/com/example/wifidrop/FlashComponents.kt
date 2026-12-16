@@ -1,6 +1,10 @@
 package com.example.wifidrop
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -34,13 +38,61 @@ import androidx.compose.ui.unit.dp
 import com.example.wifidrop.protocol.flash.FlashPeer
 import com.example.wifidrop.protocol.flash.FlashText as FlashTextAttachment
 
+/** Keep the saved label identical to what the Flash service can actually announce. */
+internal fun normalizedFlashLabel(value: String): String? =
+    value.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+        .trim().replace(Regex("\\s+"), " ").limitedUtf16(60).trimEnd().takeIf { it.isNotBlank() }
+
+@Composable
+internal fun FlashNameDialog(label: String, fallback: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var editor by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(label, TextRange(0, label.length)))
+    }
+    val name = remember(editor.text) { normalizedFlashLabel(editor.text) }
+    val focus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.flash_change_name), style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = editor, onValueChange = { if (it.text.length <= 60) editor = it },
+                    label = { Text(stringResource(R.string.flash_visible_name)) },
+                    singleLine = true, isError = name == null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { name?.let(onSave) }),
+                    supportingText = { Text(stringResource(R.string.flash_name_hint)) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus), shape = RoundedCornerShape(16.dp)
+                )
+                if (editor.text != fallback) {
+                    TextButton(onClick = { editor = TextFieldValue(fallback, TextRange(0, fallback.length)) },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.flash_restore_name))
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = {
+            Button(onClick = { name?.let(onSave) }, enabled = name != null, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.flash_save_name))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.flash_cancel))
+            }
+        }
+    )
+}
+
 /** Presentation only: activation, discovery and exact-batch approval remain in the service. */
 @Composable
 internal fun FlashIntroduction(
     label: String,
-    editingName: Boolean,
-    onLabelChange: (String) -> Unit,
-    onToggleName: () -> Unit,
+    onEditName: () -> Unit,
     onActivate: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -65,16 +117,9 @@ internal fun FlashIntroduction(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.flash_this_device), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (editingName) {
-                OutlinedTextField(value = label, onValueChange = onLabelChange,
-                    label = { Text(stringResource(R.string.flash_visible_name)) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-            } else {
-                Text(label, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground)
-            }
-            TextButton(onClick = onToggleName, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (editingName) stringResource(R.string.flash_save_name) else stringResource(R.string.flash_change_name))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+            TextButton(onClick = onEditName, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.flash_change_name))
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

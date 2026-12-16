@@ -29,18 +29,16 @@ class FlashLanUdpTest {
         val explicitQueries = AtomicInteger()
         val controller = edt {
             DesktopFlashController(temporary.newFolder("udp-received")) { label, directory, listener ->
-                val engine = FlashEngine(label, directory, listener, FlashConfig(lifetimeMs = 180_000))
-                object : DesktopFlashTransport {
-                    override fun start() { engine.start() }
-                    override fun stop() = engine.stop()
-                    override fun discover() { queries.incrementAndGet(); engine.discover() }
+                // Exercise exactly the same adapter selection as the distributed desktop app.
+                val transport = createDesktopFlashTransport(label, directory, listener)
+                object : DesktopFlashTransport by transport {
+                    override fun discover() { queries.incrementAndGet(); transport.discover() }
                     override fun discoverAt(address: String, port: Int) {
                         explicitQueries.incrementAndGet()
                         error("Explicit TCP discovery is forbidden in UDP QA")
                     }
                     override fun sendBatch(files: List<File>, peer: FlashPeer): String = error("UDP QA does not transfer files")
                     override fun approve(requestId: String, accepted: Boolean): Boolean = error("UDP QA does not approve files")
-                    override fun cancel(operationId: String) = engine.cancel(operationId)
                 }
             }
         }

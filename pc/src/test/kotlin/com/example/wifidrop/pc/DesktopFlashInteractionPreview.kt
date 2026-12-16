@@ -290,6 +290,31 @@ object DesktopFlashInteractionPreview {
             check(state().textDraft == INITIAL_DRAFT) { "Blocked shortcut changed the draft" }
             check(clipboard.reads == 0)
         }
+        if (points.has("manual")) runCase("manual-ip-denied-and-retry", selectPeer = false) {
+            transport.denyNextLookup = true
+            click("receiver")
+            click("manual")
+            typeText(transport.peer.address)
+            press(Key.Enter)
+            await("local network restriction") { state().session.search?.failureCode == "network_access_denied" }
+            snapshot("manual-denied")
+            if (points.has("showIp")) {
+                click("showIp")
+                snapshot("manual-denied-receive")
+                // Move on from the recovery action without choosing a device or losing the IP.
+                press(Key.Escape)
+                click("receiver")
+                click("manual")
+            }
+            press(Key.NumPadEnter)
+            await("new lookup after network access returns") {
+                state().session.search?.let { it.phase == FlashSearchPhase.FOUND && it.failureCode == null } == true
+            }
+            settle()
+            check(transport.lookups == List(2) { transport.peer.address to transport.peer.port })
+            check(state().selectedPeer == null && transport.sentTexts.isEmpty() && clipboard.reads == 0)
+            assertDraft(INITIAL_DRAFT, "A network failure or retry changed the message")
+        }
         if (points.has("manual")) runCase("manual-ip-focus-and-escape", selectPeer = false) {
             click("receiver")
             click("manual")
@@ -413,7 +438,11 @@ object DesktopFlashInteractionPreview {
                             flashVisible = true,
                             flashContent = {
                                 reading = rememberFlashReadingPosition(controller.state)
-                                DesktopFlashPanel(controller, "Qetara de ejemplo", listOf("192.0.2.10"), {}, {}, {}, reading = reading)
+                                DesktopFlashPanel(
+                                    controller, "Qetara de ejemplo", listOf("10.8.0.8", "192.168.1.10"), {}, {}, {},
+                                    interfaceLabels = mapOf("10.8.0.8" to "VPN", "192.168.1.10" to "Wi-Fi"),
+                                    reading = reading
+                                )
                             }
                         )
                     }
@@ -542,9 +571,14 @@ object DesktopFlashInteractionPreview {
         override fun discover() = listener.onState(active)
         override fun stop() = listener.onState(FlashState())
         val lookups = CopyOnWriteArrayList<Pair<String, Int>>()
+        @Volatile var denyNextLookup = false
         override fun discoverAt(address: String, port: Int) {
             lookups += address to port
-            active = active.copy(search = FlashSearch(address, port, FlashSearchPhase.FOUND, peer.id))
+            val search = if (denyNextLookup) {
+                denyNextLookup = false
+                FlashSearch(address, port, FlashSearchPhase.FAILED, failureCode = "network_access_denied")
+            } else FlashSearch(address, port, FlashSearchPhase.FOUND, peer.id)
+            active = active.copy(search = search)
             listener.onState(active)
         }
         override fun approve(requestId: String, accepted: Boolean) = false

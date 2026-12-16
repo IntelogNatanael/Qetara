@@ -246,7 +246,7 @@ internal class MobileMessagesUiScenario(
                 .put("list_layouts", listLayouts).put("failure_diagnostics", failureDiagnostics)
                 .put("activity_font_scale_restored", fontScaleRestored)
                 .put("effective_language", result.getString("effective_language"))
-                .put("result", result.getString("result")).put("checks", checks)
+                .put("result", result.getString("result")).put("checks", JSONArray(checks))
                 .put("failure", result.getString("failure"))
                 .put("cleanup_failure", result.getString("cleanup_failure"))
                 .put("assertions", ui.assertions).put("captures", ui.captures).toString(2)) }
@@ -336,6 +336,9 @@ internal class MobileMessagesUiScenario(
         ui.assertInside(confirmLabel, viewport)
         ui.assertInside(appString(R.string.msg_send), viewport)
         ui.await("keyboard preserves disabled Send until confirmation") { sendActionEnabled() == false }
+        check(ui.matching(appString(R.string.msg_session_unconfirmed)) == null) {
+            "A clipped duplicate setup card is visible above the confirmation action"
+        }
         ui.capture(activity, directory, "direct-unconfirmed-ime-${scale}x")
         val beforeConnect = connectActions
         ui.click(confirmLabel)
@@ -397,7 +400,23 @@ internal class MobileMessagesUiScenario(
         ui.visible(secondIp)
         check(ui.matching(ownIp) == null) { "The device is listed as its own recipient" }
         ui.capture(activity, directory, "direct-recipient-menu-${scale}x")
-        ui.click(secondIp)
+        ui.click(checkNotNull(ui.nodes().firstOrNull { it.isEditable && it.isVisibleToUser }))
+        ui.edit("192.0.2.42")
+        ui.await("last recipient reachable by IP with the filter") {
+            ui.matching("Z 42") != null && ui.matching(secondIp) == null
+        }
+        ui.edit("missing")
+        ui.visible(appString(R.string.msg_no_recipient_matches))
+        ui.click(appString(R.string.msg_clear_search))
+        ui.visible(secondIp)
+        ui.edit("equipo")
+        ui.await("same-name matches survive name filtering") {
+            ui.matching("192.0.2.20") != null && ui.matching(secondIp) != null && ui.matching("Z 31") == null
+        }
+        ui.edit(secondIp)
+        ui.visible("Equipo QA")
+        ui.capture(activity, directory, "direct-recipient-filter-${scale}x")
+        ui.click("Equipo QA")
         ui.await("same-name recipient selected by address and menu dismissed") {
             selectedRecipient == secondIp && ui.matching(change) != null && ui.matching(secondIp) == null
         }

@@ -24,9 +24,18 @@ data class FlashSearch(
     val address: String? = null,
     val port: Int = FLASH_PORT,
     val phase: FlashSearchPhase = FlashSearchPhase.SEARCHING,
-    val peerId: String? = null
+    val peerId: String? = null,
+    /** Local diagnosis for this search only, independent of transfer or clipboard notices. */
+    val failureCode: String? = null
 ) {
     val checkingAddress get() = address != null && phase == FlashSearchPhase.SEARCHING
+
+    /** A silent or locally blocked route may still allow a connection initiated by the other device. */
+    val suggestReverseLookup: Boolean
+        get() = phase == FlashSearchPhase.FAILED && when (failureCode) {
+            null, "discovery_failed", "network_access_denied", "network_unreachable" -> true
+            else -> false
+        }
 
     fun result(peers: List<FlashPeer>): FlashPeer? =
         if (address == null || phase != FlashSearchPhase.FOUND) null

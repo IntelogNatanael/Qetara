@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
     [ValidateSet('es','en')][string[]]$Language = @('es','en'),
     [ValidateSet('connection-ui','mobile-messages-ui','share_ui','flash-composer-ui','flash-text-ui',
-        'flash-file-send-ui','flash-bilingual-ui','localization','file-open')]
+        'flash-file-send-ui','flash-conversation-ui','flash-bilingual-ui','localization','file-open')]
     [string[]]$Scenario = @('connection-ui','mobile-messages-ui','share_ui','flash-composer-ui','flash-text-ui',
         'flash-file-send-ui','flash-bilingual-ui','localization','file-open'),
     [ValidateSet('1.0','1.6','2.0')][string[]]$ChatScale = @('1.0','1.6','2.0'),

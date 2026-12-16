@@ -29,6 +29,16 @@ internal fun selectFlashNetworkSnapshot(
     return FlashNetworkSnapshot(addresses, targets, vpn)
 }
 
+/** Preserve the result of this lookup even when a different action changes the status line. */
+internal fun flashSearchProblem(code: String?, byAddress: Boolean): Int = when (code) {
+    "network_access_denied" -> R.string.flash_network_access_denied
+    "network_unreachable" -> R.string.flash_network_unreachable
+    "incompatible" -> R.string.flash_error_incompatible
+    "busy" -> R.string.flash_error_busy
+    "invalid_address" -> R.string.flash_error_invalid_address
+    else -> if (byAddress) R.string.flash_address_no_reply else R.string.flash_error_discovery
+}
+
 internal fun isFlashManualAddress(value: String): Boolean =
     isFlashLanAddress(value.trim())
 

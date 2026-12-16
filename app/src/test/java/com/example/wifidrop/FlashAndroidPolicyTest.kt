@@ -149,6 +149,37 @@ class FlashAndroidPolicyTest : LocalizedResourcesTest() {
         assertNull(resolveSelectedFlashPeer(peer, listOf(peer), 5_000))
     }
 
+    @Test fun savedNameIsNonblankAndFitsTheAdvertisedLabelWithoutSplittingEmoji() {
+        assertNull(normalizedFlashLabel(" \u202e \u0001"))
+        assertEquals("Notas de clase", normalizedFlashLabel("  Notas  \u202ede clase  "))
+        assertEquals("A".repeat(59), normalizedFlashLabel("A".repeat(59) + "🙂"))
+        assertEquals("A".repeat(58) + "🙂", normalizedFlashLabel("A".repeat(58) + "🙂"))
+    }
+
+    @Test fun filteringRecipientsDoesNotHideDuplicatesOrConfuseLabelsAndAddresses() {
+        val first = KnownPeerSnapshot("a", "Laptop", "192.0.2.10", false, false, 1)
+        val second = first.copy(id = "b", ip = "192.0.2.11")
+        val many = listOf(first, second, first.copy(id = "c", label = "Tablet", ip = "192.0.2.12"))
+        assertEquals(listOf(first, second), many.matchingChatRecipients(" LAPTOP "))
+        assertEquals(listOf(second), many.matchingChatRecipients(".11"))
+        assertEquals(many, many.matchingChatRecipients("  "))
+        assertTrue(many.matchingChatRecipients(".13").isEmpty())
+    }
+
+    @Test fun aBlockedSocketDoesNotSuggestFixingTheFileOrBlameTheOtherDevice() {
+        for (manual in listOf(false, true)) {
+            assertEquals(R.string.flash_network_access_denied, flashSearchProblem("network_access_denied", manual))
+            assertEquals(R.string.flash_network_unreachable, flashSearchProblem("network_unreachable", manual))
+            assertEquals(R.string.flash_error_busy, flashSearchProblem("busy", manual))
+        }
+        assertEquals(R.string.flash_address_no_reply, flashSearchProblem("discovery_failed", true))
+        assertEquals(R.string.flash_error_discovery, flashSearchProblem(null, false))
+        assertEquals(R.string.flash_network_access_denied, flashTextErrorText("network_access_denied").resourceId)
+        assertEquals(R.string.flash_network_unreachable, flashErrorText("network_unreachable").resourceId)
+        assertTrue(flashErrorCopy("network_access_denied").contains("red local"))
+        assertFalse(flashErrorCopy("network_access_denied").contains("archivo"))
+    }
+
     @Test fun discoveryFailureDoesNotImplyATransferAndUnconfirmedDeliveryKeepsItsWarning() {
         val discovery = flashErrorCopy("discovery_failed")
         assertTrue(discovery.contains("buscar en la red local") && discovery.contains("dirección"))

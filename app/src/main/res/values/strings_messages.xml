@@ -12,6 +12,8 @@
     <string name="msg_choose_devices">"Choose one or more devices"</string>
     <string name="msg_waiting_participants">"Waiting for participants"</string>
     <string name="msg_choose_device">"Choose a device"</string>
+    <string name="msg_recipient_filter">Name or IP</string>
+    <string name="msg_no_recipient_matches">No devices found</string>
     <string name="msg_searching_devices">"Searching for devices"</string>
     <string name="msg_direct_not_ready">"Direct is not ready yet"</string>
     <string name="msg_permission_connect">"Grant permission, then return to Connect to complete the link."</string>

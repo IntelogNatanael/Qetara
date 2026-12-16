@@ -11,6 +11,7 @@ import com.example.wifidrop.LocalDeviceIdentity
 import com.example.wifidrop.TransferSecurity
 import com.example.wifidrop.TransferRuntimeState
 import com.example.wifidrop.copySensitiveText
+import com.example.wifidrop.transportFailureReason
 import com.example.wifidrop.backend.P2pBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -215,7 +216,7 @@ class P2pSessionPresenter(
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
-                        val cause = error.message ?: error::class.java.simpleName
+                        val cause = transportFailureReason(error)
                         lastSyncNeedsUserAction = sessionSyncRequiresUserAction(cause)
                         _state.update { current -> current.copy(syncStatus = buildSessionSyncFailureStatus(cause)) }
                         false
@@ -224,7 +225,7 @@ class P2pSessionPresenter(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                val cause = error.message ?: error::class.java.simpleName
+                val cause = transportFailureReason(error)
                 lastSyncNeedsUserAction = sessionSyncRequiresUserAction(cause)
                 _state.update { current -> current.copy(syncStatus = buildSessionSyncFailureStatus(cause)) }
                 false

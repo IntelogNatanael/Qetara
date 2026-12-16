@@ -1,5 +1,7 @@
 package com.example.wifidrop.protocol.flash
 
+import com.example.wifidrop.protocol.LocalNetworkIssue
+import com.example.wifidrop.protocol.localNetworkIssue
 import java.io.*
 import java.net.*
 import java.util.UUID
@@ -12,7 +14,7 @@ internal class FlashDiscovery(
     private val onPeer: (FlashPeer, String) -> Unit, private val isActive: () -> Boolean,
     private val broadcastAddresses: () -> List<String> = ::defaultFlashBroadcastAddresses,
     bindAddress: InetAddress? = null,
-    private val onFailure: (String?) -> Unit = {}
+    private val onFailure: (String?, LocalNetworkIssue?) -> Unit = { _, _ -> }
 ) : Closeable {
     private val socket = DatagramSocket(null).apply {
         try {
@@ -40,7 +42,7 @@ internal class FlashDiscovery(
         Thread({
             sendFlashDiscoveryBroadcasts(broadcastAddresses, { !closed && isActive() }, { target ->
                 socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(target), port))
-            }, { onFailure(query) })
+            }, { onFailure(query, it) })
         }, "qetara-flash-broadcast").apply { isDaemon = true; start() }
         return query
     }
@@ -48,8 +50,8 @@ internal class FlashDiscovery(
         val buffer = ByteArray(1024)
         while (!closed && isActive()) {
             val packet = DatagramPacket(buffer, buffer.size)
-            try { socket.receive(packet) } catch (_: IOException) {
-                if (!closed && isActive()) onFailure(null)
+            try { socket.receive(packet) } catch (error: IOException) {
+                if (!closed && isActive()) onFailure(null, localNetworkIssue(error))
                 break
             }
             if (packet.length >= buffer.size || !isActive()) continue
@@ -102,14 +104,26 @@ internal fun defaultFlashBroadcastAddresses(): List<String> {
 /** A failed interface must not hide another successful send; silence is not proof of failure. */
 internal fun sendFlashDiscoveryBroadcasts(
     targets: () -> List<String>, isActive: () -> Boolean,
-    send: (String) -> Unit, onFailure: () -> Unit
+    send: (String) -> Unit, onFailure: (LocalNetworkIssue?) -> Unit
 ) {
     if (!isActive()) return
-    val destinations = runCatching { targets().distinct() }.getOrDefault(emptyList())
+    val destinations = try {
+        targets().distinct()
+    } catch (error: Exception) {
+        if (isActive()) onFailure(localNetworkIssue(error))
+        return
+    }
     var sent = false
+    val issues = mutableSetOf<LocalNetworkIssue?>()
     destinations.forEach { address ->
         if (!isActive()) return
-        if (runCatching { send(address) }.isSuccess) sent = true
+        try {
+            send(address)
+            sent = true
+        } catch (error: Exception) {
+            issues += localNetworkIssue(error)
+        }
     }
-    if (!sent && isActive()) onFailure()
+    // Different adapters can fail for different reasons. Only report an agreed cause.
+    if (!sent && isActive()) onFailure(issues.singleOrNull())
 }

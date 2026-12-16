@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.wifidrop.presentation.*
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Production connection controls. All peer data and credentials are synthetic and kept in memory. */
@@ -207,7 +208,7 @@ internal class MobileConnectionUiScenario(
             result.putString("checks", checks.joinToString(","))
             result.putInt("checks_passed", checks.size)
             directory?.let { File(it, "manifest.json").writeText(JSONObject().put("captures", ui.captures)
-                .put("checks", checks).put("network", false).put("synthetic", true).toString(2)) }
+                .put("checks", JSONArray(checks)).put("network", false).put("synthetic", true).toString(2)) }
             instrumentation.finish(if (result.getString("result") == "PASS") Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
         }
     }

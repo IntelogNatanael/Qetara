@@ -1,5 +1,7 @@
 package com.example.wifidrop.pc
 
+import com.example.wifidrop.protocol.LocalNetworkIssue
+import com.example.wifidrop.protocol.localNetworkIssue
 import java.io.File
 import java.net.Socket
 import java.util.concurrent.CancellationException
@@ -129,16 +131,12 @@ internal data class DesktopDeliveryFailure(val address: String, val part: String
 
 internal fun actionableDesktopError(error: Throwable): String {
     val raw = error.message.orEmpty()
+    val network = localNetworkIssue(error)
     return when {
         raw.contains("confirmacion_host_requerida") ->
             desktopCopy("Aprueba este equipo en el teléfono y vuelve a enviar. Compara antes la huella con Ajustes → Este equipo.", "Compare the fingerprint in Settings → This device. Approve this device on the phone and send again.")
-        // Socket permissions describe network access, including ConnectException/BindException;
-        // the same OS wording on a file exception must keep its storage guidance below.
-        error is java.net.SocketException && (error is java.net.NoRouteToHostException ||
-            listOf("Permission denied", "Access denied", "Operation not permitted", "denegado",
-                "unreachable", "No route to host", "red inaccesible", "red no accesible")
-                .any { raw.contains(it, ignoreCase = true) }) ->
-            desktopCopy("La conexión con la red local está bloqueada o no tiene una ruta disponible. Comprueba que ambos equipos estén en la misma red y revisa si la VPN o el firewall permiten a Qetara acceder a la red local.", "No route to the local network. Check that both devices are on the same network and your VPN or firewall allows Qetara to use it.")
+        network == LocalNetworkIssue.ACCESS_DENIED -> localNetworkDeniedText.resolve()
+        network == LocalNetworkIssue.UNREACHABLE -> localNetworkUnreachableText.resolve()
         error is java.net.BindException -> desktopCopy("El puerto está ocupado. Cierra otra instancia de Qetara o cambia el puerto en Ajustes.", "Port in use. Close another copy of Qetara or change the port in Settings.")
         error is java.net.UnknownHostException -> desktopCopy("No se encuentra ese equipo. Revisa la dirección o usa Buscar equipos.", "Device not found. Check the address or use Find devices.")
         error is java.net.ConnectException -> desktopCopy("El equipo no responde. Activa Recibir en el otro equipo y comprueba la misma red y puerto.", "No reply. Turn on receiving on the other device and check that the network and port match.")

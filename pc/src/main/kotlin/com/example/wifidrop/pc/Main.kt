@@ -62,6 +62,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.example.wifidrop.protocol.LocalNetworkIssue
+import com.example.wifidrop.protocol.isRetryableTransportFailure
+import com.example.wifidrop.protocol.localNetworkIssue
 import com.example.wifidrop.protocol.requireValidTransportMessage
 import com.example.wifidrop.protocol.ReceivedMessageReceipts
 import com.example.wifidrop.protocol.CompletedTransferReceipts
@@ -1066,7 +1069,12 @@ fun main(args: Array<String>) {
         val interruptedConnection = error is java.io.EOFException ||
             (error is java.net.SocketException && error !is java.net.ConnectException &&
                 error !is java.net.BindException && error !is java.net.NoRouteToHostException)
-        val guidance = if (error.message.orEmpty().contains("confirmacion_host_requerida")) {
+        val networkIssue = localNetworkIssue(error)
+        val guidance = if (networkIssue == LocalNetworkIssue.ACCESS_DENIED) {
+            " " + localNetworkDeniedText.spanish
+        } else if (networkIssue == LocalNetworkIssue.UNREACHABLE) {
+            " " + localNetworkUnreachableText.spanish
+        } else if (error.message.orEmpty().contains("confirmacion_host_requerida")) {
             " Aprueba este equipo en el teléfono, compara la huella mostrada aquí y vuelve a enviar."
         } else if (interruptedConnection) {
             " Comprueba que el código y el PIN coincidan en ambos equipos y que el receptor siga activo."
@@ -4217,17 +4225,11 @@ private fun <T> withRetry(
         } catch (e: Exception) {
             last = e
             val isLast = index == attempts - 1
-            if (isLast || !isRetryable(e)) throw e
+            if (isLast || !isRetryableTransportFailure(e)) throw e
             Thread.sleep(baseDelayMs * (index + 1L))
         }
     }
     throw last ?: IllegalStateException("fallo de red desconocido")
-}
-
-private fun isRetryable(error: Throwable): Boolean {
-    return error is SocketTimeoutException ||
-        error is SocketException ||
-        error is EOFException
 }
 
 private fun writeClientEnvelope(

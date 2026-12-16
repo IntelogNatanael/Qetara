@@ -10,6 +10,12 @@ internal data class DesktopFlashInterface(
     val bindings: List<DesktopFlashBinding>
 )
 
+/** Only offer physical addresses here. The receiver can still inspect every adapter in Details. */
+internal fun desktopFlashReceiveAddresses(addresses: List<String>, labels: Map<String, String>): List<String> =
+    addresses.distinct().filter { address ->
+        labels[address] in setOf("Wi-Fi", "Ethernet") && desktopFlashAddress(address) == address && !address.startsWith("127.")
+    }.sortedBy { labels[it] != "Wi-Fi" }
+
 /** Called on the discovery worker for each search. Never bind a socket or change the OS route. */
 internal fun desktopFlashBroadcasts(): List<String> {
     val active = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().mapNotNull { adapter ->

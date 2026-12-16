@@ -190,8 +190,9 @@ fun buildSessionSyncFailureStatus(errorMessage: String?): String {
     return actionableSessionSyncFailure(errorMessage)
 }
 
-/** Retrying cannot resolve compatibility or a changed cryptographic identity. */
+/** A local restriction, incompatible peer or changed identity needs intervention before retrying. */
 fun sessionSyncRequiresUserAction(error: String): Boolean = listOf(
+    "network_access_denied",
     "sesion_cerrada",
     "grupo_direct_no_acreditado",
     "grupo_direct_renovado",

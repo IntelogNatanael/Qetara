@@ -40,6 +40,7 @@ import com.example.wifidrop.protocol.SECURE_FRAME_MESSAGE
 import com.example.wifidrop.protocol.SECURE_FRAME_RESULT
 import com.example.wifidrop.protocol.normalizeToken
 import com.example.wifidrop.protocol.randomToken
+import com.example.wifidrop.protocol.isRetryableTransportFailure
 import com.example.wifidrop.protocol.requireValidTransportMessage
 import com.example.wifidrop.protocol.ReceivedMessageReceipts
 import com.example.wifidrop.protocol.requireValidPin
@@ -1136,17 +1137,11 @@ object FileTransfer {
             } catch (e: Exception) {
                 last = e
                 val isLast = index == attempts - 1
-                if (isLast || !isRetryable(e)) throw e
+                if (isLast || !isRetryableTransportFailure(e)) throw e
                 delay(baseDelayMs * (index + 1L))
             }
         }
         throw last ?: IllegalStateException("fallo de red desconocido")
-    }
-
-    private fun isRetryable(error: Throwable): Boolean {
-        return error is SocketTimeoutException ||
-            error is SocketException ||
-            error is EOFException
     }
 
     private fun writeClientEnvelope(

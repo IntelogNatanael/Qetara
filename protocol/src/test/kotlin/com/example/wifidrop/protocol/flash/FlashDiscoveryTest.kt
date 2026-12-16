@@ -1,5 +1,7 @@
 package com.example.wifidrop.protocol.flash
 
+import com.example.wifidrop.protocol.LocalNetworkIssue
+import com.example.wifidrop.protocol.isRetryableTransportFailure
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -17,6 +19,28 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class FlashDiscoveryTest {
+    @Test fun explicitNetworkDenialDoesNotStartAutomaticTransportRetries() {
+        assertTrue(!isRetryableTransportFailure(SocketException("Permission denied: getsockopt")))
+        assertTrue(!isRetryableTransportFailure(java.net.ConnectException("EACCES (Permission denied)")))
+        assertTrue(isRetryableTransportFailure(java.net.NoRouteToHostException()))
+        assertTrue(isRetryableTransportFailure(java.net.SocketTimeoutException()))
+        assertTrue(isRetryableTransportFailure(SocketException("Connection reset")))
+        assertTrue(isRetryableTransportFailure(java.io.EOFException()))
+        assertTrue(!isRetryableTransportFailure(java.io.FileNotFoundException("Permission denied")))
+    }
+
+    @Test fun suggestReceivingOnlyForMissingOrBlockedConnections() {
+        val blocked = FlashSearch(address = "192.168.1.10", phase = FlashSearchPhase.FAILED)
+        listOf(null, "network_access_denied", "network_unreachable", "discovery_failed").forEach { code ->
+            assertTrue(blocked.copy(failureCode = code).suggestReverseLookup)
+        }
+        listOf("busy", "incompatible", "invalid_address").forEach { code ->
+            assertTrue(!blocked.copy(failureCode = code).suggestReverseLookup)
+        }
+        assertTrue(!blocked.copy(phase = FlashSearchPhase.SEARCHING).suggestReverseLookup)
+        assertTrue(!blocked.copy(phase = FlashSearchPhase.FOUND).suggestReverseLookup)
+    }
+
     @Test fun unavailableDiscoveryReportsAnEngineErrorWithoutEndingTheSession() {
         val directory = Files.createTempDirectory("flash-discovery-test").toFile()
         val errors = LinkedBlockingQueue<FlashError>()
@@ -85,6 +109,62 @@ class FlashDiscoveryTest {
                 assertEquals(peer.id, readFlashPeer(input, "127.0.0.1").id)
             }
         }
+    }
+
+    @Test fun blockedBroadcastDoesNotPretendThatAnIndividualDeviceFailedToReply() {
+        val observed = mutableListOf<LocalNetworkIssue?>()
+        val targets = listOf("192.168.1.255", "10.0.0.255")
+        sendFlashDiscoveryBroadcasts({ targets }, { true },
+            { throw SocketException("Permission denied: sendto") }, { observed += it })
+        sendFlashDiscoveryBroadcasts({ targets }, { true },
+            { if (it.startsWith("10.")) throw SocketException("Permission denied") else throw SocketException("Network is unreachable") },
+            { observed += it })
+        assertEquals(listOf(LocalNetworkIssue.ACCESS_DENIED, null), observed)
+    }
+
+    @Test fun discoveryDenialIsBoundToThatLookupAndRetryClearsIt() {
+        val errors = LinkedBlockingQueue<FlashError>()
+        val directory = Files.createTempDirectory("flash-discovery-denied").toFile()
+        val port = DatagramSocket(0).use { it.localPort }
+        var blocked = true
+        val engine = FlashEngine("Test", directory, object : FlashListener {
+            override fun onError(error: FlashError) { errors.offer(error) }
+        }, FlashConfig(port = 0, bindAddress = "127.0.0.1", discoveryPort = port,
+            discoveryBroadcastAddresses = {
+                if (blocked) throw SocketException("Permission denied: getsockopt")
+                listOf("127.0.0.1")
+            }))
+        try {
+            engine.start()
+            engine.discover()
+            assertEquals("network_access_denied", errors.poll(5, TimeUnit.SECONDS)?.code)
+            assertEquals(FlashSearchPhase.FAILED, engine.snapshot().search?.phase)
+            assertEquals("network_access_denied", engine.snapshot().search?.failureCode)
+            assertTrue(engine.snapshot().active && engine.snapshot().peers.isEmpty())
+            blocked = false
+            Thread.sleep(1_100)
+            engine.discover()
+            assertEquals(FlashSearchPhase.SEARCHING, engine.snapshot().search?.phase)
+            assertEquals(null, engine.snapshot().search?.failureCode)
+        } finally {
+            engine.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun realWindowsDenialAndAndroidErrnoRemainDistinctFromStorageAndTimeouts() {
+        for (error in listOf(SocketException("Permission denied: getsockopt"),
+            java.net.ConnectException("EACCES (Permission denied)"), SocketException("EPERM"),
+            SocketException("Acceso denegado"))) {
+            assertEquals("network_access_denied", flashFailureCode(error, discovery = true))
+            assertEquals("network_access_denied", flashFailureCode(error))
+        }
+        assertEquals("network_unreachable", flashFailureCode(java.net.NoRouteToHostException(), discovery = true))
+        assertEquals("discovery_failed", flashFailureCode(java.net.SocketTimeoutException(), discovery = true))
+        assertEquals("timeout", flashFailureCode(java.net.SocketTimeoutException()))
+        assertEquals("connection_failed", flashFailureCode(java.io.FileNotFoundException("Permission denied")))
+        assertEquals("discovery_failed", flashFailureCode(java.net.ConnectException("Connection refused"), discovery = true))
+        assertEquals("unconfirmed", flashFailureCode(FlashFailure("unconfirmed")))
     }
 
     @Test fun allBroadcastFailuresAreReportedOnce() {

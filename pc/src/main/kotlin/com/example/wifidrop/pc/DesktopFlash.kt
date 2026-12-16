@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.wifidrop.protocol.flash.FLASH_PORT
 import com.example.wifidrop.protocol.flash.FlashApproval
 import com.example.wifidrop.protocol.flash.FlashPeer
 import com.example.wifidrop.protocol.flash.FlashSearchPhase
@@ -429,7 +430,7 @@ internal fun DesktopFlashPanel(
             }
         }
     }
-    if (selectingReceiver && movingTo == null) FlashReceiverDialog(controller, peers, localAddresses,
+    if (selectingReceiver && movingTo == null) FlashReceiverDialog(controller, peers, localAddresses, interfaceLabels,
         receiverForm, { receiverForm = it }, ::chooseReceiver) {
         selectingReceiver = false
         if (!chatVisible) editorFocusRequest++
@@ -614,7 +615,7 @@ private data class FlashReceiverForm(val manual: Boolean = false, val address: S
 
 @Composable
 private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<FlashPeer>, localAddresses: List<String>,
-    form: FlashReceiverForm, onChange: (FlashReceiverForm) -> Unit,
+    interfaceLabels: Map<String, String>, form: FlashReceiverForm, onChange: (FlashReceiverForm) -> Unit,
     onChoose: (FlashPeer) -> Unit, onDismiss: () -> Unit) {
     val state = controller.state
     val (manual, address, port) = form
@@ -641,7 +642,8 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
                     FlashSearchPhase.SEARCHING -> flashCopy("Buscando equipos con Flash…", "Looking for devices with Flash…")
                     FlashSearchPhase.NO_REPLY -> flashCopy("Ningún equipo respondió a esta búsqueda. Prueba con la IP del otro equipo.",
                         "No device replied to this search. Try the other device’s IP address.")
-                    else -> null
+                    FlashSearchPhase.FAILED -> flashFailureText(search.failureCode ?: "discovery_failed").resolve()
+                    FlashSearchPhase.FOUND -> null
                 }
                 if (feedback != null) Text(feedback, style = MaterialTheme.typography.body2,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -650,8 +652,11 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
                 Surface(color = qetaraCanvas, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, qetaraLine)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(flashCopy("No hay equipos disponibles", "No devices available"), style = MaterialTheme.typography.subtitle2)
-                        Text(flashCopy("Si usas una VPN, comprueba si permite el acceso a la red local. También puedes buscar por IP.",
-                            "If you use a VPN, check whether it allows local network access. You can also search by IP."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+                        if (search?.phase != FlashSearchPhase.FAILED || search.address != null) {
+                            Text(flashCopy("Una VPN en cualquiera de los equipos puede limitar la conexión. Prueba a buscar por IP.",
+                                "A VPN on either device may limit the connection. Try searching by IP."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+                        }
+                        FlashReceiveHelp(localAddresses, interfaceLabels)
                     }
                 }
             }
@@ -733,9 +738,9 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
             }
             if (search?.phase == FlashSearchPhase.FAILED && target != null &&
                 search.address == target.address && search.port == target.port) {
-                Text(if (state.error) state.status else flashCopy(
-                    "El equipo no respondió. Comprueba la IP y que Flash siga activo allí.",
-                    "The device did not reply. Check the IP and make sure Flash is still on there."),
+                Text(search.failureCode?.takeUnless { it == "discovery_failed" }?.let { flashFailureText(it).resolve() } ?: flashCopy(
+                    "El equipo no respondió. Comprueba la IP y que Flash siga activo. Si alguno usa una VPN, revisa su acceso a la red local.",
+                    "No reply. Check the IP and make sure Flash is still on. If either device uses a VPN, check its local network access."),
                     color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
@@ -745,7 +750,30 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
                     else flashCopy("Buscar esta dirección", "Search this address"),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
+            if (search?.suggestReverseLookup == true && target != null &&
+                search.address == target.address && search.port == target.port) {
+                key(search) { FlashReceiveHelp(localAddresses, interfaceLabels) }
+            }
             Text(flashCopy("La IP y el puerto están en Detalles de sesión del otro equipo. La búsqueda no envía texto ni archivos.", "Find the IP and port in the other device’s session details. Searching does not send text or files."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+        }
+    }
+}
+
+@Composable
+private fun FlashReceiveHelp(localAddresses: List<String>, labels: Map<String, String>) {
+    val candidates = desktopFlashReceiveAddresses(localAddresses, labels)
+    if (candidates.isEmpty()) return
+    var showing by remember(candidates) { mutableStateOf(false) }
+    TextButton({ showing = !showing }, modifier = Modifier.heightIn(min = 44.dp)) {
+        Text(if (showing) flashCopy("Ocultar mi IP", "Hide my IP")
+            else flashCopy("Mostrar mi IP para recibir", "Show my IP to receive"))
+    }
+    if (showing) {
+        Text(flashCopy("En el otro equipo, abre Flash y busca esta IP. Puede que solo puedas recibir desde allí.",
+            "Open Flash on the other device and search for this IP. You may only be able to receive from that device."),
+            style = MaterialTheme.typography.body2, color = qetaraMuted)
+        candidates.forEach { address ->
+            DesktopAddressRow(labels[address], address, FLASH_PORT.toString())
         }
     }
 }

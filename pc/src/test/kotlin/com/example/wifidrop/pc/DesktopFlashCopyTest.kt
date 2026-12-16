@@ -36,8 +36,30 @@ class DesktopFlashCopyTest {
     }
 
     @Test
+    fun localDenialIsSeparateFromSilenceOrNoRouteAndMatchesOrdinaryTransfers() {
+        val denied = flashFailureText("network_access_denied")
+        val route = flashFailureText("network_unreachable")
+        assertNotEquals(denied, route)
+        assertNotEquals(denied, flashFailureText("discovery_failed"))
+        assertEquals(denied.resolve(), actionableDesktopError(java.net.SocketException("Permission denied: getsockopt")))
+        assertEquals(route.resolve(), actionableDesktopError(java.net.NoRouteToHostException()))
+        assertEquals(denied, flashFailureText("network_access_denied", message = true))
+    }
+
+    @Test
+    fun receiveHelpExcludesTunnelAndVirtualAddressesAndPrefersWireless() {
+        val wired = "192.168.0.77"
+        val wifi = "10.0.1.71"
+        val labels = mapOf(wired to "Ethernet", wifi to "Wi-Fi", "10.2.0.2" to "VPN",
+            "172.29.0.5" to "Virtual", "127.0.0.1" to "Wi-Fi", "bad" to "Wi-Fi")
+        val addresses = labels.keys.toList() + listOf(wired, "192.168.4.4")
+        assertEquals(listOf(wifi, wired), desktopFlashReceiveAddresses(addresses, labels))
+        assertEquals(emptyList(), desktopFlashReceiveAddresses(addresses, emptyMap()))
+    }
+
+    @Test
     fun allTransportFailuresHaveBothLanguagesWithoutUsingRemoteDiagnostics() {
-        listOf("discovery_failed", "cancelled", "rejected", "expired", "approval_expired", "busy",
+        listOf("discovery_failed", "network_access_denied", "network_unreachable", "cancelled", "rejected", "expired", "approval_expired", "busy",
             "invalid_file", "invalid_batch", "batch_incompatible", "invalid_address", "peer_changed",
             "integrity_failed", "invalid_frame", "storage_unavailable", "incompatible", "connection_failed",
             "unconfirmed", "timeout", "unknown_code").forEach { code ->

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.wifidrop.presentation.P2pAttachmentContext
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Production Compartir screen; synthetic names only, no URIs, transfers or persisted settings. */
@@ -142,7 +143,7 @@ internal class ShareUiScenario(
             directory?.let { File(it, "manifest.json").writeText(JSONObject()
                 .put("source", "Production P2pScreen Compartir; process-only synthetic file names and callback recorder")
                 .put("maximum_window_dp", "360 x 740; safe drawing insets")
-                .put("font_scales", FONT_SCALES).put("file_counts", listOf(1, 3, 5))
+                .put("font_scales", JSONArray(FONT_SCALES)).put("file_counts", JSONArray(listOf(1, 3, 5)))
                 .put("effective_language", result.getString("effective_language"))
                 .put("network", "none; no transfer success claimed")
                 .put("persistent_preferences_changed", false).put("clipboard_changed", false)
@@ -150,7 +151,7 @@ internal class ShareUiScenario(
                 .put("activity_font_scale_restored", fontScaleRestored)
                 .put("process_state_unchanged", stateUnchanged)
                 .put("result", result.getString("result")).put("failure", result.getString("failure"))
-                .put("checks", checks).put("assertions", ui.assertions).put("captures", ui.captures).toString(2)) }
+                .put("checks", JSONArray(checks)).put("assertions", ui.assertions).put("captures", ui.captures).toString(2)) }
             result.putString("checks", checks.joinToString(","))
             result.putInt("checks_passed", checks.size)
             instrumentation.finish(if (result.getString("result") == "PASS") Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
