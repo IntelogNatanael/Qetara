@@ -29,6 +29,8 @@ internal class FlashEmulatorDiscoveryScenario(private val instrumentation: Instr
         try {
             check(Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish") { "Requires a disposable emulator" }
             val blocked = checkNotNull(args.getString("blocked")?.toBooleanStrictOrNull())
+            val silentUdp = args.getString("silent-udp") == "true"
+            check(!blocked || !silentUdp)
             val id = checkNotNull(args.getString("peer-id"))
             val port = checkNotNull(args.getString("peer-port")).toInt()
             check(directory.mkdir())
@@ -37,7 +39,7 @@ internal class FlashEmulatorDiscoveryScenario(private val instrumentation: Instr
             val udp = checkNotNull(states.poll(16, TimeUnit.SECONDS)) { "UDP search did not terminate" }
             result.putString("udp", udp.search?.phase?.name)
             check(udp.operations.isEmpty() && udp.approvals.isEmpty())
-            if (blocked) {
+            if (blocked || silentUdp) {
                 check(udp.search?.phase == FlashSearchPhase.NO_REPLY && udp.peers.isEmpty())
             } else {
                 check(udp.search?.phase == FlashSearchPhase.FOUND && udp.search?.peerId == id)
@@ -51,7 +53,8 @@ internal class FlashEmulatorDiscoveryScenario(private val instrumentation: Instr
             if (blocked) {
                 check(tcp.search?.phase == FlashSearchPhase.FAILED && tcp.peers.isEmpty())
             } else {
-                check(tcp.search?.result(tcp.peers)?.id == id && tcp.peers.size == 1)
+                val peer = checkNotNull(tcp.search?.result(tcp.peers))
+                check(tcp.peers.single() == peer && peer.id == id && peer.address == host && peer.port == port)
             }
             result.putString("result", "PASS")
         } catch (failure: Throwable) {

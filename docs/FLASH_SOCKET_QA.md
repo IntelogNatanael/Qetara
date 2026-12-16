@@ -21,15 +21,18 @@ El [ejecutor](../pc/src/test/kotlin/com/example/wifidrop/pc/EmulatorInteractions
 | `flash-sockets` | Dos archivos por dirección. Comprueba una comparación de código por lote, contenido, confirmaciones y limpieza de los archivos temporales. |
 | `flash-text-service-sockets` | El servicio Android y el controlador de escritorio intercambian texto. Se comprueba la edición durante el envío, el rechazo y el reintento. El servicio adjunta un documento local antes del primer mensaje, lo envía tras un rechazo de texto y comprueba el original y la limpieza de cada copia. La reactivación inmediata conserva el adjunto pendiente y su destino anterior para solicitar confirmación. Genera otra identidad, deja la conversación vacía y no selecciona ningún receptor. |
 
+El recorrido de descubrimiento se ejecuta dos veces en la suite. Primero se comprueba que Windows conteste por UDP y TCP. En la segunda comprobación, un socket de prueba en Windows recibe el datagrama pero no responde. Android debe terminar la búsqueda sin listar equipos y luego encontrar el identificador y el puerto correctos por TCP al introducir la IP. Se conserva el registro de cada comprobación. Para ejecutar solo esta segunda parte, usa `-PqaDiscovery=manual`.
+
 Los cuatro recorridos usan sockets reales. Las decisiones de consentimiento se ejercitan con acciones de prueba. ADB redirige los puertos 39891 a 39893 para los intercambios de contenido y la prueba de texto usa también el puerto 8989. Desde el emulador, [10.0.2.2 conduce al bucle local del ordenador](https://developer.android.com/studio/run/emulator-networking-address). El recorrido de descubrimiento se ejecuta antes de crear esas redirecciones. Los avisos UDP se dirigen al alias del PC. La difusión a través de un router físico requiere una prueba en esa red.
 
 ### Aislar el efecto de una VPN de laboratorio
 
-Para ejecutar únicamente el descubrimiento, añade `-PqaDiscovery=allowed` al comando de Gradle. Con una VPN de prueba que descarte el tráfico de Qetara hacia el alias del ordenador, usa `-PqaDiscovery=blocked`. El parámetro indica el resultado esperado. La prueba no instala ni configura una VPN. Verifica la ruta en el emulador antes y después, y vuelve a ejecutar `allowed` para comprobar la recuperación.
+Para ejecutar únicamente el descubrimiento, añade `-PqaDiscovery=allowed` al comando de Gradle. Con una VPN de prueba que descarte el tráfico de Qetara hacia el alias del ordenador, usa `-PqaDiscovery=blocked`. Para simular una respuesta UDP que se pierde, mantén el acceso local permitido y usa `-PqaDiscovery=manual`. El parámetro indica el resultado esperado. La prueba no instala ni configura una VPN. Verifica la ruta en el emulador antes y después, y vuelve a ejecutar `allowed` para comprobar la recuperación.
 
 | Ruta al PC | Consulta UDP | Conexión por IP |
 | --- | --- | --- |
 | Permitida | `FOUND` | `FOUND` con la misma activación |
+| Permitida, con el receptor UDP en silencio | `NO_REPLY` | `FOUND` con la misma IP, puerto e identificador |
 | Descartada en el túnel | `NO_REPLY` | `FAILED`, sin equipo seleccionable |
 
 Un fallo aislado sin una prueba positiva inicial y otra de recuperación no permite atribuir el problema a la VPN.

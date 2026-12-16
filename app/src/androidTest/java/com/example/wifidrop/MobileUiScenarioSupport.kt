@@ -50,8 +50,12 @@ internal class MobileUiScenarioSupport(private val instrumentation: Instrumentat
     }
 
     fun visible(text: String): AccessibilityNodeInfo {
-        await("visible '$text'") { matching(text) != null }
-        return checkNotNull(matching(text))
+        var node: AccessibilityNodeInfo? = null
+        await("visible '$text'") {
+            node = matching(text)
+            node != null
+        }
+        return checkNotNull(node)
     }
 
     fun bounds(node: AccessibilityNodeInfo): Rect = Rect().also(node::getBoundsInScreen)
@@ -67,27 +71,38 @@ internal class MobileUiScenarioSupport(private val instrumentation: Instrumentat
         return node
     }
 
-    /** Check the actual visible glyphs; a node may expose full text even when its pixels are clipped. */
+    /** A post-scroll refresh can succeed before Compose supplies character data. Only wait for
+     * the measurement itself. Missing, clipped or undersized glyphs must still fail the caller. */
     @Suppress("DEPRECATION")
-    fun assertFullyVisibleText(text: String, viewport: Rect, referenceCharacterBounds: List<RectF>) {
-        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            "Character visibility assertions require Android API 26 or later"
+    fun characterLocations(text: String, start: Int, viewport: Rect? = null): List<RectF?> {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val key = AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY
+        val request = Bundle().apply {
+            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, start)
+            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, text.length - start)
         }
+        var locations: List<RectF?>? = null
+        await("character locations from $start for '$text'", 2_000) {
+            val node = nodes().firstOrNull {
+                it.text?.toString() == text && it.isVisibleToUser && key in it.availableExtraData
+            } ?: return@await false
+            if (!node.refreshWithExtraData(key, request)) return@await false
+            val reported = node.extras.getParcelableArray(key) ?: return@await false
+            check(node.text?.toString() == text && node.isVisibleToUser && (viewport == null || viewport.contains(bounds(node)))) {
+                "Text or viewport changed while checking character visibility"
+            }
+            check(reported.size == text.length - start) { "Incomplete character location response" }
+            locations = reported.map { it as? RectF }
+            true
+        }
+        return checkNotNull(locations)
+    }
+
+    /** Check the actual visible glyphs. The node can expose the full string while pixels are clipped. */
+    fun assertFullyVisibleText(text: String, viewport: Rect, referenceCharacterBounds: List<RectF>) {
         check(referenceCharacterBounds.size == text.length) { "Missing reference text metrics" }
         assertInside(text, viewport)
-        val key = AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY
-        val node = checkNotNull(nodes().firstOrNull {
-            it.text?.toString() == text && it.isVisibleToUser && key in it.availableExtraData
-        }) { "Production text node does not expose character locations: '$text'" }
-        check(node.refreshWithExtraData(key, Bundle().apply {
-            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, 0)
-            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, text.length)
-        })) { "Could not refresh text character locations" }
-        check(node.text?.toString() == text && viewport.contains(bounds(node))) {
-            "Text or viewport changed while checking character visibility"
-        }
-        val locations = checkNotNull(node.extras.getParcelableArray(key)) { "Missing character locations" }
-        check(locations.size == text.length) { "Incomplete character location response" }
+        val locations = characterLocations(text, 0, viewport)
         // Compare against TextMeasurer from the same composition/font, not a nominal line height.
         // Compose intersects these character rectangles with the visible text node. A missing or
         // shrunken letter therefore fails even if accessibility still reports the complete string.
@@ -98,7 +113,7 @@ internal class MobileUiScenarioSupport(private val instrumentation: Instrumentat
         text.forEachIndexed { index, character ->
             // A wrapping space can be discarded by the text layout without hiding any glyph.
             if (!character.isWhitespace()) {
-                val actual = checkNotNull(locations[index] as? RectF) { "Character $index ('$character') is off-screen" }
+                val actual = checkNotNull(locations[index]) { "Character $index ('$character') is off-screen" }
                 val expected = referenceCharacterBounds[index]
                 check(!actual.isEmpty && screen.contains(actual) &&
                     actual.width() + roundingPx >= expected.width() &&

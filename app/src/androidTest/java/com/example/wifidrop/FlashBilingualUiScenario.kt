@@ -427,19 +427,12 @@ internal class FlashBilingualUiScenario(
         error("Inner scroll did not reach its endpoint")
     }
 
-    @Suppress("DEPRECATION")
     private fun assertTailVisible(text: String, activity: Activity) {
-        val node = ui.visible(text)
-        val key = AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY
         val start = (text.length - 12).coerceAtLeast(0)
-        check(node.refreshWithExtraData(key, Bundle().apply {
-            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, start)
-            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, text.length - start)
-        }))
-        val locations = checkNotNull(node.extras.getParcelableArray(key))
+        val locations = ui.characterLocations(text, start)
         val frame = RectF(ui.visibleAppFrame(activity)).apply { inset(-1f, -1f) }
         for (index in start until text.length) if (!text[index].isWhitespace()) {
-            val rect = checkNotNull(locations[index - start] as? RectF)
+            val rect = checkNotNull(locations[index - start]) { "Last filename character $index is off-screen" }
             val expected = glyphs.getValue(text)[index]
             check(!rect.isEmpty && frame.contains(rect) && rect.width() + 1 >= expected.width() &&
                 rect.height() + 1 >= expected.height()) { "Last filename suffix is clipped: '$text'" }

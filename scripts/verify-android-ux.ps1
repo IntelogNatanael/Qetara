@@ -65,6 +65,9 @@ try {
                     $id += "-$scale"
                     $options += @('-e','font-scale',$scale)
                 }
+                # Record the attempted scenario even if ADB disconnects before returning a log.
+                $entry = [pscustomobject]@{ Scenario = $id; Passed = $false; Checks = 0 }
+                $results += $entry
                 $lines = @(Invoke-QetaraAdb shell am instrument -w -r @options $runner)
                 $lines | Set-Content -LiteralPath (Join-Path $run "$id.log") -Encoding utf8
                 $count = 0
@@ -78,19 +81,24 @@ try {
                         }
                     }
                 }
-                $ok = ($count -gt 0 -and ($lines -match '^INSTRUMENTATION_RESULT: result=PASS\s*$') -and
+                $entry.Checks = $count
+                $entry.Passed = ($count -gt 0 -and ($lines -match '^INSTRUMENTATION_RESULT: result=PASS\s*$') -and
+                    ($lines -match '^INSTRUMENTATION_CODE: -1\s*$') -and
                     -not ($lines -match '^INSTRUMENTATION_RESULT: failure=|^INSTRUMENTATION_FAILED'))
-                $results += [pscustomobject]@{ Scenario = $id; Passed = $ok; Checks = $count }
-                Write-Output "$id passed=$ok checks=$count"
+                Write-Output "$id passed=$($entry.Passed) checks=$count"
             }
         }
     }
 } finally {
     # Restore the app before writing the summary, including when report storage is full.
-    Set-QetaraLocales $original
-    $csvOptions = @{}
-    if ($PSVersionTable.PSVersion.Major -lt 6) { $csvOptions.NoTypeInformation = $true }
-    $results | Export-Csv -LiteralPath (Join-Path $run 'summary.csv') -Encoding utf8 @csvOptions
+    try {
+        Set-QetaraLocales $original
+    } finally {
+        # Preserve the partial report if the emulator is no longer reachable.
+        $csvOptions = @{}
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $csvOptions.NoTypeInformation = $true }
+        $results | Export-Csv -LiteralPath (Join-Path $run 'summary.csv') -Encoding utf8 @csvOptions
+    }
 }
 $failures = @($results | Where-Object { -not $_.Passed })
 if ($failures.Count) { throw "Failed scenarios $($failures.Scenario -join ', ')" }

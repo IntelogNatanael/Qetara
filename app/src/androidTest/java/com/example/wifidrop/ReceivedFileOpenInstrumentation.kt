@@ -59,6 +59,9 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
     }
 
     override fun onStart() {
+        // start() runs this thread while Android can still be creating the application.
+        // Let the main thread finish startup before any scenario reads localized defaults.
+        waitForIdleSync()
         if (localizationRelease) {
             LocalizationReleaseInstrumentationScenario(this, localizationExpectedLanguage).run()
             return
