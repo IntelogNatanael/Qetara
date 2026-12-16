@@ -808,6 +808,10 @@ object FileTransfer {
                 socket.soTimeout = 120_000
                 val noiseKey = channel.remoteStaticKeyBase64
                     ?: throw SecurityException("identidad Noise ausente")
+                fun rejectTransfer(reason: String) {
+                    writeSecureResult(channel, false, reason)
+                    channel.discardRejectedTransfer(socket)
+                }
                 val authorized = try {
                     authorizeAuthenticatedPeer(
                         remoteNoiseKey = noiseKey,
@@ -820,16 +824,16 @@ object FileTransfer {
                         }
                     )
                 } catch (error: SecurityException) {
-                    writeSecureResult(channel, false, error.message ?: "dispositivo_no_confiable")
+                    rejectTransfer(error.message ?: "dispositivo_no_confiable")
                     throw error
                 }
                 if (!authorized) {
-                    writeSecureResult(channel, false, "confirmacion_host_requerida")
+                    rejectTransfer("confirmacion_host_requerida")
                     return
                 }
                 if (noiseKey.isNotBlank()) {
                     if (!isNoiseKeyCompatible(clientId, noiseKey)) {
-                        writeSecureResult(channel, false, "noise_key_mismatch")
+                        rejectTransfer("noise_key_mismatch")
                         throw SecurityException("clave Noise no coincide para peer confiado")
                     }
                     onNoiseKeyObserved(clientId, noiseKey)
@@ -1435,6 +1439,8 @@ object FileTransfer {
             output.write(ciphertext, 0, cipherLen)
             output.flush()
         }
+
+        fun discardRejectedTransfer(socket: Socket) = discardRejectedFrame(socket, input, receiver.macLength)
 
         fun readFrameInput(): DataInputStream {
             val cipherLen = input.readInt()
