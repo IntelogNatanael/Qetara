@@ -192,7 +192,16 @@ class DesktopFlashControllerTest {
             fixture.await { session.peers.size == 2 }
 
             for (receiver in listOf(fixture.transport.peer, other, fixture.transport.peer)) {
-                onEdt { fixture.controller.choosePeer(receiver) }
+                onEdt {
+                    val prior = fixture.controller.state.receiverSelection
+                    if (prior?.sameFlashEndpoint(receiver) == true) {
+                        assertTrue(fixture.controller.choosePeer(receiver))
+                    } else {
+                        assertFalse(fixture.controller.choosePeer(receiver))
+                        assertEquals(prior, fixture.controller.state.receiverSelection)
+                        assertTrue(fixture.controller.choosePeer(receiver, prior))
+                    }
+                }
                 assertEquals(receiver, fixture.state().selectedPeer)
                 fixture.assertPreparedContent(file)
             }
@@ -246,7 +255,10 @@ class DesktopFlashControllerTest {
                 assertFalse(fixture.state().busy)
                 fixture.assertPreparedContent(file)
 
-                onEdt { fixture.controller.choosePeer(changed) }
+                onEdt {
+                    assertFalse(fixture.controller.choosePeer(changed))
+                    assertTrue(fixture.controller.choosePeer(changed, old))
+                }
                 assertEquals(changed, fixture.state().selectedPeer)
                 fixture.assertPreparedContent(file)
             }
@@ -561,6 +573,106 @@ class DesktopFlashControllerTest {
             fixture.transport.empty()
             fixture.await { !busy }
             assertEquals("Nuevo borrador", fixture.state().textDraft)
+        }
+    }
+
+
+    @Test
+    fun lateConfirmationCannotEraseRecreatedIdenticalDraft() {
+        Fixture().use { fixture ->
+            fixture.sendText("Gracias 🙂")
+            fixture.await { transfers.isNotEmpty() && !sendPending }
+            onEdt {
+                fixture.controller.updateTextDraft("")
+                fixture.controller.updateTextDraft("Gracias 🙂")
+            }
+            fixture.transport.complete("out-1", fixture.transport.sent.single())
+            fixture.transport.empty()
+            fixture.await { !busy }
+            assertEquals("Gracias 🙂", fixture.state().textDraft)
+            assertEquals("Gracias 🙂", fixture.state().transfers.single().textBody)
+        }
+    }
+
+    @Test
+    fun previousActivationCannotInsertLateReceivedTextInNewConversation() {
+        Fixture().use { fixture ->
+            val old = fixture.transport
+            val file = FlashText.createFile(temporary.newFolder(), "Anterior")
+            old.announce("late", file, outgoing = false)
+            fixture.await { busy }
+            onEdt {
+                // The receipt has been scheduled on the EDT, but the new session starts first.
+                old.listener.onReceived(FlashReceived("late", old.peer, file))
+                fixture.controller.stop()
+                fixture.controller.start("Test")
+            }
+            fixture.await { session.active && session.peers.isNotEmpty() }
+            old.complete("late", file, outgoing = false)
+            assertTrue(fixture.state().transfers.none { it.textBody != null || it.phase == DesktopFlashPhase.COMPLETE })
+            assertTrue(file.exists())
+        }
+    }
+
+    @Test
+    fun changingDestinationAcrossReactivationNeedsExplicitConfirmationWhileContentRemains() {
+        Fixture().use { fixture ->
+            val old = fixture.transport.peer
+            fixture.prepareDraftAndFile()
+            onEdt {
+                fixture.controller.stop()
+                fixture.controller.start("Test")
+            }
+            fixture.await { session.active && session.peers.isNotEmpty() }
+            val other = old.copy(id = "new")
+            fixture.transport.listener.onState(FlashState(active = true, peers = listOf(other)))
+            fixture.await { session.peers == listOf(other) }
+            onEdt {
+                assertFalse(fixture.controller.choosePeer(other))
+                assertFalse(fixture.controller.choosePeer(other, other))
+                fixture.controller.clearFiles()
+                assertFalse(fixture.controller.choosePeer(other))
+                fixture.controller.updateTextDraft("")
+                assertTrue(fixture.controller.choosePeer(other))
+            }
+            assertTrue(fixture.transport.batches.isEmpty())
+        }
+    }
+
+    @Test
+    fun confirmedLocallyIsWaitingForRemoteAndNotAnotherVerification() {
+        Fixture().use { fixture ->
+            val peer = fixture.transport.peer
+            val listener = fixture.transport.listener
+            val request = FlashApproval("r", "op", peer, "f", 10, false, "1234", Long.MAX_VALUE)
+            val current = FlashState(active = true, peers = listOf(peer), approvals = listOf(request),
+                operations = listOf(FlashOperation("op", peer, "f", 10, false)))
+            listener.onState(current)
+            listener.onApproval(request)
+            fixture.await { session.approvals.singleOrNull() == request }
+            onEdt { fixture.controller.decide(request, true) }
+            listener.onState(current)
+            listener.onApproval(request)
+            assertTrue(fixture.state().session.approvals.isEmpty())
+            assertTrue(fixture.state().transfers.single().detailText.english.startsWith("Waiting for the other"))
+        }
+    }
+
+    @Test
+    fun missingAcknowledgementDoesNotHideTheReceivedMessageOrMarkItAsLost() {
+        Fixture().use { fixture ->
+            val transport = fixture.transport
+            val file = FlashText.createFile(temporary.newFolder(), "Recibido")
+            transport.announce("got", file, outgoing = false)
+            transport.listener.onReceived(FlashReceived("got", transport.peer, file))
+            transport.fail("got")
+            transport.empty()
+            fixture.await { !busy && transfers.singleOrNull()?.receiptUnconfirmed == true }
+            val entry = fixture.state().transfers.single()
+            assertEquals(DesktopFlashPhase.COMPLETE, entry.phase)
+            assertEquals("Recibido", entry.textBody)
+            assertEquals(transport.peer, entry.peer)
+            assertTrue(file.exists())
         }
     }
 

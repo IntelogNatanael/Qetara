@@ -28,6 +28,18 @@ Desde la GUI puedes:
 - Ver eventos operativos en una consola integrada con auto-scroll y errores resaltados
 - Separar visualmente el bloque de recepción, el bloque de envío y el historial de eventos
 
+## Trabajar desde el escritorio
+
+Para recibir respuestas en Chat, activa la recepción con los datos de la misma sesión. En Canal Wi-Fi puedes elegir si descargas los adjuntos automáticamente. Antes de publicar un archivo, comprueba que el receptor esté activo. Puedes preparar el mensaje mientras lo activas.
+
+En Flash, elige el equipo y escribe o adjunta archivos. El mensaje y los archivos se envían por separado. Compara el código en ambos equipos antes de aceptar cada intercambio. **Volver** mantiene Flash en marcha. **Desactivar** termina la sesión de Flash.
+
+- **Intro** inserta una línea y **Ctrl + Intro** envía el mensaje.
+- **Ctrl + F** busca en la conversación de Flash. **Esc** cierra la búsqueda.
+- Para responder en una ventana estrecha, abre **Chat** y pulsa **Responder**. Si habías preparado algo para otro destinatario, Qetara pedirá confirmación antes de trasladarlo.
+
+El [recorrido de escritorio](../docs/EXPERIENCE-2026-12-16.md#escritorio) incluye capturas y cómo repetir las pruebas de interacción sin compilar Android.
+
 ## Ejecutar CLI interactivo
 
 ```powershell

@@ -3,18 +3,15 @@ package com.example.wifidrop.pc
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,18 +21,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Colors
 import androidx.compose.material.Checkbox
 import androidx.compose.material.Divider
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Surface
@@ -57,27 +47,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
@@ -120,8 +99,6 @@ import com.example.wifidrop.protocol.SECURE_FRAME_MESSAGE
 import com.example.wifidrop.protocol.SECURE_FRAME_RESULT
 import com.example.wifidrop.protocol.computeDigest
 import com.example.wifidrop.protocol.isSha256Hex
-import com.example.wifidrop.protocol.isValidPin
-import com.example.wifidrop.protocol.isValidToken
 import com.example.wifidrop.protocol.normalizePin
 import com.example.wifidrop.protocol.normalizeToken
 import com.example.wifidrop.protocol.randomNonce
@@ -169,13 +146,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import javax.crypto.BadPaddingException
 import javax.crypto.ShortBufferException
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
-import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlin.system.exitProcess
 
@@ -315,10 +293,14 @@ internal data class DesktopChatEntry(
     val peerLabel: String,
     val peerAddress: String,
     val message: String,
-    val isError: Boolean = false
-)
+    val isError: Boolean = false,
+    val peerId: String? = null
+) {
+    // Stable across insertions, even for identical messages in the same second.
+    val rowKey = Any()
+}
 
-private data class DesktopChannelFileOffer(
+internal data class DesktopChannelFileOffer(
     val id: String,
     val fileName: String,
     val fileSizeBytes: Long,
@@ -418,13 +400,15 @@ internal class PcReceiverServer(
         java.util.concurrent.ThreadFactory { runnable -> Thread(runnable, "qetara-incoming").apply { isDaemon = true } }
     )
     private val running = AtomicBoolean(true)
-    private var serverSocket: ServerSocket? = null
+    @Volatile private var serverSocket: ServerSocket? = null
 
     fun runBlocking() {
-        check(config.outputDir.isDirectory || config.outputDir.mkdirs()) { "No se pudo crear la carpeta de destino." }
         try {
+            if (!running.get()) return
+            check(config.outputDir.isDirectory || config.outputDir.mkdirs()) { "No se pudo crear la carpeta de destino." }
             ServerSocket().use { server ->
                 serverSocket = server
+                if (!running.get()) return
                 server.reuseAddress = true
                 server.bind(InetSocketAddress(config.port))
                 server.soTimeout = 1_000
@@ -435,6 +419,7 @@ internal class PcReceiverServer(
                     if (System.currentTimeMillis() >= expiresAtMs) break
                     try {
                         val socket = server.accept()
+                        if (!running.get()) { socket.close(); break }
                         configureSocket(socket)
                         socket.soTimeout = 10_000
                         // Bound admission, including queued clients: their read timeout starts only
@@ -463,6 +448,9 @@ internal class PcReceiverServer(
             }
         } finally {
             stop()
+            // Only the listener thread waits here. Keep file handles and receipt writes
+            // from overlapping a second receiver using the same folder.
+            workers.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
         }
     }
 
@@ -593,7 +581,8 @@ internal class PcReceiverServer(
                                             direction = DesktopChatDirection.INCOMING,
                                             peerLabel = envelope.clientLabel,
                                             peerAddress = remoteIp,
-                                            message = message
+                                            message = message,
+                                            peerId = envelope.clientId
                                         )
                                         )
                                     }
@@ -1243,40 +1232,18 @@ private fun detectLocalNetworkEndpoints(): List<LocalNetworkEndpoint> {
 }
 
 private fun networkDisplayPriority(network: NetworkInterface): Int {
-    val label = "${network.name} ${network.displayName}".lowercase()
-    return when {
-        "wi-fi" in label || "wifi" in label || "wlan" in label -> 0
-        "vpn" in label || "wireguard" in label || "tailscale" in label || "zerotier" in label -> 1
-        isLikelyVirtualNetwork(label, network) -> 3
-        "ethernet" in label || Regex("\\beth\\d*\\b").containsMatchIn(label) || "lan" in label -> 2
-        runCatching { network.isVirtual }.getOrDefault(false) -> 3
-        else -> 4
-    }
+    return desktopConnectionInterface(
+        network.name, network.displayName, runCatching { network.isVirtual }.getOrDefault(false)
+    ).priority
 }
 
 private fun networkDisplayLabel(network: NetworkInterface): String {
-    val label = "${network.name} ${network.displayName}".lowercase()
-    return when {
-        "wi-fi" in label || "wifi" in label || "wlan" in label -> "Wi-Fi"
-        "vpn" in label || "wireguard" in label || "tailscale" in label || "zerotier" in label -> "VPN"
-        isLikelyVirtualNetwork(label, network) -> "Virtual"
-        "ethernet" in label || Regex("\\beth\\d*\\b").containsMatchIn(label) || "lan" in label -> "Ethernet"
-        runCatching { network.isVirtual }.getOrDefault(false) -> "Virtual"
-        else -> network.displayName?.trim()?.take(28)?.ifBlank { null } ?: network.name.take(28)
-    }
+    return desktopConnectionInterface(
+        network.name, network.displayName, runCatching { network.isVirtual }.getOrDefault(false)
+    ).label
 }
 
-private fun isLikelyVirtualNetwork(label: String, network: NetworkInterface): Boolean {
-    return runCatching { network.isVirtual }.getOrDefault(false) ||
-        "vethernet" in label ||
-        "hyper-v" in label ||
-        "wsl" in label ||
-        "virtualbox" in label ||
-        "vmware" in label ||
-        "docker" in label
-}
-
-private fun copyToClipboard(text: String) {
+internal fun copyToClipboard(text: String) {
     Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
 }
 
@@ -1302,7 +1269,7 @@ private fun discoverDesktopLanPeers(
     port: Int,
     clientId: String,
     deviceLabel: String
-): List<DesktopLanPeer> {
+): DesktopConnectionScanResult {
     val ownAddresses = localEndpoints.map { it.address }.toSet()
     val scanEndpoints = localEndpoints
         .filter { it.priority <= 2 }
@@ -1312,7 +1279,7 @@ private fun discoverDesktopLanPeers(
         .filterNot { it in ownAddresses }
         .distinct()
 
-    if (candidates.isEmpty()) return emptyList()
+    if (candidates.isEmpty()) return DesktopConnectionScanResult(emptyList(), emptySet(), complete = true)
 
     val poolSize = candidates.size.coerceAtMost(32).coerceAtLeast(1)
     val executor = Executors.newFixedThreadPool(poolSize)
@@ -1328,8 +1295,8 @@ private fun discoverDesktopLanPeers(
             }
         }
         executor.shutdown()
-        executor.awaitTermination(14, TimeUnit.SECONDS)
-        futures
+        val complete = executor.awaitTermination(14, TimeUnit.SECONDS)
+        val peers = futures
             .mapNotNull { future ->
                 if (!future.isDone) {
                     null
@@ -1344,6 +1311,7 @@ private fun discoverDesktopLanPeers(
                     .thenByDescending { it.lastSeenAtMs }
                     .thenBy { it.label }
             )
+        DesktopConnectionScanResult(peers, candidates.toSet(), complete)
     } finally {
         executor.shutdownNow()
     }
@@ -1495,7 +1463,7 @@ private fun encodeDesktopChannelFileRequest(request: DesktopChannelFileRequest):
     )
 }
 
-private fun decodeDesktopChannelFileOffer(messageRaw: String): DesktopChannelFileOffer? {
+internal fun decodeDesktopChannelFileOffer(messageRaw: String): DesktopChannelFileOffer? {
     val payload = messageRaw.trim().removePrefix(TRANSPORT_CHAT_MARKER)
     if (payload == messageRaw.trim()) return null
     if (desktopJsonString(payload, "kind") != "file_offer") return null
@@ -1597,6 +1565,7 @@ private fun runDesktopGui(cli: CliArgs) {
         var tokenText by remember { mutableStateOf(normalizeToken(cli.token.orEmpty())) }
         var pinText by remember { mutableStateOf(normalizePin(cli.pin.orEmpty())) }
         var hostText by remember { mutableStateOf(cli.sendHost.orEmpty()) }
+        var fileRecipient by remember { mutableStateOf<DesktopLanPeer?>(null) }
         var selectedSendFiles by remember {
             mutableStateOf(cli.sendFilePath?.takeIf { it.isNotBlank() }?.let { listOf(File(it)) }.orEmpty())
         }
@@ -1609,8 +1578,8 @@ private fun runDesktopGui(cli: CliArgs) {
         var chatDraftText by remember { mutableStateOf("") }
         var chatAttachmentPathText by remember { mutableStateOf("") }
         var openChatScope by remember { mutableStateOf<DesktopChatScope?>(null) }
-        var chatPanelOffset by remember { mutableStateOf(IntOffset.Zero) }
-        var selectedDirectPeerIp by remember { mutableStateOf<String?>(null) }
+        var selectedDirectPeer by remember { mutableStateOf<DesktopLanPeer?>(null) }
+        val rememberedChatPeers = remember { mutableStateListOf<DesktopLanPeer>() }
         val conversationDrafts = remember { DesktopConversationDrafts() }
         var unreadConversations by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
         var isChatVisible by remember { mutableStateOf(false) }
@@ -1634,7 +1603,6 @@ private fun runDesktopGui(cli: CliArgs) {
         var showCloseDialog by remember { mutableStateOf(false) }
         val flashController = remember { DesktopFlashController(File(outputDirText)) }
         var showFlash by remember { mutableStateOf(false) }
-        var chatWasVisibleBeforeFlash by remember { mutableStateOf(false) }
         val transfers = remember { mutableStateListOf<DesktopTransferEntry>() }
         fun addTransfer(entry: DesktopTransferEntry) {
             transfers.add(entry)
@@ -1646,10 +1614,12 @@ private fun runDesktopGui(cli: CliArgs) {
         var receiverStatus by remember { mutableStateOf("Elige una carpeta y activa la recepción.") }
         var sendingPhase by remember { mutableStateOf(DesktopTaskPhase.IDLE) }
         var sendingStatus by remember { mutableStateOf("Listo para enviar a otro equipo.") }
+        var sendingOutcome by remember { mutableStateOf<DesktopSendOutcome?>(null) }
         var messagePhase by remember { mutableStateOf(DesktopTaskPhase.IDLE) }
         var messageStatus by remember { mutableStateOf("Listo para mensajes cifrados.") }
         var lanDiscoveryPhase by remember { mutableStateOf(DesktopTaskPhase.IDLE) }
         var lanDiscoveryStatus by remember { mutableStateOf("Busca los equipos Qetara cercanos para elegir un destino.") }
+        val lanDiscovery = remember { DesktopConnectionDiscovery() }
         var isFileDragActive by remember { mutableStateOf(false) }
         var receiverServer by remember { mutableStateOf<PcReceiverServer?>(null) }
         var receiverThread by remember { mutableStateOf<Thread?>(null) }
@@ -1675,7 +1645,8 @@ private fun runDesktopGui(cli: CliArgs) {
         }
 
         fun currentConversationKey(): String =
-            desktopConversationKey(openChatScope ?: DesktopChatScope.DIRECT, selectedDirectPeerIp)
+            if (openChatScope == DesktopChatScope.GLOBAL_LAN) desktopConversationKey(DesktopChatScope.GLOBAL_LAN)
+            else desktopConversationKey(selectedDirectPeer)
 
         fun rememberCurrentDraft() {
             conversationDrafts.save(currentConversationKey(), DesktopChatDraft(chatDraftText, chatAttachmentPathText))
@@ -1685,20 +1656,22 @@ private fun runDesktopGui(cli: CliArgs) {
             if (key in unreadConversations) unreadConversations = unreadConversations - key
         }
 
-        fun activateConversation(scope: DesktopChatScope, peerIp: String? = selectedDirectPeerIp) {
+        fun activateConversation(scope: DesktopChatScope, peer: DesktopLanPeer? = selectedDirectPeer) {
             val currentKey = currentConversationKey()
-            val nextKey = desktopConversationKey(scope, peerIp)
+            val nextKey = if (scope == DesktopChatScope.GLOBAL_LAN) desktopConversationKey(scope)
+                else desktopConversationKey(peer)
             if (currentKey != nextKey) {
                 val carryUnassignedDraft = (openChatScope == null || openChatScope == DesktopChatScope.DIRECT) &&
-                    selectedDirectPeerIp.isNullOrBlank() && scope == DesktopChatScope.DIRECT
+                    selectedDirectPeer == null && scope == DesktopChatScope.DIRECT
                 rememberCurrentDraft()
-                val next = if (carryUnassignedDraft) DesktopChatDraft(chatDraftText, chatAttachmentPathText)
+                val next = if (carryUnassignedDraft) conversationDrafts.takeUnassigned()
                     else conversationDrafts.restore(nextKey)
                 chatDraftText = next.text
                 chatAttachmentPathText = next.attachmentPath
             }
             openChatScope = scope
-            selectedDirectPeerIp = peerIp
+            selectedDirectPeer = peer
+            rememberCurrentDraft()
             if (isChatVisible) markConversationRead(nextKey)
             if (messagePhase == DesktopTaskPhase.IDLE || messagePhase == DesktopTaskPhase.ERROR) {
                 messagePhase = DesktopTaskPhase.IDLE
@@ -1709,7 +1682,7 @@ private fun runDesktopGui(cli: CliArgs) {
 
         fun appendChat(entry: DesktopChatEntry) {
             if (entry.direction == DesktopChatDirection.INCOMING) {
-                val key = desktopConversationKey(entry.scope, entry.peerAddress)
+                val key = desktopConversationKey(entry.scope, entry.peerAddress, entry.peerId)
                 if (!isChatVisible || currentConversationKey() != key) {
                     unreadConversations = unreadConversations + (key to ((unreadConversations[key] ?: 0) + 1))
                     notice = entry.peerLabel + " te escribió. Abre Mensajes para leerlo."
@@ -1721,30 +1694,27 @@ private fun runDesktopGui(cli: CliArgs) {
             }
         }
 
+        fun reportChatActivity(originKey: String, status: String) {
+            val feedback = desktopChatActivityFeedback(originKey, currentConversationKey(), activeChatCancellation != null, status)
+            if (feedback.notice != null) notice = feedback.notice
+            else {
+                messagePhase = feedback.phase
+                messageStatus = feedback.status
+            }
+        }
+
         fun upsertLanPeer(peer: DesktopLanPeer) {
-            val existingIndex = lanPeers.indexOfFirst { existing ->
-                existing.id == peer.id || existing.ip == peer.ip
-            }
-            if (existingIndex >= 0) {
-                lanPeers[existingIndex] = peer
-            } else {
-                lanPeers.add(peer)
-            }
-            val sortedPeers = lanPeers
-                .distinctBy { it.ip }
-                .sortedWith(
-                    compareByDescending<DesktopLanPeer> { it.globalLanJoined }
-                        .thenByDescending { it.trustedByHost }
-                        .thenByDescending { it.lastSeenAtMs }
-                        .thenBy { it.label }
-                )
+            val conversationKey = desktopConversationKey(peer)
+            val knownIndex = rememberedChatPeers.indexOfFirst { desktopConversationKey(it) == conversationKey }
+            if (knownIndex >= 0) rememberedChatPeers[knownIndex] = peer else rememberedChatPeers.add(peer)
+            val sortedPeers = desktopUpsertLanPeer(lanPeers, peer)
             lanPeers.clear()
             lanPeers.addAll(sortedPeers)
-            if (selectedDirectPeerIp.isNullOrBlank()) {
-                val firstPeerIp = lanPeers.firstOrNull { it.sessionActive }?.ip
+            if (selectedDirectPeer == null && chatDraftText.isEmpty() && chatAttachmentPathText.isEmpty()) {
+                val firstPeer = lanPeers.firstOrNull { it.sessionActive && desktopConversationPeerId(it) != null }
                 if (openChatScope == null || openChatScope == DesktopChatScope.DIRECT) {
-                    activateConversation(DesktopChatScope.DIRECT, firstPeerIp)
-                } else selectedDirectPeerIp = firstPeerIp
+                    activateConversation(DesktopChatScope.DIRECT, firstPeer)
+                }
             }
         }
 
@@ -1762,6 +1732,9 @@ private fun runDesktopGui(cli: CliArgs) {
                 return
             }
             selectedSendFiles = mergeDesktopFileSelections(selectedSendFiles, readable)
+            sendingPhase = DesktopTaskPhase.IDLE
+            sendingProgress = null
+            sendingOutcome = null
             val ignored = files.size - readable.size
             sendingStatus = if (selectedSendFiles.size == 1) {
                 "Archivo listo: ${selectedSendFiles.first().name}"
@@ -1774,9 +1747,38 @@ private fun runDesktopGui(cli: CliArgs) {
 
         fun selectSendFile(file: File, source: String) = selectSendFiles(listOf(file), source)
 
+        fun selectChatAttachment(file: File, source: String) {
+            if (!file.exists() || !file.isFile || !file.canRead()) {
+                if (activeChatCancellation == null) {
+                    messagePhase = DesktopTaskPhase.ERROR
+                    messageStatus = "Selecciona un archivo que puedas abrir."
+                } else notice = "No se puede abrir el adjunto elegido. El envío actual continúa."
+                appendLog("Adjunto inválido para chat/canal.", isError = true)
+                return
+            }
+            chatAttachmentPathText = file.absolutePath
+            conversationDrafts.save(currentConversationKey(), DesktopChatDraft(chatDraftText, chatAttachmentPathText), attachmentSelected = true)
+            if (activeChatCancellation == null) {
+                messagePhase = DesktopTaskPhase.IDLE
+                messageStatus = "Adjunto listo: ${file.name}"
+            } else {
+                notice = "${file.name} preparado para el próximo envío. El envío actual continúa."
+            }
+            appendLog("$source para chat/canal: ${file.name}")
+        }
+
         fun handleDroppedFiles(files: List<File>): Boolean {
             if (showFlash) {
                 return flashController.chooseDroppedFiles(files)
+            }
+            if (isChatVisible) {
+                val problem = desktopChatDropIssue(files, chatAttachmentPathText)
+                if (problem != null) {
+                    notice = problem
+                    return false
+                }
+                selectChatAttachment(files.single(), "Archivo soltado")
+                return true
             }
             if (activeSendCancellation != null) return false
             if (files.none { it.exists() && it.isFile && it.canRead() }) {
@@ -1788,39 +1790,22 @@ private fun runDesktopGui(cli: CliArgs) {
             return true
         }
 
-        fun selectChatAttachment(file: File, source: String) {
-            if (!file.exists() || !file.isFile) {
-                if (activeChatCancellation == null) {
-                    messagePhase = DesktopTaskPhase.ERROR
-                    messageStatus = "Selecciona un archivo válido."
-                } else notice = "El adjunto elegido no es válido. El envío actual continúa."
-                appendLog("Adjunto inválido para chat/canal.", isError = true)
-                return
-            }
-            chatAttachmentPathText = file.absolutePath
-            if (activeChatCancellation == null) {
-                messagePhase = DesktopTaskPhase.IDLE
-                messageStatus = "Adjunto listo: ${file.name}"
-            } else {
-                notice = "${file.name} preparado para el próximo envío. El envío actual continúa."
-            }
-            appendLog("$source para chat/canal: ${file.name}")
-        }
-
-        fun parsePort(): Int? = portText.trim().toIntOrNull()?.takeIf { it in 1..65535 }
-        fun parseRetries(): Int? = retriesText.trim().toIntOrNull()?.takeIf { it in 1..10 }
-        fun parseSessionMinutes(): Long? = sessionMinutesText.trim().toLongOrNull()?.takeIf { it in 1L..1440L }
+        fun parsePort(): Int? = desktopNumber(portText, 1..65535)
+        fun parseRetries(): Int? = desktopNumber(retriesText, 1..10)
+        fun parseSessionMinutes(): Long? = desktopNumber(sessionMinutesText, 1..1440)?.toLong()
 
         val tokenError = when {
             tokenText.isBlank() -> "Crea una sesión o escribe el código del equipo receptor."
-            !isValidToken(tokenText) -> "El código debe tener de 4 a 32 letras o números."
+            !desktopValidToken(tokenText) -> "El código debe tener de 4 a 32 letras o números."
             else -> null
         }
         val pinError = when {
             pinText.isBlank() -> "Escribe el PIN de 6 dígitos del equipo receptor."
-            !isValidPin(pinText) -> "PIN inválido. Usa 6 dígitos."
+            !desktopValidPin(pinText) -> "PIN inválido. Usa 6 dígitos."
             else -> null
         }
+        fun sessionToken() = requireNotNull(tokenText.takeIf(::desktopValidToken)) { tokenError ?: "Código de sesión inválido." }
+        fun sessionPin() = requireNotNull(pinText.takeIf(::desktopValidPin)) { pinError ?: "PIN inválido." }
         val portError = if (parsePort() == null) "Puerto inválido. Usa un valor entre 1 y 65535." else null
         val retriesError = if (parseRetries() == null) "Usa de 1 a 10 reintentos." else null
         val sessionError = if (parseSessionMinutes() == null) "La sesión debe durar entre 1 y 1440 minutos." else null
@@ -1832,15 +1817,9 @@ private fun runDesktopGui(cli: CliArgs) {
                 else -> null
             }
         }
-        val hostError = if (hostText.isBlank()) "Busca un equipo receptor o escribe su IP." else null
-        val fileError = run {
-            when {
-                selectedSendFiles.isEmpty() -> "Selecciona al menos un archivo."
-                selectedSendFiles.any { !it.exists() } -> "Uno de los archivos ya no existe."
-                selectedSendFiles.any { !it.isFile || !it.canRead() } -> "Uno de los elementos seleccionados no es un archivo legible."
-                else -> null
-            }
-        }
+        val hostError = desktopDestinationIssue(hostText, fileRecipient, lanPeers)
+        val selectedFilesInspection = rememberDesktopFilesInspection(selectedSendFiles, refreshEnabled = activeSendCancellation == null)
+        val fileError = selectedFilesInspection.sendIssue
         val receiverIssues = listOfNotNull(tokenError, pinError, portError, sessionError, outputDirError)
         val sendIssues = listOfNotNull(tokenError, pinError, fileError, hostError, portError, retriesError)
         val sendStepLabel = sendIssues.firstOrNull()?.let { "Siguiente paso: $it" } ?: "Estado: listo para enviar"
@@ -1879,6 +1858,7 @@ private fun runDesktopGui(cli: CliArgs) {
         }
 
         fun stopDesktopOperationsForExit() {
+            lanDiscovery.close()
             flashController.close()
             // Revoke queued EDT callbacks before closing sockets or disposing the window.
             receiverGeneration++
@@ -1912,8 +1892,8 @@ private fun runDesktopGui(cli: CliArgs) {
             )
             val config = runCatching {
                 SenderConfig(
-                    token = requireValidToken(tokenText),
-                    pin = requireValidPin(pinText),
+                    token = sessionToken(),
+                    pin = sessionPin(),
                     targetHost = entry.peerAddress,
                     port = requireNotNull(parsePort()) { "Puerto inválido." },
                     clientId = localPeerId,
@@ -1928,7 +1908,7 @@ private fun runDesktopGui(cli: CliArgs) {
                 return
             }
             val requestGeneration = receiverGeneration
-            messageStatus = "Solicitando ${offer.fileName}…"
+            reportChatActivity(desktopConversationKey(DesktopChatScope.GLOBAL_LAN), "Solicitando ${offer.fileName}…")
             thread(
                 start = true,
                 isDaemon = true,
@@ -1952,12 +1932,13 @@ private fun runDesktopGui(cli: CliArgs) {
                         else actionableDesktopError(it)
                     }
                     if (channelRequests.complete(work, error)) {
-                        messageStatus = if (error == null) {
+                        val status = if (error == null) {
                             "Solicitud aceptada por ${entry.peerLabel}. La recepción se confirma en Recibir."
                         } else {
                             "No se pudo solicitar ${offer.fileName}. Usa Descargar para volver a intentarlo."
                         }
-                        appendLog(listOfNotNull(messageStatus, error).joinToString(" "), isError = error != null)
+                        reportChatActivity(desktopConversationKey(DesktopChatScope.GLOBAL_LAN), status)
+                        appendLog(listOfNotNull(status, error).joinToString(" "), isError = error != null)
                     }
                     channelRequestStatuses = channelRequests.snapshot()
                     startNextChannelFileRequest()
@@ -1970,8 +1951,7 @@ private fun runDesktopGui(cli: CliArgs) {
             if (entry.scope != DesktopChatScope.GLOBAL_LAN || entry.direction != DesktopChatDirection.INCOMING ||
                 (automatic && !autoDownloadChannelFiles)) return
             if (!isGlobalLanJoined || !channelReceiverActive()) {
-                messageStatus = "Entra al Canal Wi-Fi y activa Recibir con una sesión vigente antes de descargar."
-                notice = messageStatus
+                notice = "Entra al Canal Wi-Fi y activa Recibir con una sesión vigente antes de descargar."
                 return
             }
             val offer = decodeDesktopChannelFileOffer(entry.message) ?: return
@@ -1995,8 +1975,8 @@ private fun runDesktopGui(cli: CliArgs) {
             val localOffer = channelFileOffers[request.offerId]
                 ?: throw IllegalStateException("oferta_archivo_caducada")
             val targetIp = entry.peerAddress
-            val token = requireValidToken(tokenText)
-            val pin = requireValidPin(pinText)
+            val token = sessionToken()
+            val pin = sessionPin()
             val port = parsePort() ?: throw IllegalStateException("Puerto inválido")
             val retries = parseRetries() ?: throw IllegalStateException("Reintentos inválidos")
             val config = SenderConfig(
@@ -2029,7 +2009,7 @@ private fun runDesktopGui(cli: CliArgs) {
                                     receiverGeneration, receiverPhase == DesktopTaskPhase.RUNNING,
                                     receiverExpiresAt, isGlobalLanJoined, channelReceptionGeneration.get()
                                 ).isChannelActiveFor(uploadGeneration, uploadChannelGeneration)) return@invokeLater
-                            messageStatus = "Archivo enviado a ${request.requesterLabel}."
+                            reportChatActivity(desktopConversationKey(DesktopChatScope.GLOBAL_LAN), "Archivo enviado a ${request.requesterLabel}.")
                             appendLog(result)
                         }
                     }.onFailure { error ->
@@ -2038,8 +2018,9 @@ private fun runDesktopGui(cli: CliArgs) {
                                     receiverGeneration, receiverPhase == DesktopTaskPhase.RUNNING,
                                     receiverExpiresAt, isGlobalLanJoined, channelReceptionGeneration.get()
                                 ).isChannelActiveFor(uploadGeneration, uploadChannelGeneration)) return@invokeLater
-                            messageStatus = "No se pudo enviar ${localOffer.offer.fileName}."
-                            appendLog("${messageStatus} ${error.message ?: error::class.java.simpleName}", isError = true)
+                            val status = "No se pudo enviar ${localOffer.offer.fileName}."
+                            reportChatActivity(desktopConversationKey(DesktopChatScope.GLOBAL_LAN), status)
+                            appendLog("$status ${error.message ?: error::class.java.simpleName}", isError = true)
                         }
                     }
                 } finally {
@@ -2050,13 +2031,15 @@ private fun runDesktopGui(cli: CliArgs) {
         }
 
         fun refreshLanPeers(manual: Boolean = true) {
-            if (lanDiscoveryPhase == DesktopTaskPhase.STARTING || lanDiscoveryPhase == DesktopTaskPhase.RUNNING) return
+            if (lanDiscovery.busy) return
             val port = parsePort() ?: run {
                 lanDiscoveryPhase = DesktopTaskPhase.ERROR
                 lanDiscoveryStatus = portError ?: "Puerto inválido."
                 appendLog(lanDiscoveryStatus, isError = true)
                 return
             }
+            val request = lanDiscovery.begin(port) ?: return
+            val deviceLabel = sanitizePeerLabel(deviceLabelText)
 
             lanDiscoveryPhase = DesktopTaskPhase.STARTING
             lanDiscoveryStatus = if (manual) "Buscando equipos Qetara en la red..." else "Actualizando equipos de red..."
@@ -2066,34 +2049,51 @@ private fun runDesktopGui(cli: CliArgs) {
                 isDaemon = true,
                 name = "wifidrop-desktop-lan-discovery"
             ) {
-                val endpoints = detectLocalNetworkEndpoints()
-                val found = if (endpoints.isEmpty()) {
-                    emptyList()
-                } else {
-                    discoverDesktopLanPeers(
-                        localEndpoints = endpoints,
-                        port = port,
-                        clientId = localPeerId,
-                        deviceLabel = sanitizePeerLabel(deviceLabelText)
-                    )
+                val result = runCatching {
+                    val endpoints = detectLocalNetworkEndpoints()
+                    val scan = if (endpoints.isEmpty()) {
+                        DesktopConnectionScanResult(emptyList(), emptySet(), complete = true)
+                    } else {
+                        discoverDesktopLanPeers(
+                            localEndpoints = endpoints,
+                            port = request.port,
+                            clientId = localPeerId,
+                            deviceLabel = deviceLabel
+                        )
+                    }
+                    endpoints to scan
                 }
                 SwingUtilities.invokeLater {
+                    when (lanDiscovery.complete(request, parsePort())) {
+                        DesktopConnectionDiscoveryCompletion.IGNORE -> return@invokeLater
+                        DesktopConnectionDiscoveryCompletion.STALE -> {
+                            lanDiscoveryPhase = DesktopTaskPhase.IDLE
+                            lanDiscoveryStatus = "La red o el puerto cambiaron. Vuelve a buscar equipos."
+                            return@invokeLater
+                        }
+                        DesktopConnectionDiscoveryCompletion.CURRENT -> Unit
+                    }
+                    val (endpoints, scan) = result.getOrElse { error ->
+                        lanDiscoveryPhase = DesktopTaskPhase.ERROR
+                        lanDiscoveryStatus = "No se pudo completar la búsqueda. Vuelve a buscar equipos o escribe su IP."
+                        appendLog("$lanDiscoveryStatus ${error.message.orEmpty()}", isError = true)
+                        return@invokeLater
+                    }
                     lanDiscoveryPhase = DesktopTaskPhase.IDLE
                     localNetworkEndpoints = endpoints
                     if (endpoints.isEmpty()) {
-                        lanPeers.clear()
-                        lanDiscoveryStatus = "No se detectó una IP local."
+                        lanDiscoveryStatus = "No se detectó una IP local para buscar. Puedes conectar escribiendo la IP del receptor."
                         appendLog(lanDiscoveryStatus, isError = manual)
                         return@invokeLater
                     }
-                    localNetworkEndpoints = endpoints
-                    val recentCutoff = System.currentTimeMillis() - 120_000L
-                    lanPeers.removeAll { it.lastSeenAtMs < recentCutoff && found.none { current -> current.ip == it.ip } }
-                    mergeLanPeers(found)
-                    lanDiscoveryStatus = if (found.isEmpty()) {
-                        "No hay equipos Qetara visibles en esta red."
-                    } else {
-                        "Equipos detectados: ${found.size}."
+                    val reconciled = desktopConnectionReconcilePeers(lanPeers, scan, request.startedAtMs)
+                    lanPeers.clear()
+                    lanPeers.addAll(reconciled.retained)
+                    mergeLanPeers(reconciled.discovered)
+                    lanDiscoveryStatus = when {
+                        !scan.complete -> "Búsqueda parcial: ${scan.peers.size} equipo(s) detectado(s). Vuelve a buscar para actualizar la lista."
+                        scan.peers.isEmpty() -> "No hay equipos Qetara visibles en esta búsqueda. Puedes conectar por IP."
+                        else -> "Equipos detectados: ${scan.peers.size}."
                     }
                     appendLog(lanDiscoveryStatus, isError = false)
                 }
@@ -2101,44 +2101,17 @@ private fun runDesktopGui(cli: CliArgs) {
             lanDiscoveryPhase = DesktopTaskPhase.RUNNING
         }
 
-        fun moveChatPanel(dragAmount: Offset) {
-            chatPanelOffset = IntOffset(
-                x = (chatPanelOffset.x + dragAmount.x.roundToInt()).coerceIn(-520, 64),
-                y = (chatPanelOffset.y + dragAmount.y.roundToInt()).coerceIn(0, 360)
-            )
-        }
-
-        fun toggleChatScope(scope: DesktopChatScope) {
-            if (scope == DesktopChatScope.GLOBAL_LAN && !isGlobalLanJoined) {
-                setGlobalLanMembership(true)
-                appendLog("Canal Wi-Fi activo en este equipo.")
-            }
-            val nextScope = if (openChatScope == scope) null else scope
-            if (openChatScope == null && nextScope != null) {
-                chatPanelOffset = IntOffset.Zero
-            }
-            if (nextScope == null) {
-                chatPanelOffset = IntOffset.Zero
-            }
-            openChatScope = nextScope
-            val oldestAllowed = System.currentTimeMillis() - 120_000L
-            val shouldRefreshLan = lanPeers.isEmpty() || lanPeers.any { it.lastSeenAtMs < oldestAllowed }
-            if (openChatScope != null && shouldRefreshLan) {
-                refreshLanPeers(manual = false)
-            }
-        }
-
         fun startReceiver() {
             if (receiverPhase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING, DesktopTaskPhase.STOPPING)) return
 
-            val token = runCatching { requireValidToken(tokenText) }
+            val token = runCatching { sessionToken() }
                 .getOrElse {
                     receiverPhase = DesktopTaskPhase.ERROR
                     receiverStatus = it.message ?: "Token inválido."
                     appendLog(receiverStatus, isError = true)
                     return
                 }
-            val pin = runCatching { requireValidPin(pinText) }
+            val pin = runCatching { sessionPin() }
                 .getOrElse {
                     receiverPhase = DesktopTaskPhase.ERROR
                     receiverStatus = it.message ?: "PIN inválido."
@@ -2243,7 +2216,7 @@ private fun runDesktopGui(cli: CliArgs) {
                         appendChat(entry)
                         upsertLanPeer(
                             DesktopLanPeer(
-                                id = entry.peerAddress,
+                                id = entry.peerId ?: entry.peerAddress,
                                 label = entry.peerLabel,
                                 ip = entry.peerAddress,
                                 sessionActive = true,
@@ -2252,11 +2225,12 @@ private fun runDesktopGui(cli: CliArgs) {
                                 lastSeenAtMs = System.currentTimeMillis()
                             )
                         )
-                        messageStatus = if (incomingOffer != null) {
+                        val status = if (incomingOffer != null) {
                             "${entry.peerLabel} compartió ${incomingOffer.fileName}."
                         } else {
                             "Mensaje recibido de ${entry.peerLabel}."
                         }
+                        reportChatActivity(desktopConversationKey(entry.scope, entry.peerAddress, entry.peerId), status)
                         appendLog("Mensaje recibido de ${entry.peerLabel} @ ${entry.peerAddress}")
                         if (incomingOffer != null && autoDownloadChannelFiles) {
                             sendChannelFileOfferRequest(entry, automatic = true)
@@ -2308,6 +2282,7 @@ private fun runDesktopGui(cli: CliArgs) {
         fun stopReceiver() {
             val server = receiverServer
             if (server == null || receiverPhase == DesktopTaskPhase.IDLE || receiverPhase == DesktopTaskPhase.STOPPING) return
+            val stoppingThread = receiverThread
             val stopGeneration = ++receiverGeneration
             revokeChannelFileOffers()
             receiverPhase = DesktopTaskPhase.STOPPING
@@ -2319,7 +2294,13 @@ private fun runDesktopGui(cli: CliArgs) {
                 name = "wifidrop-desktop-stop"
             ) {
                 runCatching { server.stop() }
-                runCatching { receiverThread?.join(1_500) }
+                awaitDesktopReceiverStop(stoppingThread) {
+                    SwingUtilities.invokeLater {
+                        if (receiverGeneration == stopGeneration && receiverPhase == DesktopTaskPhase.STOPPING) {
+                            receiverStatus = "Cerrando las conexiones y los archivos pendientes…"
+                        }
+                    }
+                }
                 SwingUtilities.invokeLater {
                     if (receiverGeneration == stopGeneration && receiverPhase == DesktopTaskPhase.STOPPING) {
                         receiverPhase = DesktopTaskPhase.IDLE
@@ -2335,15 +2316,16 @@ private fun runDesktopGui(cli: CliArgs) {
 
         fun sendFile() {
             if (activeSendCancellation != null) return
+            sendingOutcome = null
 
-            val token = runCatching { requireValidToken(tokenText) }
+            val token = runCatching { sessionToken() }
                 .getOrElse {
                     sendingPhase = DesktopTaskPhase.ERROR
                     sendingStatus = it.message ?: "Token inválido."
                     appendLog(sendingStatus, isError = true)
                     return
                 }
-            val pin = runCatching { requireValidPin(pinText) }
+            val pin = runCatching { sessionPin() }
                 .getOrElse {
                     sendingPhase = DesktopTaskPhase.ERROR
                     sendingStatus = it.message ?: "PIN inválido."
@@ -2389,13 +2371,14 @@ private fun runDesktopGui(cli: CliArgs) {
             )
 
             val cancellation = DesktopTransferCancellation()
+            val destination = desktopTransferDestination(lanPeers.toList(), host)
             activeSendCancellation = cancellation
             sendingProgress = null
             sendingPhase = DesktopTaskPhase.STARTING
             sendingStatus = if (files.size == 1) {
-                "Preparando ${files.first().name} y conectando con $host…"
+                desktopFilePreparationStatus(files.first(), 0, files.size, destination)
             } else {
-                "Preparando ${files.size} archivos para $host…"
+                "Preparando ${files.size} archivos para $destination…"
             }
             appendLog(sendingStatus)
             thread(
@@ -2407,6 +2390,13 @@ private fun runDesktopGui(cli: CliArgs) {
                 try {
                     files.forEachIndexed { index, file ->
                         cancellation.throwIfCancelled()
+                        SwingUtilities.invokeLater {
+                            if (activeSendCancellation === cancellation && !cancellation.isCancelled) {
+                                sendingPhase = DesktopTaskPhase.STARTING
+                                sendingProgress = null
+                                sendingStatus = desktopFilePreparationStatus(file, index, files.size, destination)
+                            }
+                        }
                         val result = sendFileToPeer(file, senderConfig, cancellation) { sent, total ->
                             SwingUtilities.invokeLater {
                                 if (activeSendCancellation === cancellation && !cancellation.isCancelled) {
@@ -2422,16 +2412,18 @@ private fun runDesktopGui(cli: CliArgs) {
                         completedCount = index + 1
                         val completedForFile = completedCount
                         SwingUtilities.invokeLater {
-                            selectedSendFiles = selectedSendFiles.filterNot {
-                                it.absoluteFile.normalize() == file.absoluteFile.normalize()
+                            if (activeSendCancellation !== cancellation) return@invokeLater
+                            selectedSendFiles = removeDesktopSelectedFile(selectedSendFiles, file)
+                            addTransfer(DesktopTransferEntry(UUID.randomUUID().toString(), LocalTime.now().format(uiLogTimeFormatter), file.name, file.length(), destination, false))
+                            if (!cancellation.isCancelled) {
+                                sendingProgress = completedForFile.toFloat() / files.size
+                                sendingStatus = if (files.size == 1) result else "$completedForFile de ${files.size} archivos enviados y verificados."
                             }
-                            sendingProgress = completedForFile.toFloat() / files.size
-                            addTransfer(DesktopTransferEntry(UUID.randomUUID().toString(), LocalTime.now().format(uiLogTimeFormatter), file.name, file.length(), host, false))
-                            sendingStatus = if (files.size == 1) result else "$completedForFile de ${files.size} archivos enviados y verificados."
                             appendLog(result)
                         }
                     }
                     SwingUtilities.invokeLater {
+                        if (activeSendCancellation !== cancellation) return@invokeLater
                         activeSendCancellation = null
                         sendingProgress = 1f
                         notice = if (files.size == 1) {
@@ -2440,28 +2432,21 @@ private fun runDesktopGui(cli: CliArgs) {
                             "${files.size} archivos enviados y verificados por el equipo receptor."
                         }
                         sendingPhase = DesktopTaskPhase.IDLE
+                        sendingOutcome = DesktopSendOutcome.COMPLETED
                         sendingStatus = if (files.size == 1) "Transferencia completada y verificada."
                             else "Lote completado: ${files.size} archivos verificados."
-                        upsertLanPeer(
-                            DesktopLanPeer(
-                                id = host,
-                                label = host,
-                                ip = host,
-                                sessionActive = true,
-                                trustedByHost = true,
-                                globalLanJoined = false,
-                                lastSeenAtMs = System.currentTimeMillis()
-                            )
-                        )
+                        upsertLanPeer(desktopPeerAfterFileSent(lanPeers.toList(), host, System.currentTimeMillis()))
                         appendLog(sendingStatus)
                     }
                 } catch (error: Exception) {
                     SwingUtilities.invokeLater {
+                        if (activeSendCancellation !== cancellation) return@invokeLater
                         sendingPhase = DesktopTaskPhase.ERROR
                         activeSendCancellation = null
                         sendingProgress = null
                         if (cancellation.isCancelled) {
                             sendingPhase = DesktopTaskPhase.IDLE
+                            sendingOutcome = DesktopSendOutcome.CANCELLED
                             sendingStatus = if (files.size == 1) {
                                 "Envío cancelado. Puedes volver a enviarlo para reanudarlo."
                             } else {
@@ -2469,7 +2454,7 @@ private fun runDesktopGui(cli: CliArgs) {
                             }
                             appendLog(sendingStatus)
                         } else {
-                            val detail = actionableDesktopError(error)
+                            val detail = actionableDesktopSendError(error)
                             sendingStatus = if (files.size == 1) detail
                                 else "El lote se detuvo después de $completedCount de ${files.size} archivos. $detail"
                             appendLog(sendingStatus, isError = true)
@@ -2482,14 +2467,14 @@ private fun runDesktopGui(cli: CliArgs) {
         fun sendChatMessage(scope: DesktopChatScope) {
             if (activeChatCancellation != null) return
 
-            val token = runCatching { requireValidToken(tokenText) }
+            val token = runCatching { sessionToken() }
                 .getOrElse {
                     messagePhase = DesktopTaskPhase.ERROR
                     messageStatus = it.message ?: "Token inválido."
                     appendLog(messageStatus, isError = true)
                     return
                 }
-            val pin = runCatching { requireValidPin(pinText) }
+            val pin = runCatching { sessionPin() }
                 .getOrElse {
                     messagePhase = DesktopTaskPhase.ERROR
                     messageStatus = it.message ?: "PIN inválido."
@@ -2511,7 +2496,7 @@ private fun runDesktopGui(cli: CliArgs) {
             val message = chatDraftText.trim().takeIf { it.isNotBlank() }?.let { rawMessage ->
                 runCatching { requireValidMessage(rawMessage) }.getOrElse {
                     messagePhase = DesktopTaskPhase.ERROR
-                    messageStatus = "Escribe un mensaje."
+                    messageStatus = desktopMessageIssue(rawMessage) ?: "Escribe un mensaje."
                     appendLog(it.message ?: messageStatus, isError = true)
                     return
                 }
@@ -2523,9 +2508,9 @@ private fun runDesktopGui(cli: CliArgs) {
                 appendLog(messageStatus, isError = true)
                 return
             }
-            if (attachment != null && (!attachment.exists() || !attachment.isFile)) {
+            if (attachment != null && (!attachment.exists() || !attachment.isFile || !attachment.canRead())) {
                 messagePhase = DesktopTaskPhase.ERROR
-                messageStatus = "El archivo adjunto no existe."
+                messageStatus = "No se puede abrir el archivo adjunto. Elige otro o quítalo para enviar sólo el texto."
                 appendLog(messageStatus, isError = true)
                 return
             }
@@ -2536,18 +2521,15 @@ private fun runDesktopGui(cli: CliArgs) {
                 return
             }
             if (scope == DesktopChatScope.GLOBAL_LAN && !isGlobalLanJoined) {
-                setGlobalLanMembership(true)
+                messageStatus = "Únete al canal para publicar."
+                return
             }
             val activeLanPeers = lanPeers
                 .filter { it.sessionActive && it.ip.isNotBlank() }
                 .distinctBy { it.ip }
             val targets = when (scope) {
                 DesktopChatScope.DIRECT -> {
-                    val selectedPeer = desktopDirectTarget(activeLanPeers, selectedDirectPeerIp)
-                    if (selectedDirectPeerIp.isNullOrBlank() && selectedPeer != null) {
-                        selectedDirectPeerIp = selectedPeer.ip
-                    }
-                    listOfNotNull(selectedPeer)
+                    listOfNotNull(desktopDirectConversationTarget(activeLanPeers, selectedDirectPeer))
                 }
                 DesktopChatScope.GLOBAL_LAN -> activeLanPeers.filter { it.globalLanJoined }
             }
@@ -2566,7 +2548,9 @@ private fun runDesktopGui(cli: CliArgs) {
             activeChatCancellation = cancellation
             activeChatScope = scope
             rememberCurrentDraft()
-            val sendingConversationKey = desktopConversationKey(scope, targets.firstOrNull()?.ip)
+            val sendingConversationKey = if (scope == DesktopChatScope.GLOBAL_LAN) desktopConversationKey(scope)
+                else desktopConversationKey(targets.first())
+            val sentDraft = conversationDrafts.snapshot(sendingConversationKey)
             val targetLabel = if (scope == DesktopChatScope.GLOBAL_LAN) {
                 "Canal Wi-Fi"
             } else {
@@ -2678,7 +2662,8 @@ private fun runDesktopGui(cli: CliArgs) {
                                 direction = DesktopChatDirection.OUTGOING,
                                 peerLabel = targetLabel,
                                 peerAddress = messageTargets.joinToString(", ") { it.ip },
-                                message = message
+                                message = message,
+                                peerId = if (scope == DesktopChatScope.DIRECT) desktopConversationPeerId(targets.first()) else null
                             )
                         )
                     }
@@ -2690,7 +2675,8 @@ private fun runDesktopGui(cli: CliArgs) {
                                 direction = DesktopChatDirection.OUTGOING,
                                 peerLabel = targetLabel,
                                 peerAddress = (fileTargets + offerTargets).joinToString(", ") { it.ip },
-                                message = channelFileOfferPayload ?: "Archivo enviado: ${attachment.name}"
+                                message = channelFileOfferPayload ?: "Archivo enviado: ${attachment.name}",
+                                peerId = if (scope == DesktopChatScope.DIRECT) desktopConversationPeerId(targets.first()) else null
                             )
                         )
                     }
@@ -2701,7 +2687,8 @@ private fun runDesktopGui(cli: CliArgs) {
                         textRecipients = messageTargets.map { it.ip }.toSet(),
                         attachmentRecipients = (fileTargets + offerTargets).map { it.ip }.toSet(),
                         sentText = message,
-                        sentAttachmentPath = attachment?.absolutePath
+                        sentAttachmentPath = attachment?.absolutePath,
+                        sentDraft = sentDraft
                     )
                     if (currentConversationKey() == sendingConversationKey) {
                         val remainingDraft = conversationDrafts.restore(sendingConversationKey)
@@ -2756,6 +2743,22 @@ private fun runDesktopGui(cli: CliArgs) {
         }
 
         LaunchedEffect(Unit) { refreshLanPeers(manual = false) }
+        // Refresh addresses from the OS without initiating discovery or sending traffic.
+        LaunchedEffect(showFlash, receiverPhase) {
+            while (true) {
+                val observed = localNetworkEndpoints
+                val latest = withContext(Dispatchers.IO) { detectLocalNetworkEndpoints() }
+                if (localNetworkEndpoints == observed && observed != latest) {
+                    localNetworkEndpoints = latest
+                    if (desktopLocalNetworkChanged(observed, latest)) {
+                        lanDiscovery.invalidate()
+                        for (i in lanPeers.indices) lanPeers[i] = lanPeers[i].copy(sessionActive = false, globalLanJoined = false)
+                        lanDiscoveryStatus = "Cambió la red local. Vuelve a buscar equipos."
+                    }
+                }
+                delay(if (showFlash || receiverPhase == DesktopTaskPhase.RUNNING) 5_000L else 15_000L)
+            }
+        }
         LaunchedEffect(notice) {
             if (notice != null) { delay(12_000); notice = null }
         }
@@ -2774,16 +2777,19 @@ private fun runDesktopGui(cli: CliArgs) {
         }
         val windowIcon = remember { QetaraWindowIconPainter() }
         val availableWindowBounds = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
-        val primaryLocalEndpoint = localNetworkEndpoints.firstOrNull()
+        val primaryLocalEndpoint = desktopConnectionPrimaryEndpoint(localNetworkEndpoints)
+
+        fun hasWorkInProgress() = desktopExitNeedsConfirmation(
+            otherOperationActive = activeSendCancellation != null || receivingProgress != null ||
+                activeChatCancellation != null || flashController.state.busy || flashController.state.session.approvals.isNotEmpty(),
+            channelUploads = channelUploads,
+            channelRequests = channelRequests
+        )
+        fun hasUnsentText() = chatDraftText.isNotBlank() || conversationDrafts.hasUnsentText || flashController.state.textDraft.isNotBlank()
 
         Window(
             onCloseRequest = {
-                if (desktopExitNeedsConfirmation(
-                        otherOperationActive = activeSendCancellation != null || receivingProgress != null ||
-                            activeChatCancellation != null || flashController.state.busy || flashController.state.session.approvals.isNotEmpty(),
-                        channelUploads = channelUploads,
-                        channelRequests = channelRequests
-                    )) {
+                if (hasWorkInProgress() || hasUnsentText()) {
                     showCloseDialog = true
                 } else {
                     stopDesktopOperationsForExit()
@@ -2808,21 +2814,35 @@ private fun runDesktopGui(cli: CliArgs) {
             }
             MaterialTheme(colors = qetaraDesktopColors, typography = qetaraTypography, shapes = qetaraShapes) {
                 val actions = DesktopWorkspaceActions(
+                    onLeaveFlash = { showFlash = false },
                     onOpenFlash = {
                         if (!showFlash) {
-                            chatWasVisibleBeforeFlash = isChatVisible
                             isChatVisible = false
                             showFlash = true
                         }
                     },
-                    onTokenChange = { revokeChannelFileOffers(); tokenText = normalizeToken(it) },
-                    onPinChange = { revokeChannelFileOffers(); pinText = normalizePin(it) },
+                    onTokenChange = { revokeChannelFileOffers(); tokenText = desktopTokenInput(it) },
+                    onPinChange = { revokeChannelFileOffers(); pinText = it.trim() },
                     onDeviceNameChange = { deviceLabelText = it.take(64) },
                     onOutputDirectoryChange = { outputDirText = it },
-                    onHostChange = { hostText = it.trim() },
-                    onPortChange = { portText = it.filter(Char::isDigit).take(5) },
-                    onRetriesChange = { retriesText = it.filter(Char::isDigit).take(2) },
-                    onSessionMinutesChange = { sessionMinutesText = it.filter(Char::isDigit).take(4) },
+                    onHostChange = {
+                        if (it.trim() != hostText) {
+                            fileRecipient = null
+                            hostText = it.trim()
+                        }
+                    },
+                    onPortChange = {
+                        val nextPort = it.trim()
+                        if (nextPort != portText) {
+                            portText = nextPort
+                            lanDiscovery.invalidate()
+                            lanPeers.clear()
+                            if (!lanDiscovery.busy) lanDiscoveryPhase = DesktopTaskPhase.IDLE
+                            lanDiscoveryStatus = "El puerto cambió. Busca equipos con el nuevo puerto."
+                        }
+                    },
+                    onRetriesChange = { retriesText = it.trim() },
+                    onSessionMinutesChange = { sessionMinutesText = it.trim() },
                     onCreateSession = {
                         revokeChannelFileOffers()
                         tokenText = randomToken()
@@ -2831,8 +2851,12 @@ private fun runDesktopGui(cli: CliArgs) {
                     },
                     onCopySession = {
                         runCatching {
-                            copyToClipboard("Qetara\nIP: ${primaryLocalEndpoint?.address.orEmpty()}\nPuerto: $portText\nCódigo: $tokenText\nPIN: $pinText")
-                        }.onSuccess { notice = "Datos de conexión copiados. Compártelos con la persona que conectará el otro equipo." }
+                            copyToClipboard(desktopConnectionSessionDetails(primaryLocalEndpoint?.address, portText, tokenText, pinText))
+                        }.onSuccess {
+                            notice = if (primaryLocalEndpoint == null) {
+                                "Sesión copiada sin IP automática. Elige la dirección del receptor en Ajustes → Red local."
+                            } else "Datos de conexión copiados. Compártelos con la persona que conectará el otro equipo."
+                        }
                             .onFailure { notice = "No se pudo copiar. Puedes seleccionar los datos manualmente." }
                     },
                     onChooseFile = {
@@ -2840,10 +2864,26 @@ private fun runDesktopGui(cli: CliArgs) {
                         selectSendFiles(chooseFilePaths(current, window).map(::File), "Selector")
                     },
                     onClearFiles = {
-                        selectedSendFiles = emptyList()
-                        sendingProgress = null
-                        sendingStatus = "Elige uno o varios archivos para compartir."
-                        sendingPhase = DesktopTaskPhase.IDLE
+                        if (activeSendCancellation == null) {
+                            selectedSendFiles = emptyList()
+                            sendingProgress = null
+                            sendingOutcome = null
+                            sendingStatus = "Elige uno o varios archivos para compartir."
+                            sendingPhase = DesktopTaskPhase.IDLE
+                        }
+                    },
+                    onRemoveFile = { file ->
+                        if (activeSendCancellation == null) {
+                            selectedSendFiles = removeDesktopSelectedFile(selectedSendFiles, file)
+                            sendingProgress = null
+                            sendingOutcome = null
+                            sendingPhase = DesktopTaskPhase.IDLE
+                            sendingStatus = when (selectedSendFiles.size) {
+                                0 -> "Elige uno o varios archivos para compartir."
+                                1 -> "Archivo listo: ${selectedSendFiles.first().name}"
+                                else -> "${selectedSendFiles.size} archivos listos para enviar."
+                            }
+                        }
                     },
                     onChooseDirectory = { chooseDirectoryPath(outputDirText, window)?.let { outputDirText = it; savePreferences() } },
                     onOpenDirectory = {
@@ -2861,9 +2901,11 @@ private fun runDesktopGui(cli: CliArgs) {
                     onSelectPeer = { peer ->
                         if (activeSendCancellation == null) {
                             hostText = peer.ip
-                            if (openChatScope == null || openChatScope == DesktopChatScope.DIRECT) {
-                                activateConversation(DesktopChatScope.DIRECT, peer.ip)
-                            } else selectedDirectPeerIp = peer.ip
+                            fileRecipient = peer
+                            if (selectedDirectPeer == null && chatDraftText.isEmpty() && chatAttachmentPathText.isEmpty() &&
+                                (openChatScope == null || openChatScope == DesktopChatScope.DIRECT)) {
+                                activateConversation(DesktopChatScope.DIRECT, peer)
+                            }
                             notice = "Destino: ${peer.label}. Usa su mismo código y PIN."
                         }
                     },
@@ -2880,11 +2922,16 @@ private fun runDesktopGui(cli: CliArgs) {
                         isChatVisible = visible
                         rememberCurrentDraft()
                         if (visible) {
-                            if (currentConversationKey() !in unreadConversations && unreadConversations.isNotEmpty()) {
+                            if (chatDraftText.isEmpty() && chatAttachmentPathText.isEmpty() &&
+                                currentConversationKey() !in unreadConversations && unreadConversations.isNotEmpty()) {
                                 val nextKey = unreadConversations.keys.first()
                                 if (nextKey.startsWith(DesktopChatScope.GLOBAL_LAN.name + ":")) {
                                     activateConversation(DesktopChatScope.GLOBAL_LAN)
-                                } else activateConversation(DesktopChatScope.DIRECT, nextKey.substringAfter(":"))
+                                } else {
+                                    desktopConversationPeers(lanPeers, chatMessages, rememberedChatPeers)
+                                        .firstOrNull { desktopConversationKey(it) == nextKey }
+                                        ?.let { activateConversation(DesktopChatScope.DIRECT, it) }
+                                }
                             }
                             markConversationRead(currentConversationKey())
                         }
@@ -2899,7 +2946,7 @@ private fun runDesktopGui(cli: CliArgs) {
                 )
                 DesktopWorkspace(
                     modifier = Modifier.desktopFileDropTarget(
-                        enabled = if (showFlash) flashController.state.canAttachFiles else activeSendCancellation == null,
+                        enabled = if (showFlash) flashController.state.canAttachFiles else isChatVisible || activeSendCancellation == null,
                         onDragActiveChange = { isFileDragActive = it },
                         onFilesDropped = ::handleDroppedFiles,
                         onFailure = { error ->
@@ -2910,13 +2957,13 @@ private fun runDesktopGui(cli: CliArgs) {
                     ),
                     state = DesktopWorkspaceState(
                         token = tokenText, pin = pinText, deviceName = deviceLabelText,
-                        outputDirectory = outputDirText, host = hostText,
-                        filePaths = selectedSendFiles.map { it.absolutePath },
+                        outputDirectory = outputDirText, host = hostText, fileRecipient = fileRecipient,
+                        filePaths = selectedSendFiles.map { it.absolutePath }, selectedFilesInspection = selectedFilesInspection,
                         port = portText, retries = retriesText, sessionMinutes = sessionMinutesText,
                         localEndpoints = localNetworkEndpoints, peers = lanPeers.toList(),
                         discoveryPhase = lanDiscoveryPhase, discoveryStatus = lanDiscoveryStatus,
                         receiverPhase = receiverPhase, receiverStatus = receiverStatus,
-                        sendingPhase = sendingPhase, sendingStatus = sendingStatus,
+                        sendingPhase = sendingPhase, sendingStatus = sendingStatus, sendingOutcome = sendingOutcome,
                         sendingProgress = sendingProgress, receivingProgress = receivingProgress,
                         receiverIssues = receiverIssues, sendIssues = sendIssues,
                         credentialsReady = tokenError == null && pinError == null,
@@ -2931,29 +2978,29 @@ private fun runDesktopGui(cli: CliArgs) {
                     actions = actions,
                     chatContent = { onOpenReceive ->
                         val scope = openChatScope ?: DesktopChatScope.DIRECT
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(
-                                onClick = { activateConversation(DesktopChatScope.DIRECT) },
-                                colors = ButtonDefaults.buttonColors(backgroundColor = if (scope == DesktopChatScope.DIRECT) qetaraTeal else qetaraMist, contentColor = if (scope == DesktopChatScope.DIRECT) Color.White else qetaraInk)
-                            ) { Text("Chat directo" + unreadConversations.filterKeys { it.startsWith("DIRECT:") }.values.sum().let { if (it > 0) " ($it)" else "" }) }
-                            Button(
-                                onClick = { setGlobalLanMembership(true); activateConversation(DesktopChatScope.GLOBAL_LAN); refreshLanPeers(false) },
-                                colors = ButtonDefaults.buttonColors(backgroundColor = if (scope == DesktopChatScope.GLOBAL_LAN) qetaraTeal else qetaraMist, contentColor = if (scope == DesktopChatScope.GLOBAL_LAN) Color.White else qetaraInk)
-                            ) { Text("Canal Wi-Fi" + (unreadConversations[desktopConversationKey(DesktopChatScope.GLOBAL_LAN)] ?: 0).let { if (it > 0) " ($it)" else "" }) }
-                            if (isGlobalLanJoined) TextButton(onClick = { setGlobalLanMembership(false); activateConversation(DesktopChatScope.DIRECT) }) { Text("Salir del canal") }
-                        }
+                        DesktopChatTabs(scope, unreadConversations, isGlobalLanJoined,
+                            onDirect = { activateConversation(DesktopChatScope.DIRECT) },
+                            onChannel = {
+                                if (!isGlobalLanJoined) setGlobalLanMembership(true)
+                                activateConversation(DesktopChatScope.GLOBAL_LAN)
+                                refreshLanPeers(false)
+                            },
+                            onLeave = { setGlobalLanMembership(false); activateConversation(DesktopChatScope.DIRECT) }
+                        )
                         DesktopChatScopeContent(
                             scope = scope,
                             lanPeers = lanPeers,
-                            selectedDirectPeerIp = selectedDirectPeerIp,
+                            selectedDirectPeer = selectedDirectPeer,
+                            rememberedPeers = rememberedChatPeers.toList(),
                             onSelectDirectPeer = { activateConversation(DesktopChatScope.DIRECT, it) },
                             globalLanJoined = isGlobalLanJoined,
                             draft = chatDraftText,
-                            onDraftChange = { chatDraftText = it.take(2_000) },
+                            onDraftChange = { chatDraftText = it; rememberCurrentDraft() },
                             attachmentPath = chatAttachmentPathText,
                             onChooseAttachment = { chooseFilePath(chatAttachmentPathText, window)?.let { selectChatAttachment(File(it), "Archivo adjunto") } },
                             onClearAttachment = {
                                 chatAttachmentPathText = ""
+                                rememberCurrentDraft()
                                 if (activeChatCancellation == null) messageStatus = "Adjunto quitado."
                                 else notice = "Adjunto quitado del borrador. El envío actual continúa."
                             },
@@ -2984,7 +3031,8 @@ private fun runDesktopGui(cli: CliArgs) {
                             },
                             receiverActive = channelReceiverActive(),
                             onOpenReceive = onOpenReceive,
-                            channelRequestStatuses = channelRequestStatuses
+                            channelRequestStatuses = channelRequestStatuses,
+                            connectionIssue = portError ?: retriesError
                         )
                     },
                     activityContent = { modifier ->
@@ -2997,11 +3045,8 @@ private fun runDesktopGui(cli: CliArgs) {
                             isFileDragActive = isFileDragActive,
                             deviceName = deviceLabelText,
                             localAddresses = localNetworkEndpoints.map { it.address },
-                            onBack = {
-                                showFlash = false
-                                isChatVisible = chatWasVisibleBeforeFlash
-                                if (isChatVisible) markConversationRead(currentConversationKey())
-                            },
+                            interfaceLabels = localNetworkEndpoints.associate { it.address to it.label },
+                            onBack = actions.onLeaveFlash,
                             onChooseFile = {
                                 val current = flashController.state.selectedFile?.absolutePath.orEmpty()
                                 flashController.chooseFiles(chooseFilePaths(current, window,
@@ -3019,6 +3064,8 @@ private fun runDesktopGui(cli: CliArgs) {
                 DesktopFlashApprovalHost(flashController)
                 if (showCloseDialog) {
                     DesktopCloseConfirmationDialog(
+                        busy = hasWorkInProgress(),
+                        hasUnsentText = hasUnsentText(),
                         onContinue = { showCloseDialog = false },
                         onExit = {
                             stopDesktopOperationsForExit()
@@ -3033,12 +3080,25 @@ private fun runDesktopGui(cli: CliArgs) {
 }
 
 @Composable
-internal fun DesktopCloseConfirmationDialog(onContinue: () -> Unit, onExit: () -> Unit) {
+internal fun DesktopCloseConfirmationDialog(
+    onContinue: () -> Unit, onExit: () -> Unit, busy: Boolean = true, hasUnsentText: Boolean = false
+) {
+    val title = when {
+        busy -> "Hay una transferencia o solicitud en curso"
+        hasUnsentText -> "Hay texto sin enviar"
+        else -> "¿Salir de Qetara?"
+    }
+    val detail = buildList {
+        if (busy) add("Al salir se detendrán los envíos, las solicitudes pendientes del canal, la recepción y Flash.")
+        if (hasUnsentText) add("El texto sin enviar en Mensajes y Flash se perderá al salir.")
+        add("Los archivos ya recibidos se conservan.")
+    }.joinToString(" ")
     androidx.compose.material.AlertDialog(
         onDismissRequest = onContinue,
-        title = { Text("Hay una transferencia o solicitud en curso") },
-        text = { Text("Al salir se detendrán los envíos, las solicitudes pendientes del canal, la recepción y Flash. Los archivos ya recibidos se conservan.") },
-        confirmButton = { TextButton(onClick = onExit) { Text("Salir y detener") } },
+        title = { Text(title) }, text = { Text(detail) },
+        confirmButton = { TextButton(onClick = onExit) {
+            Text(when { hasUnsentText -> "Descartar y salir"; busy -> "Salir y detener"; else -> "Salir" })
+        } },
         dismissButton = { TextButton(onClick = onContinue) { Text("Seguir en Qetara") } }
     )
 }
@@ -3048,493 +3108,6 @@ private fun openDeveloperGithub() {
     val desktop = Desktop.getDesktop()
     check(desktop.isSupported(Desktop.Action.BROWSE)) { "El navegador no está disponible." }
     desktop.browse(URI(DEVELOPER_GITHUB_URL))
-}
-
-@Composable
-private fun DesktopChatFloatingSheet(
-    scope: DesktopChatScope,
-    lanPeers: List<DesktopLanPeer>,
-    selectedDirectPeerIp: String?,
-    onSelectDirectPeer: (String) -> Unit,
-    globalLanJoined: Boolean,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    attachmentPath: String,
-    onChooseAttachment: () -> Unit,
-    onClearAttachment: () -> Unit,
-    messages: List<DesktopChatEntry>,
-    status: String,
-    messagePhase: DesktopTaskPhase,
-    discoveryStatus: String,
-    discoveryPhase: DesktopTaskPhase,
-    onRefreshLan: () -> Unit,
-    onSend: (DesktopChatScope) -> Unit,
-    autoDownloadChannelFiles: Boolean,
-    onAutoDownloadChannelFilesChange: (Boolean) -> Unit,
-    onDownloadChannelFileOffer: (DesktopChatEntry) -> Unit,
-    onClose: () -> Unit,
-    onDrag: (Offset) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .width(430.dp)
-            .fillMaxHeight(),
-        shape = qetaraPanelShape,
-        color = qetaraCanvasElevated,
-        border = BorderStroke(1.dp, qetaraPanelBorder),
-        elevation = 8.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .pointerInput(Unit) {
-                            detectDragGestures { _, dragAmount ->
-                                onDrag(dragAmount)
-                            }
-                        },
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        if (scope == DesktopChatScope.GLOBAL_LAN) "Canal Wi-Fi" else "Chat directo",
-                        style = MaterialTheme.typography.subtitle1,
-                        fontWeight = FontWeight.SemiBold,
-                        color = qetaraInk
-                    )
-                }
-                TextButton(onClick = onClose) {
-                    Text("Cerrar")
-                }
-            }
-            DesktopChatScopeContent(
-                scope = scope,
-                lanPeers = lanPeers,
-                selectedDirectPeerIp = selectedDirectPeerIp,
-                onSelectDirectPeer = onSelectDirectPeer,
-                globalLanJoined = globalLanJoined,
-                draft = draft,
-                onDraftChange = onDraftChange,
-                attachmentPath = attachmentPath,
-                onChooseAttachment = onChooseAttachment,
-                onClearAttachment = onClearAttachment,
-                messages = messages,
-                status = status,
-                messagePhase = messagePhase,
-                discoveryStatus = discoveryStatus,
-                discoveryPhase = discoveryPhase,
-                onRefreshLan = onRefreshLan,
-                onSend = onSend,
-                autoDownloadChannelFiles = autoDownloadChannelFiles,
-                onAutoDownloadChannelFilesChange = onAutoDownloadChannelFilesChange,
-                onDownloadChannelFileOffer = onDownloadChannelFileOffer
-            )
-        }
-    }
-}
-
-@Composable
-private fun DesktopChatFloatingRail(
-    activeScope: DesktopChatScope?,
-    onSelectScope: (DesktopChatScope) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        DesktopChatIconButton(
-            scope = DesktopChatScope.DIRECT,
-            selected = activeScope == DesktopChatScope.DIRECT,
-            onClick = { onSelectScope(DesktopChatScope.DIRECT) }
-        )
-        DesktopChatIconButton(
-            scope = DesktopChatScope.GLOBAL_LAN,
-            selected = activeScope == DesktopChatScope.GLOBAL_LAN,
-            onClick = { onSelectScope(DesktopChatScope.GLOBAL_LAN) }
-        )
-    }
-}
-
-@Composable
-internal fun DesktopChatScopeContent(
-    scope: DesktopChatScope,
-    lanPeers: List<DesktopLanPeer>,
-    selectedDirectPeerIp: String?,
-    onSelectDirectPeer: (String) -> Unit,
-    globalLanJoined: Boolean,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    attachmentPath: String,
-    onChooseAttachment: () -> Unit,
-    onClearAttachment: () -> Unit,
-    messages: List<DesktopChatEntry>,
-    status: String,
-    messagePhase: DesktopTaskPhase,
-    discoveryStatus: String,
-    discoveryPhase: DesktopTaskPhase,
-    onRefreshLan: () -> Unit,
-    onSend: (DesktopChatScope) -> Unit,
-    autoDownloadChannelFiles: Boolean,
-    onAutoDownloadChannelFilesChange: (Boolean) -> Unit,
-    onDownloadChannelFileOffer: (DesktopChatEntry) -> Unit,
-    credentialsReady: Boolean = true,
-    unreadCounts: Map<String, Int> = emptyMap(),
-    messageBusy: Boolean = messagePhase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING, DesktopTaskPhase.STOPPING),
-    onCancelSend: (() -> Unit)? = null,
-    receiverActive: Boolean = false,
-    onOpenReceive: (() -> Unit)? = null,
-    channelRequestStatuses: Map<DesktopChannelOfferKey, DesktopChannelRequestStatus> = emptyMap()
-) {
-    val activePeers = lanPeers.filter {
-        it.sessionActive && it.ip.isNotBlank() && (scope == DesktopChatScope.DIRECT || it.globalLanJoined)
-    }.distinctBy { it.ip }
-    val conversationPeers = if (scope == DesktopChatScope.DIRECT) desktopConversationPeers(lanPeers, messages) else activePeers
-    val selectedPeer = if (selectedDirectPeerIp.isNullOrBlank()) conversationPeers.firstOrNull()
-        else conversationPeers.firstOrNull { it.ip == selectedDirectPeerIp }
-    val attachmentFile = attachmentPath.trim().takeIf { it.isNotBlank() }?.let(::File)
-    val validAttachment = attachmentFile?.takeIf { it.exists() && it.isFile }
-    val hasDraft = draft.trim().isNotBlank()
-    val scopedMessages = desktopMessagesForPeer(messages, scope, selectedPeer?.ip)
-    val conversationScroll = rememberScrollState()
-    LaunchedEffect(scopedMessages.size, selectedPeer?.ip) {
-        conversationScroll.animateScrollTo(conversationScroll.maxValue)
-    }
-    val sendLabel = when (messagePhase) {
-        DesktopTaskPhase.STARTING -> "Preparando..."
-        DesktopTaskPhase.RUNNING -> "Enviando..."
-        else -> "Enviar"
-    }
-    val discoveryLabel = when (discoveryPhase) {
-        DesktopTaskPhase.STARTING,
-        DesktopTaskPhase.RUNNING -> "Buscando..."
-        else -> "Buscar equipos"
-    }
-    val hasTarget = when (scope) {
-        DesktopChatScope.DIRECT -> selectedPeer?.sessionActive == true
-        DesktopChatScope.GLOBAL_LAN -> activePeers.isNotEmpty()
-    }
-    val publicationIssue = desktopChannelPublicationIssue(scope, validAttachment != null, receiverActive)
-    val canSend = credentialsReady && hasTarget && publicationIssue == null &&
-        (hasDraft || validAttachment != null) &&
-        !messageBusy
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                when (scope) {
-                    DesktopChatScope.DIRECT -> selectedPeer?.let { peer ->
-                        "Destino: ${peer.label.ifBlank { peer.ip }}"
-                    } ?: "Elige un equipo detectado."
-                    DesktopChatScope.GLOBAL_LAN -> {
-                        val joinedLabel = if (globalLanJoined) "Canal activo" else "Canal inactivo"
-                        "$joinedLabel · ${activePeers.size} equipo(s)"
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.caption,
-                color = qetaraMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            TextButton(
-                onClick = onRefreshLan,
-                enabled = discoveryPhase != DesktopTaskPhase.STARTING && discoveryPhase != DesktopTaskPhase.RUNNING
-            ) {
-                Text(discoveryLabel)
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 74.dp, max = 136.dp),
-            shape = qetaraPanelShape,
-            color = qetaraMist,
-            elevation = 0.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (scope == DesktopChatScope.DIRECT) {
-                    if (conversationPeers.isEmpty()) {
-                        DesktopChatEmptyTarget(
-                            title = "Sin equipos conectados.",
-                            detail = discoveryStatus
-                        )
-                    } else {
-                        conversationPeers.forEach { peer ->
-                            DesktopLanPeerRow(
-                                peer = peer,
-                                selected = peer.ip == selectedPeer?.ip,
-                                onClick = { onSelectDirectPeer(peer.ip) },
-                                unreadCount = unreadCounts[desktopConversationKey(DesktopChatScope.DIRECT, peer.ip)] ?: 0
-                            )
-                        }
-                    }
-                } else {
-                    DesktopChatEmptyTarget(
-                        title = if (activePeers.isEmpty()) {
-                            "Canal Wi-Fi sin destinatarios."
-                        } else {
-                            "Canal Wi-Fi preparado."
-                        },
-                        detail = if (activePeers.isEmpty()) {
-                            discoveryStatus
-                        } else {
-                            "Se publicará a ${activePeers.size} equipo(s) que se unieron a este canal."
-                        }
-                    )
-                    activePeers.take(4).forEach { peer ->
-                        DesktopLanPeerRow(
-                            peer = peer,
-                            selected = peer.globalLanJoined,
-                            onClick = null,
-                            compact = true
-                        )
-                    }
-                }
-            }
-        }
-
-        if (scope == DesktopChatScope.GLOBAL_LAN) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = qetaraPanelShape,
-                color = qetaraMist,
-                elevation = 0.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        "Descargas del Canal Wi-Fi",
-                        style = MaterialTheme.typography.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = qetaraInk
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().toggleable(
-                            value = autoDownloadChannelFiles,
-                            role = Role.Checkbox,
-                            onValueChange = onAutoDownloadChannelFilesChange
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = autoDownloadChannelFiles,
-                            onCheckedChange = null
-                        )
-                        Text(
-                            "Descargar automáticamente archivos del canal",
-                            style = MaterialTheme.typography.caption,
-                            color = qetaraMuted,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Text(
-                        "Sólo ofertas nuevas mientras estés en el canal y Recibir esté activo. Al desactivar esta opción se retiran las solicitudes automáticas pendientes.",
-                        style = MaterialTheme.typography.caption,
-                        color = qetaraMuted
-                    )
-                    Text(
-                        "Un archivo ya solicitado puede seguir llegando a Recibir.",
-                        style = MaterialTheme.typography.caption,
-                        color = qetaraMuted
-                    )
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp),
-            shape = qetaraPanelShape,
-            color = qetaraMist,
-            elevation = 0.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(conversationScroll)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (scopedMessages.isEmpty()) {
-                    Text(
-                        "Sin mensajes todavía.",
-                        style = MaterialTheme.typography.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = qetaraMuted
-                    )
-                    Text(
-                        if (scope == DesktopChatScope.GLOBAL_LAN) {
-                            "Publica a los equipos Qetara detectados en la red."
-                        } else {
-                            "Envía y recibe texto cifrado con un equipo de red."
-                        },
-                        style = MaterialTheme.typography.caption,
-                        color = qetaraMuted
-                    )
-                } else {
-                    scopedMessages.forEach { entry ->
-                        DesktopChatMessageRow(
-                            entry = entry,
-                            onDownloadChannelFileOffer = { onDownloadChannelFileOffer(entry) },
-                            requestStatus = decodeDesktopChannelFileOffer(entry.message)?.let {
-                                channelRequestStatuses[DesktopChannelOfferKey(entry.peerAddress, it.id)]
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = draft,
-            onValueChange = onDraftChange,
-            label = {
-                Text(
-                    if (scope == DesktopChatScope.GLOBAL_LAN) {
-                        "Mensaje para el canal Wi-Fi"
-                    } else {
-                        "Mensaje de chat"
-                    }
-                )
-            },
-            maxLines = 4,
-            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && event.isCtrlPressed) {
-                    if (canSend) onSend(scope)
-                    true
-                } else false
-            }
-        )
-
-        Text("Ctrl + Enter para enviar · ${draft.length}/2000 caracteres", style = MaterialTheme.typography.caption, color = qetaraInk.copy(alpha = .7f))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = onChooseAttachment,
-                modifier = Modifier.width(142.dp)
-            ) {
-                Text(if (validAttachment != null) "Cambiar archivo" else "Adjuntar archivo")
-            }
-            Text(
-                when {
-                    validAttachment != null -> validAttachment.name
-                    attachmentFile != null -> "Adjunto no válido"
-                    else -> "Texto, archivo o ambos"
-                },
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.caption,
-                color = if (attachmentFile != null && validAttachment == null) {
-                    MaterialTheme.colors.error
-                } else {
-                    qetaraMuted
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (attachmentFile != null) {
-                TextButton(onClick = onClearAttachment) {
-                    Text("Quitar")
-                }
-            }
-        }
-
-        if (scope == DesktopChatScope.GLOBAL_LAN && validAttachment != null) {
-            Text(
-                publicationIssue ?: "Mantén Recibir activo para que los equipos del canal puedan descargar este archivo.",
-                style = MaterialTheme.typography.caption,
-                color = if (publicationIssue != null) MaterialTheme.colors.error else qetaraMuted
-            )
-            if (publicationIssue != null && onOpenReceive != null) {
-                TextButton(onClick = onOpenReceive) { Text("Ir a Recibir") }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                status,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.caption,
-                color = if (messagePhase == DesktopTaskPhase.ERROR) MaterialTheme.colors.error else qetaraInk.copy(alpha = 0.8f)
-            )
-            if (messageBusy && onCancelSend != null) {
-                OutlinedButton(
-                    onClick = onCancelSend,
-                    enabled = messagePhase != DesktopTaskPhase.STOPPING
-                ) { Text(if (messagePhase == DesktopTaskPhase.STOPPING) "Cancelando…" else "Cancelar envío") }
-            } else Button(
-                onClick = { onSend(scope) },
-                enabled = canSend,
-                colors = ButtonDefaults.buttonColors(
-                    backgroundColor = qetaraTeal,
-                    contentColor = MaterialTheme.colors.onPrimary
-                ),
-                modifier = Modifier.width(120.dp)
-            ) {
-                Text(sendLabel)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesktopChatEmptyTarget(
-    title: String,
-    detail: String
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.body2,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colors.onSurface.copy(alpha = 0.72f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            detail,
-            style = MaterialTheme.typography.caption,
-            color = qetaraMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
 }
 
 @Composable
@@ -3604,220 +3177,6 @@ internal fun DesktopLanPeerRow(
                     color = qetaraTeal,
                     maxLines = 1
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesktopChatIconButton(
-    scope: DesktopChatScope,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = if (selected) Color.White else qetaraInk
-    Surface(
-        modifier = modifier
-            .size(44.dp)
-            .pointerHoverIcon(PointerIcon.Hand),
-        shape = qetaraPanelShape,
-        color = if (selected) qetaraTeal else qetaraMist,
-        contentColor = accent,
-        border = BorderStroke(1.dp, if (selected) qetaraTeal else qetaraPanelBorder),
-        elevation = 0.dp
-    ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (scope == DesktopChatScope.GLOBAL_LAN) {
-                DesktopWifiGlyph(
-                    modifier = Modifier.size(21.dp),
-                    color = accent
-                )
-            } else {
-                DesktopChatGlyph(
-                    modifier = Modifier.size(21.dp),
-                    color = accent
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesktopChatGlyph(
-    modifier: Modifier = Modifier,
-    color: Color = qetaraInk
-) {
-    Canvas(modifier = modifier) {
-        val strokeWidth = 2.dp.toPx()
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(size.width * 0.16f, size.height * 0.18f),
-            size = Size(size.width * 0.68f, size.height * 0.52f),
-            cornerRadius = CornerRadius(size.width * 0.12f, size.width * 0.12f),
-            style = stroke
-        )
-        drawLine(
-            color = color,
-            start = Offset(size.width * 0.36f, size.height * 0.70f),
-            end = Offset(size.width * 0.25f, size.height * 0.84f),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = color,
-            start = Offset(size.width * 0.36f, size.height * 0.70f),
-            end = Offset(size.width * 0.50f, size.height * 0.70f),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round
-        )
-    }
-}
-
-@Composable
-private fun DesktopWifiGlyph(
-    modifier: Modifier = Modifier,
-    color: Color = qetaraInk
-) {
-    Canvas(modifier = modifier) {
-        val strokeWidth = 2.dp.toPx()
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-        drawArc(
-            color = color,
-            startAngle = 218f,
-            sweepAngle = 104f,
-            useCenter = false,
-            topLeft = Offset(size.width * 0.10f, size.height * 0.26f),
-            size = Size(size.width * 0.80f, size.height * 0.80f),
-            style = stroke
-        )
-        drawArc(
-            color = color,
-            startAngle = 220f,
-            sweepAngle = 100f,
-            useCenter = false,
-            topLeft = Offset(size.width * 0.28f, size.height * 0.44f),
-            size = Size(size.width * 0.44f, size.height * 0.44f),
-            style = stroke
-        )
-        drawCircle(
-            color = color,
-            radius = strokeWidth * 0.72f,
-            center = Offset(size.width * 0.50f, size.height * 0.80f)
-        )
-    }
-}
-
-@Composable
-private fun DesktopChatMessageRow(
-    entry: DesktopChatEntry,
-    onDownloadChannelFileOffer: () -> Unit,
-    requestStatus: DesktopChannelRequestStatus? = null
-) {
-    val directionLabel = if (entry.direction == DesktopChatDirection.OUTGOING) "Tú" else entry.peerLabel
-    val fileOffer = decodeDesktopChannelFileOffer(entry.message)
-    val color = when {
-        entry.isError -> MaterialTheme.colors.error
-        entry.direction == DesktopChatDirection.OUTGOING -> qetaraTeal
-        else -> qetaraInk
-    }
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = if (entry.direction == DesktopChatDirection.OUTGOING) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(.88f),
-            shape = RoundedCornerShape(12.dp),
-            color = when {
-                entry.isError -> Color(0xFFFFF2F2)
-                entry.direction == DesktopChatDirection.OUTGOING -> qetaraMist
-                else -> qetaraCanvasElevated
-            },
-            border = BorderStroke(1.dp, if (entry.isError) MaterialTheme.colors.error.copy(alpha = .25f) else qetaraLine)
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "$directionLabel · ${entry.timestamp}",
-                    style = MaterialTheme.typography.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (fileOffer != null) {
-                    Text(
-                        if (entry.direction == DesktopChatDirection.OUTGOING) {
-                            "Tú compartiste:"
-                        } else {
-                            "${entry.peerLabel} compartió:"
-                        },
-                        style = MaterialTheme.typography.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.78f)
-                    )
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = qetaraCanvasElevated,
-                        border = BorderStroke(1.dp, qetaraPanelBorder.copy(alpha = 0.6f)),
-                        elevation = 0.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    fileOffer.fileName,
-                                    style = MaterialTheme.typography.body2,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = qetaraInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    if (fileOffer.fileSizeBytes >= 0L) {
-                                        formatBytes(fileOffer.fileSizeBytes)
-                                    } else {
-                                        "Tamaño no disponible"
-                                    },
-                                    style = MaterialTheme.typography.caption,
-                                    color = qetaraMuted
-                                )
-                            }
-                            if (entry.direction == DesktopChatDirection.INCOMING) {
-                                Button(
-                                    onClick = onDownloadChannelFileOffer,
-                                    enabled = requestStatus?.phase !in listOf(DesktopChannelRequestPhase.QUEUED, DesktopChannelRequestPhase.REQUESTING),
-                                    colors = ButtonDefaults.buttonColors(
-                                        backgroundColor = qetaraTeal,
-                                        contentColor = Color.White
-                                    )
-                                ) {
-                                    Text("Descargar")
-                                }
-                            }
-                        }
-                    }
-                    if (entry.direction == DesktopChatDirection.INCOMING && requestStatus != null) {
-                        Text(
-                            requestStatus.detail,
-                            style = MaterialTheme.typography.caption,
-                            color = if (requestStatus.phase == DesktopChannelRequestPhase.MANUAL) MaterialTheme.colors.error else qetaraMuted
-                        )
-                    }
-                } else {
-                    Text(
-                        entry.message,
-                        style = MaterialTheme.typography.body2,
-                        color = qetaraInk
-                    )
-                }
             }
         }
     }
@@ -4015,7 +3374,7 @@ internal fun DesktopFileDropZone(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (hasFile) 80.dp else 126.dp)
+            .heightIn(min = if (hasFile) 80.dp else 126.dp)
             .clickable(enabled = enabled, onClickLabel = "Elegir archivos para compartir", role = Role.Button, onClick = onChooseFile)
             .pointerHoverIcon(PointerIcon.Hand)
             .qetaraDashedBorder(borderColor),
@@ -4025,7 +3384,7 @@ internal fun DesktopFileDropZone(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center

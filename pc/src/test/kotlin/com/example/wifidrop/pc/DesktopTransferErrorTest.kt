@@ -75,4 +75,25 @@ class DesktopTransferErrorTest {
         assertEquals("El puerto está ocupado. Cierra otra instancia de Qetara o cambia el puerto en Ajustes.",
             actionableDesktopError(BindException("Address already in use")))
     }
+
+    @Test fun attachmentReadFailuresExplainHowToRecoverTheSelection() {
+        for (error in listOf(
+            FileNotFoundException("attachment.pdf (Permission denied)"),
+            java.nio.file.NoSuchFileException("attachment.pdf"),
+            AccessDeniedException("attachment.pdf")
+        )) {
+            val copy = actionableDesktopSendError(error)
+            assertTrue(copy.contains("seleccionados") && copy.contains("quítalo"), "$error: $copy")
+            assertFalse(copy.contains("guardar"), "$error: $copy")
+        }
+    }
+
+    @Test fun sendGuidancePreservesNetworkAndRemoteStorageErrors() {
+        for (error in listOf(
+            ConnectException("Connection refused"),
+            SocketException("Permission denied: connect"),
+            IOException("Receptor rechazo archivo: espacio insuficiente"),
+            IOException("confirmacion_host_requerida")
+        )) assertEquals(actionableDesktopError(error), actionableDesktopSendError(error))
+    }
 }

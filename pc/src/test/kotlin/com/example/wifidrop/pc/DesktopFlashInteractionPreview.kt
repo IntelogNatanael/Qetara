@@ -51,9 +51,22 @@ object DesktopFlashInteractionPreview {
                 }
                 fixture.receiveText()
                 fixture.snapshot("received-text-baseline")
+                if (points.has("openChat")) {
+                    fixture.click("openChat")
+                    fixture.snapshot("compact-conversation")
+                }
                 if (points.has("viewText")) {
                     fixture.click("viewText")
                     fixture.snapshot("received-text-dialog")
+                }
+            }
+            if (points.has("receiver")) Fixture(output, points, selectPeer = true).use { fixture ->
+                fixture.transport.addAlternative()
+                fixture.click("receiver")
+                fixture.snapshot("multiple-receivers")
+                if (points.has("alternative")) {
+                    fixture.click("alternative")
+                    fixture.snapshot("change-receiver")
                 }
             }
             println("Captured production UI. Supply observed points and use mode run for interaction checks.")
@@ -106,6 +119,53 @@ object DesktopFlashInteractionPreview {
             check(transport.sentTexts.size == 1) { "An empty draft was submitted" }
             check(clipboard.reads == 1) { "Keyboard input accessed the clipboard without Pegar" }
         }
+        runCase("edit-during-transfer") {
+            click("editor")
+            moveCaretToEnd()
+            ctrlEnter()
+            await("submitted") { transport.sentTexts.size == 1 && !state().sendPending }
+            press(Key.Enter)
+            assertDraft(INITIAL_DRAFT + "\n", "Could not continue drafting during transfer")
+            transport.completeOutgoing()
+            await("late receipt") { !state().busy }
+            assertDraft(INITIAL_DRAFT + "\n", "A receipt cleared a later edit")
+            check(transport.sentTexts.single() == INITIAL_DRAFT)
+        }
+        runCase("search-focus-and-escape") {
+            receiveText()
+            click("editor")
+            press(Key.F, ctrl = true)
+            snapshot("search-open")
+            press(Key.Enter)
+            assertDraft(INITIAL_DRAFT, "Search left keyboard input in the draft")
+            press(Key.Escape)
+            snapshot("search-closed")
+            check(transport.sentTexts.isEmpty())
+        }
+        if (points.has("reply")) runCase("reply-keeps-content", selectPeer = false) {
+            receiveText()
+            if (points.has("openChat")) click("openChat")
+            click("reply")
+            check(state().selectedPeer == transport.peer)
+            press(Key.Enter)
+            assertDraft(INITIAL_DRAFT + "\n", "Reply did not return the caret to the draft")
+            check(transport.sentTexts.isEmpty())
+        }
+        if (points.has("alternative") && points.has("move")) runCase("confirm-receiver-change") {
+            transport.addAlternative()
+            click("receiver")
+            click("alternative")
+            check(state().selectedPeer == transport.peer)
+            snapshot("move-before-decision")
+            press(Key.Escape)
+            check(state().selectedPeer == transport.peer)
+            assertDraft(INITIAL_DRAFT, "Cancelling a move cleared the draft")
+            click("alternative")
+            click("move")
+            check(state().selectedPeer == transport.alternative)
+            assertDraft(INITIAL_DRAFT, "Moving a draft changed its contents")
+            check(transport.sentTexts.isEmpty())
+        }
         runCase("shortcut-without-receiver", selectPeer = false, hasReceiver = false) {
             click("editor")
             ctrlEnter(repeats = 4)
@@ -138,6 +198,7 @@ object DesktopFlashInteractionPreview {
         if (points.has("viewText") && points.has("copyText")) {
             runCase("expanded-text-copy") {
                 receiveText()
+                if (points.has("openChat")) click("openChat")
                 click("viewText")
                 snapshot("expanded-text-before-copy")
                 click("copyText")
@@ -290,7 +351,12 @@ object DesktopFlashInteractionPreview {
 
     private class MemoryTransport(private val listener: FlashListener, hasReceiver: Boolean) : DesktopFlashTransport {
         val peer = FlashPeer("preview-peer", "Equipo de ejemplo", "192.0.2.20", 8989, System.currentTimeMillis() + 1_800_000)
-        private val active = FlashState(true, peer.expiresAtMs, "preview-local", peers = if (hasReceiver) listOf(peer) else emptyList())
+        private var active = FlashState(true, peer.expiresAtMs, "preview-local", peers = if (hasReceiver) listOf(peer) else emptyList())
+        val alternative = peer.copy(id = "alternative", address = "192.0.2.21")
+        fun addAlternative() {
+            active = active.copy(peers = listOf(peer, alternative))
+            listener.onState(active)
+        }
         val sentTexts = CopyOnWriteArrayList<String>()
         @Volatile private var outgoing: FlashOperation? = null
         override fun start() = listener.onState(active)

@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,13 +62,19 @@ internal data class DesktopWorkspaceState(
     val identityFingerprint: String = "",
     val messageSending: Boolean = false,
     val flashActive: Boolean = false,
-    val flashApprovals: Int = 0
+    val flashApprovals: Int = 0,
+    val sendingOutcome: DesktopSendOutcome? = null,
+    val selectedFilesInspection: DesktopFilesInspection? = null,
+    val fileRecipient: DesktopLanPeer? = null
 ) {
     val filePath: String get() = filePaths.firstOrNull().orEmpty()
     val selectedFilesCount: Int get() = filePaths.size
     val receiverBusy: Boolean get() = receiverPhase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING, DesktopTaskPhase.STOPPING)
     val sendingBusy: Boolean get() = sendingPhase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING, DesktopTaskPhase.STOPPING)
     val settingsLocked: Boolean get() = receiverBusy || sendingBusy || messageSending
+    val validPort: Boolean get() = desktopNumber(port, 1..65535) != null
+    val validRetries: Boolean get() = desktopNumber(retries, 1..10) != null
+    val validMinutes: Boolean get() = desktopNumber(sessionMinutes, 1..1440) != null
 }
 
 internal data class DesktopWorkspaceActions(
@@ -97,7 +104,9 @@ internal data class DesktopWorkspaceActions(
     val onSaveSettings: () -> Unit,
     val onOpenSource: () -> Unit,
     val onCopyFingerprint: () -> Unit = {},
-    val onOpenFlash: () -> Unit = {}
+    val onOpenFlash: () -> Unit = {},
+    val onLeaveFlash: () -> Unit = {},
+    val onRemoveFile: (File) -> Unit = {}
 )
 
 internal enum class WorkspaceTab(val label: String, val title: String, val subtitle: String, val glyph: WorkspaceGlyph) {
@@ -123,19 +132,24 @@ internal fun DesktopWorkspace(
     var showLicenses by remember { mutableStateOf(false) }
     if (showLicenses) DesktopLicensesDialog { showLicenses = false }
     val pageScroll = rememberScrollState()
-    LaunchedEffect(selectedTab) {
-        actions.onChatVisibilityChange(selectedTab == WorkspaceTab.CHAT)
+    LaunchedEffect(selectedTab, flashVisible) {
+        actions.onChatVisibilityChange(selectedTab == WorkspaceTab.CHAT && !flashVisible)
         pageScroll.scrollTo(0)
     }
     Surface(color = qetaraCanvas, modifier = modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val expandedNavigation = maxWidth >= 1040.dp
+            val scale = LocalDensity.current.fontScale
+            val largeText = scale > 1.3f
+            val expandedNavigation = maxWidth >= (1040 + 80 * (scale - 1).coerceAtLeast(0f)).dp
+            val tightLayout = maxHeight < 720.dp || selectedTab == WorkspaceTab.CHAT
             Row(Modifier.fillMaxSize()) {
-                WorkspaceNavigation(expandedNavigation, selectedTab, state, flashVisible, { selectedTab = it }, actions.onOpenFlash)
+                WorkspaceNavigation(expandedNavigation, selectedTab, state, flashVisible, {
+                    selectedTab = it
+                    if (flashVisible) actions.onLeaveFlash()
+                }, actions.onOpenFlash)
                 Box(Modifier.fillMaxHeight().width(1.dp).background(qetaraLine))
-                Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(if (largeText) 16.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(if (tightLayout) 12.dp else 20.dp)) {
                     if (flashVisible) {
-                        // Flash keeps its existing exit action; normal navigation cannot close it.
                         Box(Modifier.weight(1f).fillMaxWidth()) { flashContent() }
                         StatusBadge(
                             receiverStateLabel(state.receiverPhase, separateFromFlash = true),
@@ -143,10 +157,10 @@ internal fun DesktopWorkspace(
                             error = state.receiverPhase == DesktopTaskPhase.ERROR
                         )
                     } else {
-                        WorkspaceHeader(selectedTab, state)
+                        WorkspaceHeader(selectedTab, state, largeText && tightLayout)
                         state.notice?.let { WorkspaceNotice(it, actions.onDismissNotice) }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                            val wide = maxWidth >= 760.dp
+                            val wide = maxWidth >= if (largeText) 870.dp else 760.dp
                             val scrolling = Modifier.fillMaxSize().verticalScroll(pageScroll).padding(end = 12.dp)
                             when (selectedTab) {
                                 WorkspaceTab.SHARE -> Column(scrolling, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -182,41 +196,54 @@ internal fun DesktopWorkspace(
                                     }
                                     Spacer(Modifier.height(8.dp))
                                 }
-                                WorkspaceTab.CHAT -> Column(scrolling, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    var connectionExpanded by remember { mutableStateOf(false) }
-                                    val needsConnection = !state.credentialsReady || state.receiverPhase != DesktopTaskPhase.RUNNING
-                                    if (wide && needsConnection) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                                            ChatSurface(Modifier.weight(1.5f)) { chatContent { selectedTab = WorkspaceTab.RECEIVE } }
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                                ChatConnectionCards(state, actions)
-                                            }
-                                        }
-                                    } else {
-                                        if (needsConnection) {
-                                            Surface(color = qetaraCanvasElevated, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine), modifier = Modifier.fillMaxWidth()) {
-                                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    Text("Conexión", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2, color = qetaraInk)
-                                                    OutlinedButton({ connectionExpanded = !connectionExpanded }, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
-                                                        Text(if (connectionExpanded) "Ocultar datos" else "Mostrar datos")
-                                                    }
+                            WorkspaceTab.CHAT -> {
+                                val needsConnection = !state.credentialsReady || state.receiverPhase != DesktopTaskPhase.RUNNING
+                                val sideBySide = wide && needsConnection
+                                var connectionExpanded by remember { mutableStateOf(false) }
+                                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Column(Modifier.weight(if (sideBySide) 1.65f else 1f).fillMaxHeight(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (!wide && needsConnection) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(if (state.credentialsReady) "Activa Recibir para recibir respuestas." else "Completa la sesión para enviar mensajes.",
+                                                    Modifier.weight(1f), style = MaterialTheme.typography.body2, color = qetaraInk)
+                                                TextButton({ connectionExpanded = true }) {
+                                                    Text(if (state.credentialsReady) "Ver conexión" else "Configurar sesión")
                                                 }
                                             }
-                                            if (connectionExpanded) ChatConnectionCards(state, actions)
+                                            if (connectionExpanded) AlertDialog(
+                                                onDismissRequest = { connectionExpanded = false },
+                                                title = { Text("Conexión") },
+                                                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    ChatConnectionCards(state, actions)
+                                                } },
+                                                confirmButton = { TextButton({ connectionExpanded = false }) { Text("Volver al chat") } }
+                                            )
                                         }
-                                        ChatSurface { chatContent { selectedTab = WorkspaceTab.RECEIVE } }
+                                        ChatSurface(Modifier.weight(1f)) { chatContent { selectedTab = WorkspaceTab.RECEIVE } }
+                                    }
+                                    if (sideBySide) {
+                                        val connectionScroll = rememberScrollState()
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            Column(Modifier.fillMaxSize().verticalScroll(connectionScroll).padding(end = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)) { ChatConnectionCards(state, actions) }
+                                            if (connectionScroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(connectionScroll),
+                                                Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                                        }
                                     }
                                 }
+                            }
                                 WorkspaceTab.ACTIVITY -> activityContent(Modifier.fillMaxSize())
                                 WorkspaceTab.SETTINGS -> Column(scrolling, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                     SettingsCards(state, actions, wide) { showLicenses = true }
                                     Spacer(Modifier.height(8.dp))
                                 }
                             }
-                            if (selectedTab != WorkspaceTab.ACTIVITY && pageScroll.maxValue > 0) {
+                            if (selectedTab != WorkspaceTab.ACTIVITY && selectedTab != WorkspaceTab.CHAT && pageScroll.maxValue > 0) {
                                 VerticalScrollbar(rememberScrollbarAdapter(pageScroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                             }
                         }
+                        if (selectedTab == WorkspaceTab.SHARE) DesktopSendFooter(state, actions)
                     }
                 }
             }
@@ -226,23 +253,26 @@ internal fun DesktopWorkspace(
 
 @Composable
 private fun WorkspaceNavigation(expanded: Boolean, selectedTab: WorkspaceTab, state: DesktopWorkspaceState, flashVisible: Boolean, onSelectTab: (WorkspaceTab) -> Unit, onOpenFlash: () -> Unit) {
-    Surface(color = qetaraCanvasElevated, modifier = Modifier.width(if (expanded) 176.dp else 76.dp).fillMaxHeight()) {
-        Column(Modifier.padding(horizontal = if (expanded) 16.dp else 8.dp, vertical = 24.dp)) {
+    val extra = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.5f)
+    val width = if (expanded) (176 + 94 * extra).dp else (76 + 60 * extra).dp
+    val tight = !expanded && extra > 0.3f
+    Surface(color = qetaraCanvasElevated, modifier = Modifier.width(width).fillMaxHeight()) {
+        Column(Modifier.padding(horizontal = if (expanded) 16.dp else 8.dp, vertical = if (tight) 12.dp else 24.dp)) {
             if (expanded) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QetaraLogoMark(Modifier.size(48.dp), qetaraInk)
-                    Text("Qetara", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = qetaraInk)
+                    Text("Qetara", maxLines = 1, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = qetaraInk)
                 }
             } else {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     QetaraLogoMark(Modifier.size(48.dp), qetaraInk)
-                    Text("Qetara", style = MaterialTheme.typography.caption, fontWeight = FontWeight.SemiBold, color = qetaraInk)
+                    Text("Qetara", maxLines = 1, style = MaterialTheme.typography.caption, fontWeight = FontWeight.SemiBold, color = qetaraInk)
                 }
             }
-            Spacer(Modifier.height(24.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(if (tight) 8.dp else 24.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 8.dp)) {
                 WorkspaceTab.entries.forEach { tab ->
-                    WorkspaceNavigationItem(tab.label, tab.glyph, !flashVisible && selectedTab == tab, expanded, !flashVisible, if (tab == WorkspaceTab.CHAT) state.unreadMessages else 0) { onSelectTab(tab) }
+                    WorkspaceNavigationItem(tab.label, tab.glyph, !flashVisible && selectedTab == tab, expanded, true, if (tab == WorkspaceTab.CHAT) state.unreadMessages else 0) { onSelectTab(tab) }
                 }
                 Divider(Modifier.padding(vertical = 8.dp), color = qetaraLine)
                 WorkspaceNavigationItem("Flash", WorkspaceGlyph.FLASH, flashVisible, expanded, !flashVisible, state.flashApprovals, state.flashActive, onOpenFlash)
@@ -289,9 +319,15 @@ private fun NavigationCount(count: Int) {
 }
 
 @Composable
-private fun WorkspaceHeader(tab: WorkspaceTab, state: DesktopWorkspaceState) {
+private fun WorkspaceHeader(tab: WorkspaceTab, state: DesktopWorkspaceState, compact: Boolean) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 640.dp) {
+        if (compact) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tab.title, Modifier.weight(1f), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = qetaraInk)
+                StatusBadge(receiverStateLabel(state.receiverPhase, separateFromFlash = state.flashActive),
+                    state.receiverPhase == DesktopTaskPhase.RUNNING, error = state.receiverPhase == DesktopTaskPhase.ERROR)
+            }
+        } else if (maxWidth >= 620.dp) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { PageHeading(tab.title, tab.subtitle) }
                 WorkspaceDeviceStatus(state, Modifier.widthIn(max = 224.dp))
@@ -360,7 +396,7 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             placeholder = { Text("Ej. QETARA24") },
             singleLine = true,
             enabled = !state.settingsLocked,
-            isError = state.token.isNotBlank() && !com.example.wifidrop.protocol.isValidToken(state.token),
+            isError = state.token.isNotBlank() && !desktopValidToken(state.token),
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
@@ -368,11 +404,16 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             label = { Text("PIN de 6 dígitos") },
             singleLine = true,
             enabled = !state.settingsLocked,
-            isError = state.pin.isNotBlank() && !com.example.wifidrop.protocol.isValidPin(state.pin),
+            isError = state.pin.isNotBlank() && !desktopValidPin(state.pin),
             visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = { TextButton({ showPin = !showPin }, modifier = Modifier.heightIn(min = 44.dp)) { Text(if (showPin) "Ocultar" else "Ver") } },
             modifier = Modifier.fillMaxWidth()
         )
+        if (state.token.isNotBlank() && !desktopValidToken(state.token)) {
+            Text("Usa de 4 a 32 letras A–Z o números.", style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
+        } else if (state.pin.isNotBlank() && !desktopValidPin(state.pin)) {
+            Text("El PIN debe tener exactamente 6 dígitos.", style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
+        }
         if (!state.settingsLocked) {
             OutlinedButton(actions.onCreateSession, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) {
                 Text(if (state.credentialsReady) "Crear otra sesión" else "Crear sesión")
@@ -393,7 +434,7 @@ private fun SessionCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
             if (!state.receiverBusy) {
                 Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Activar recepción aquí") }
             }
-            TextButton(actions.onCopySession, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+            TextButton(actions.onCopySession, enabled = state.validPort, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                 WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(18.dp), qetaraTeal)
                 Spacer(Modifier.width(8.dp))
                 Text("Copiar sesión")
@@ -412,7 +453,7 @@ private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActi
     var allPeersVisible by remember { mutableStateOf(false) }
     WorkspaceCard("Archivos para compartir") {
         DesktopFileDropZone(state.filePath, state.isFileDragActive, actions.onChooseFile, enabled = !state.sendingBusy)
-        DesktopSelectedFiles(state.filePaths.map(::File), enabled = !state.sendingBusy, onClear = actions.onClearFiles)
+        DesktopSelectedFiles(state.filePaths.map(::File), enabled = !state.sendingBusy, onClear = actions.onClearFiles, onRemove = actions.onRemoveFile, inspection = state.selectedFilesInspection)
         Divider(color = qetaraLine)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 340.dp) {
@@ -441,7 +482,8 @@ private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActi
         } else {
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 desktopVisiblePeers(state.peers, state.host, allPeersVisible).forEach { peer ->
-                    DesktopLanPeerRow(peer, state.host == peer.ip, { actions.onSelectPeer(peer) }, enabled = !state.sendingBusy)
+                    val selected = state.host == peer.ip && (state.fileRecipient == null || state.fileRecipient.id == peer.id)
+                    DesktopLanPeerRow(peer, selected, { actions.onSelectPeer(peer) }, enabled = !state.sendingBusy && peer.sessionActive)
                 }
             }
             if (state.peers.size > 8) {
@@ -457,27 +499,49 @@ private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActi
             singleLine = true, enabled = !state.sendingBusy,
             modifier = Modifier.fillMaxWidth()
         )
-        if (state.sendingBusy) {
-            state.sendingProgress?.let { LinearProgressIndicator(it, Modifier.fillMaxWidth(), color = qetaraTeal) }
-                ?: LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal)
-        }
-        val feedback = desktopSendFeedback(state.sendingPhase, state.sendingStatus, state.sendIssues)
-        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(feedback.status, style = MaterialTheme.typography.body2, color = if (state.sendingPhase == DesktopTaskPhase.ERROR) MaterialTheme.colors.error else qetaraMuted)
-            feedback.nextIssue?.let {
-                Text("Antes de volver a intentar: $it", style = MaterialTheme.typography.body2, color = qetaraMuted)
+        if (state.fileRecipient != null) {
+            desktopDestinationIssue(state.host, state.fileRecipient, state.peers)?.let {
+                Text(it, style = MaterialTheme.typography.caption, color = MaterialTheme.colors.error)
             }
         }
-        if (state.sendingBusy) {
-            OutlinedButton(actions.onCancelSend, enabled = state.sendingPhase != DesktopTaskPhase.STOPPING, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) { Text("Cancelar envío") }
-        } else {
-            Button(
-                actions.onSend,
-                enabled = state.sendIssues.isEmpty(),
-                colors = ButtonDefaults.buttonColors(backgroundColor = qetaraTeal, contentColor = Color.White),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text(if (state.sendingPhase == DesktopTaskPhase.ERROR) "Volver a intentar" else if (state.selectedFilesCount <= 1) "Enviar archivo" else "Enviar ${state.selectedFilesCount} archivos", fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun DesktopSendFooter(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
+    val feedback = desktopSendFeedback(state.sendingPhase, state.sendingStatus, state.sendIssues, state.sendingOutcome)
+    Surface(color = qetaraCanvasElevated, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).heightIn(max = 100.dp).verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (!state.sendingBusy && state.selectedFilesCount > 0 && state.host.isNotBlank() &&
+                    desktopDestinationIssue(state.host, state.fileRecipient, state.peers) == null) {
+                    val chosen = state.peers.firstOrNull { it.ip == state.host }?.label?.takeIf { it != state.host && it.isNotBlank() }
+                    Text("Para " + state.host + (chosen?.let { " · $it" } ?: ""), style = MaterialTheme.typography.subtitle2,
+                        color = qetaraInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(feedback.status, style = MaterialTheme.typography.body2,
+                    color = if (state.sendingPhase == DesktopTaskPhase.ERROR) MaterialTheme.colors.error else qetaraMuted)
+                feedback.nextIssue?.let { Text(it, style = MaterialTheme.typography.caption, color = qetaraMuted) }
+                if (state.sendingBusy) {
+                    state.sendingProgress?.let { LinearProgressIndicator(it, Modifier.fillMaxWidth(), color = qetaraTeal) }
+                        ?: LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal)
+                }
+            }
+            if (state.sendingBusy) {
+                OutlinedButton(actions.onCancelSend, enabled = state.sendingPhase != DesktopTaskPhase.STOPPING,
+                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) {
+                    Text(if (state.sendingPhase == DesktopTaskPhase.STOPPING) "Cancelando…" else "Cancelar envío")
+                }
+            } else Button(actions.onSend, enabled = state.sendIssues.isEmpty(),
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 48.dp), elevation = ButtonDefaults.elevation(0.dp)) {
+                Text(when {
+                    state.sendingPhase == DesktopTaskPhase.ERROR -> "Volver a intentar"
+                    state.selectedFilesCount <= 1 -> "Enviar archivo"
+                    else -> "Enviar ${state.selectedFilesCount} archivos"
+                }, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -494,9 +558,10 @@ private fun ReceiveCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
         state.receivingProgress?.let { LinearProgressIndicator(it, Modifier.fillMaxWidth(), color = qetaraTeal) }
         if (state.receiverPhase == DesktopTaskPhase.RUNNING) {
             StatusBadge("Sesión activa · " + state.sessionRemaining, true)
-            state.localEndpoints.firstOrNull()?.let {
-                SelectionContainer { Text(it.address + ":" + state.port, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.body2) }
-            }
+            val primary = desktopConnectionPrimaryEndpoint(state.localEndpoints)
+            if (primary != null) DesktopAddressRow(primary.label, primary.address, state.port)
+            else Text("Sin una dirección de Wi-Fi o Ethernet disponible. Revisa Ajustes → Red local.",
+                style = MaterialTheme.typography.caption, color = qetaraMuted)
         }
         OutlinedTextField(state.outputDirectory, actions.onOutputDirectoryChange, label = { Text("Guardar archivos en") }, singleLine = true, enabled = !state.receiverBusy, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -527,14 +592,14 @@ private fun ReceiveCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceA
 @Composable
 private fun ChatSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(color = qetaraCanvasElevated, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine), modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
+        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
 }
 
 @Composable
 private fun ChatConnectionCards(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     if (!state.credentialsReady) SessionCard(state, actions)
-    if (state.receiverPhase != DesktopTaskPhase.RUNNING) {
+    if (state.credentialsReady && state.receiverPhase != DesktopTaskPhase.RUNNING) {
         WorkspaceCard("Recibir respuestas") {
             Text("Activa la recepción para que puedan responderte en este equipo.", style = MaterialTheme.typography.body2, color = qetaraMuted)
             Button(actions.onStartReceiver, enabled = state.receiverIssues.isEmpty() && !state.receiverBusy, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Activar recepción") }
@@ -659,21 +724,53 @@ private fun ConnectionSettingsCard(state: DesktopWorkspaceState, actions: Deskto
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 440.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(state.port, actions.onPortChange, label = { Text("Puerto") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
-                    OutlinedTextField(state.retries, actions.onRetriesChange, label = { Text("Reintentos (1–10)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
-                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, label = { Text("Sesión (min)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.port, actions.onPortChange, isError = !state.validPort, label = { Text("Puerto") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.retries, actions.onRetriesChange, isError = !state.validRetries, label = { Text("Reintentos (1–10)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
+                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, isError = !state.validMinutes, label = { Text("Sesión (min)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.weight(1f))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(state.port, actions.onPortChange, label = { Text("Puerto") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(state.retries, actions.onRetriesChange, label = { Text("Reintentos (1–10)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, label = { Text("Sesión (minutos)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.port, actions.onPortChange, isError = !state.validPort, label = { Text("Puerto") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.retries, actions.onRetriesChange, isError = !state.validRetries, label = { Text("Reintentos (1–10)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.sessionMinutes, actions.onSessionMinutesChange, isError = !state.validMinutes, label = { Text("Sesión (minutos)") }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
+        val settingsIssue = when {
+            !state.validPort -> "Escribe un puerto entre 1 y 65535."
+            !state.validRetries -> "Elige entre 1 y 10 reintentos."
+            !state.validMinutes -> "Elige una duración entre 1 y 1440 minutos."
+            else -> null
+        }
+        if (settingsIssue != null) Text(settingsIssue, style = MaterialTheme.typography.body2, color = MaterialTheme.colors.error)
         Text("Usa el mismo puerto en ambos equipos. La recepción caduca en 1–1440 minutos.", style = MaterialTheme.typography.caption, color = qetaraMuted)
-        Button(actions.onSaveSettings, enabled = !state.settingsLocked, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Guardar preferencias") }
+        Button(actions.onSaveSettings, enabled = !state.settingsLocked && settingsIssue == null, modifier = Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(8.dp)) { Text("Guardar preferencias") }
         Text("El código, PIN y mensajes no se guardan en las preferencias.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+    }
+}
+
+@Composable
+internal fun DesktopAddressRow(label: String?, address: String, port: String?, flash: Boolean = false) {
+    var copied by remember(address) { mutableStateOf<Boolean?>(null) }
+    var action by remember(address) { mutableIntStateOf(0) }
+    LaunchedEffect(action) { if (copied != null) { kotlinx.coroutines.delay(3_000); copied = null } }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (label != null) Text(label, style = MaterialTheme.typography.caption, color = qetaraMuted)
+            SelectionContainer { Text(if (port == null) address else "$address:$port",
+                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.body2, color = qetaraInk) }
+        }
+        TextButton({
+            copied = runCatching { copyToClipboard(address) }.isSuccess
+            action++
+        }) {
+            val copy = when (copied) {
+                true -> flashText("IP copiada", "IP copied")
+                false -> flashText("Error al copiar", "Copy failed")
+                null -> flashText("Copiar IP", "Copy IP")
+            }
+            Text(if (flash) copy.resolve() else copy.spanish, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
     }
 }
 
@@ -682,13 +779,11 @@ private fun LocalNetworkCard(state: DesktopWorkspaceState, actions: DesktopWorks
     WorkspaceCard("Red local") {
         if (state.localEndpoints.isEmpty()) Text("Sin dirección local. Conéctate a Wi-Fi o Ethernet y actualiza la red.", style = MaterialTheme.typography.body2, color = qetaraMuted)
         state.localEndpoints.forEach { endpoint ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(endpoint.label, style = MaterialTheme.typography.caption, color = qetaraMuted)
-                SelectionContainer { Text(endpoint.address, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.body2, color = qetaraInk) }
-            }
+            DesktopAddressRow(endpoint.label, endpoint.address, null)
         }
         TextButton(actions.onRefreshPeers, enabled = state.discoveryPhase != DesktopTaskPhase.RUNNING, modifier = Modifier.heightIn(min = 44.dp)) { Text("Actualizar red") }
-        Text("El otro equipo debe tener Qetara abierto y la recepción activa. Las redes de invitados pueden impedir la conexión.", style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Text("El otro equipo debe tener Recibir activo. Si usas una VPN, comprueba si permite acceder a la red local. Las redes de invitados pueden aislar los equipos.",
+            style = MaterialTheme.typography.caption, color = qetaraMuted)
     }
 }
 

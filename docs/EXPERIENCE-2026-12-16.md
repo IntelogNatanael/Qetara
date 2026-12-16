@@ -1,6 +1,6 @@
 # Experiencia de Qetara en desarrollo · 16 de diciembre de 2026
 
-Qetara sirve para continuar una tarea entre equipos cercanos. Quien envía debe poder comprobar a quién llegará lo que ha preparado. Quien recibe debe decidir si acepta, saber qué llegó y poder encontrarlo después. El chat guardado y Flash cubren necesidades diferentes. Flash resuelve un intercambio puntual sin cuenta y sin configurar una sesión normal.
+Qetara sirve para continuar una tarea entre equipos cercanos. Quien envía debe poder comprobar a quién llegará lo que ha preparado. Quien recibe debe decidir si acepta, saber qué llegó y poder encontrarlo después. El chat de sesión y Flash cubren necesidades diferentes. Flash resuelve un intercambio puntual sin cuenta y sin configurar una sesión normal.
 
 La [comparación de versiones](FLASH_UX-2026-12-16.md) detalla qué ofrece F-Droid en 1.4.5, código 12. Los cambios de esta revisión son locales. La rama [fix/multiple-file-selection](https://github.com/IntelogNatanael/Qetara/tree/fix/multiple-file-selection) ya estaba integrada al comenzar la revisión. Se conservó la selección múltiple y se amplió la comprobación de adjuntos con nombres iguales. La [propuesta sobre Chat y Canal en PC](https://github.com/IntelogNatanael/Qetara/pull/2) también formaba parte de la base. Las diez [propuestas abiertas](https://github.com/IntelogNatanael/Qetara/pulls) consultadas correspondían a actualizaciones automáticas de dependencias. Se dejaron fuera de esta revisión.
 
@@ -56,3 +56,30 @@ Sustituye el número por el emulador que hayas reservado. El [script](../scripts
 - En la actividad real se escribió la IP del propio emulador con el teclado numérico. Se vieron tanto el error como el botón desactivado. Se abrió la biblioteca mediante la acción que lleva el aviso, con la aplicación cerrada y ya abierta. Se comprobó la ruta de esa acción directamente, sin pulsar una notificación del sistema.
 - Se preparó un texto de 51 bytes con acentos y un emoji en la biblioteca de prueba. Tras elegir Guardar una copia en Descargas del sistema, el archivo inicial, el recibido y la copia tenían el mismo SHA-256, `bb5b58b6f8b17f3bf2b76e5e8ffdc3488562fd93cc69ef099b7828762003aa39`. Al cancelar otra copia y volver a abrir el selector, ambos archivos conservaron su contenido.
 - Los permisos, la VPN indicada en pantalla y los mensajes recibidos en los recorridos de interfaz se simulan. Quedan fuera de esa evidencia las radios de teléfonos físicos, otros proveedores de documentos y las políticas de una VPN concreta. La [lista de pruebas de campo](FLASH_UX-2026-12-16.md#pruebas-de-campo-pendientes-antes-de-distribuir) describe cómo contrastar esos casos.
+
+## Escritorio
+
+Revisamos las pantallas de [Flash en español](https://www.figma.com/design/KRV4r4m1p1fSOFZOHOMV0B?node-id=28-511) e [inglés](https://www.figma.com/design/KRV4r4m1p1fSOFZOHOMV0B?node-id=28-658), Canal (`10:5`) y consentimiento (`4:22`) de dev-UNSA. Las imágenes de esta sección se generaron con los componentes de Compose y datos de prueba. Muestran los dos tamaños de trabajo, 1160 × 800 y 800 × 620.
+
+| Conversación de Flash | Chat de sesión |
+| --- | --- |
+| ![El editor y la conversación de Flash están visibles a la vez](images/pc-flash-conversacion-es.png) | ![El chat muestra a quién va dirigido y permite activar la recepción de respuestas](images/pc-chat-respuestas-es.png) |
+
+- En Flash, el historial está junto al editor o a un clic en la ventana compacta. Se puede buscar, ver el texto completo, copiar y responder. Al cambiar de equipo con contenido pendiente, el usuario decide si desea llevarlo al otro equipo. Si mientras tanto termina un envío, se respeta lo que se haya escrito después.
+- Una aprobación corresponde a una solicitud concreta. Al cambiar la solicitud se vuelve a pedir que se compare el código. En una ventana compacta se puede recorrer la lista de 128 archivos manteniendo visibles el código y las acciones, incluso al 200 %. La transferencia activa conserva su propio control de cancelación.
+- En Mensajes, cada conversación tiene su borrador y su indicador de actividad pendiente de leer. La interfaz distingue entre pedir un archivo de Canal y haberlo recibido. Si la recepción está apagada, se muestra cómo activarla.
+- Compartir permite revisar el lote, retirar un elemento y conservar el resto si un archivo desaparece. La barra inferior mantiene a la vista el destinatario y la acción de envío. Las búsquedas de una red o un puerto anteriores se descartan. Una búsqueda incompleta no basta para marcar un equipo como ausente.
+
+| Comparar el código al 200 % | Cancelar un envío | Activar la recepción en Canal |
+| --- | --- | --- |
+| ![El código y los botones quedan accesibles](images/pc-flash-verificar-200-es.png) | ![El progreso y Cancelar quedan sobre el editor](images/pc-flash-transferencia-es.png) | ![El pie explica cómo publicar el adjunto o enviar solo el texto](images/pc-canal-recibir-es.png) |
+
+![Antes de enviar el lote se indica el equipo y el número de archivos](images/pc-compartir-grupo-es.png)
+
+### Cómo repetir el recorrido de escritorio
+
+```powershell
+.\gradlew.bat -PqetaraDesktopOnly=true "-PpreviewScenario=interactions" "-PpreviewOutput=.local/desktop-ux" :protocol:test :pc:test :pc:designPreview
+```
+
+Se superaron 178 pruebas de escritorio y 76 de protocolo. Se habilitan por separado dos pruebas con emulador y una de descubrimiento UDP en una LAN física. Los 21 recorridos de interfaz incluyen cinco de navegación, Chat, Canal, archivos y aprobación, además de ocho de Flash por cada tamaño. Los recorridos envían eventos de puntero y teclado a escenas de Compose fuera de pantalla. Así se reprodujo y corrigió un fallo al pulsar Responder con el editor oculto en modo compacto. Las escenas no prueban la integración con el gestor de ventanas del sistema ni la entrega por red.

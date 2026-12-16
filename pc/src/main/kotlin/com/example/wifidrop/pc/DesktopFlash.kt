@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -46,6 +47,7 @@ import com.example.wifidrop.protocol.flash.FlashApproval
 import com.example.wifidrop.protocol.flash.FlashPeer
 import com.example.wifidrop.protocol.flash.FlashText
 import com.example.wifidrop.protocol.flash.FLASH_TEXT_MAX_BYTES
+import com.example.wifidrop.protocol.flash.FLASH_MAX_BATCH_FILES
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -68,36 +70,45 @@ internal fun DesktopFlashPanel(
     onChooseFile: () -> Unit,
     onChooseDirectory: () -> Unit,
     modifier: Modifier = Modifier,
-    isFileDragActive: Boolean = false
+    isFileDragActive: Boolean = false,
+    interfaceLabels: Map<String, String> = emptyMap()
 ) {
     val state = controller.state
     val now = flashClock(state.session.active)
     val peers = state.session.peers.filter { it.expiresAtMs > now }
-    val selected = state.selectedPeer?.takeIf { it.expiresAtMs > now }
+    val selected = state.receiverSelection?.let { peers.liveMatch(it, now) }
     val transfer = state.transfers.firstOrNull { it.busy }
-    val recent = state.transfers.asReversed().filterNot { it.busy }
+    val recent = remember(state.transfers) { state.transfers.asReversed().filterNot { it.busy } }
     val pageScroll = rememberScrollState()
     val editorFocus = remember { FocusRequester() }
     var editorFocusRequest by remember { mutableIntStateOf(0) }
     var selectingReceiver by remember { mutableStateOf(false) }
     var sessionDetails by remember { mutableStateOf(false) }
     var reviewingFiles by remember { mutableStateOf(false) }
-    var showingHistory by remember { mutableStateOf(false) }
+    var chatVisible by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var movingTo by remember { mutableStateOf<Pair<FlashPeer, FlashPeer>?>(null) }
     var openedEntryId by remember { mutableStateOf<String?>(null) }
     var confirmStop by remember { mutableStateOf(false) }
-    var draftValue by remember(controller) { mutableStateOf(TextFieldValue(state.textDraft)) }
+    var draftValue by remember(controller) { mutableStateOf(TextFieldValue(state.textDraft, TextRange(state.textDraft.length))) }
     var editorFocused by remember { mutableStateOf(false) }
     var retainedSelection by remember(controller) { mutableStateOf(draftValue.selection) }
     var enterHeld by remember { mutableStateOf(false) }
-    var shortcutArmed by remember { mutableStateOf(false) }
+    var shortcutArmed by remember { mutableStateOf<Pair<FlashPeer, Long>?>(null) }
     var pasteFeedback by remember(controller) { mutableStateOf<DesktopFlashText?>(null) }
     var statusFeedback by remember(controller) { mutableStateOf<DesktopFlashText?>(null) }
-    val draftBytes = state.textDraft.toByteArray(Charsets.UTF_8).size
-    val canEdit = state.session.active && !state.busy
-    val canSendText = canEdit && selected != null && state.textDraft.isNotBlank() && draftBytes <= FLASH_TEXT_MAX_BYTES
-    val canSendFiles = canEdit && selected != null && state.selectedFiles.isNotEmpty()
+    val draftBytes = remember(state.textDraft) { state.textDraft.toByteArray(Charsets.UTF_8).size }
+    val canEdit = state.session.active
+    val canSubmit = canEdit && !state.busy && selected != null
+    val canSendText = canSubmit && state.textDraft.isNotBlank() && draftBytes <= FLASH_TEXT_MAX_BYTES
+    val inspection = rememberDesktopFilesInspection(state.selectedFiles, refreshEnabled = !state.busy)
+    val unavailable = inspection.details?.firstOrNull { it.problem != null }?.file
+    val tooManyFiles = state.selectedFiles.size > FLASH_MAX_BATCH_FILES
+    val canSendFiles = canSubmit && !tooManyFiles && inspection.sendIssue == null
     val acceptingFileDrag = isFileDragActive && state.canAttachFiles
-    val selectedBytes = remember(state.selectedFiles) { state.selectedFiles.sumOf { it.length() } }
+    val selectedBytes = inspection.details?.sumOf { it.bytes ?: 0L }
+    val totalLabel = selectedBytes?.let { formatBytes(it) } ?: flashCopy("Comprobando…", "Checking…")
     val seconds = ((state.session.expiresAtMs - now).coerceAtLeast(0) + 999) / 1000
     val remaining = "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
     val sendActions = desktopFlashSendActions(state.textDraft, state.selectedFiles.size)
@@ -106,6 +117,7 @@ internal fun DesktopFlashPanel(
     val nextStep = when {
         state.starting -> flashCopy("Activando Flash…", "Turning on Flash…")
         !state.session.active -> flashCopy("Activa Flash en ambos equipos conectados a la misma red.", "Turn on Flash on both devices on the same network.")
+        selected == null && state.receiverSelection != null -> flashCopy("El receptor ya no está disponible. Vuelve a buscarlo o elige otro.", "Receiver unavailable. Search again or choose a different device.")
         selected == null -> flashCopy("Elige un receptor. Tu borrador y adjuntos se conservan.", "Choose a receiver. Your draft and attachments are kept.")
         !hasText && !hasFiles -> flashCopy("Escribe un mensaje o arrastra archivos a esta ventana.", "Write a message or drop files into this window.")
         sendActions == DesktopFlashSendActions.BOTH -> flashCopy("Mensaje y archivos se envían por separado. Verifica cada envío.", "Message and files are sent separately. Verify each transfer.")
@@ -123,12 +135,6 @@ internal fun DesktopFlashPanel(
     SideEffect {
         focusedSelection?.let { retainedSelection = it }
     }
-    LaunchedEffect(editorFocusRequest) {
-        if (editorFocusRequest > 0 && canEdit) {
-            draftValue = draftValue.copy(selection = retainedSelection)
-            editorFocus.requestFocus()
-        }
-    }
     LaunchedEffect(pasteFeedback) {
         if (pasteFeedback != null) {
             delay(4_000)
@@ -141,25 +147,90 @@ internal fun DesktopFlashPanel(
         statusFeedback = null
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        // Reserve the side column only when the composer can still keep a comfortable width.
-        val wide = maxWidth >= 1040.dp
+    fun closeSearch() { searchOpen = false; query = "" }
+    fun editMessage() {
+        chatVisible = false
+        closeSearch()
+        editorFocusRequest++
+    }
+    fun findReceiver() {
+        selectingReceiver = true
+        controller.discover()
+    }
+    fun chooseReceiver(peer: FlashPeer) {
+        val prior = controller.state.draftDestination
+        if (prior != null && controller.state.requiresConfirmation(peer)) {
+            movingTo = prior to peer
+        } else if (controller.choosePeer(peer)) {
+            selectingReceiver = false
+            editMessage()
+        } else findReceiver()
+    }
+    LaunchedEffect(state.session.active) {
+        if (!state.session.active) {
+            selectingReceiver = false
+            movingTo = null
+            confirmStop = false
+        }
+    }
+    LaunchedEffect(acceptingFileDrag) { if (acceptingFileDrag) chatVisible = false }
+    BoxWithConstraints(modifier.fillMaxSize().onPreviewKeyEvent { event ->
+        when {
+            event.key == Key.F && event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed -> {
+                if (event.type == KeyEventType.KeyDown) {
+                    searchOpen = true
+                }
+                true
+            }
+            event.key == Key.Escape && (searchOpen || chatVisible) -> {
+                if (event.type == KeyEventType.KeyDown) {
+                    if (searchOpen) closeSearch() else editMessage()
+                }
+                true
+            }
+            else -> false
+        }
+    }) {
+        val wide = maxWidth >= if (LocalDensity.current.fontScale > 1.65f) 960.dp else 752.dp
         val short = maxHeight < 650.dp
+        val editorHeight = ((if (short) 108.dp else 144.dp) + 44.dp * (LocalDensity.current.fontScale - 1).coerceIn(0f, 1.5f))
+        val largeHeader = LocalDensity.current.fontScale > 1.35f && maxWidth < 780.dp
+        val conversationWidth = ((maxWidth - 16.dp) * 0.43f).coerceIn(312.dp, 520.dp)
+        LaunchedEffect(wide, searchOpen) {
+            if (wide) chatVisible = false
+            else if (searchOpen) chatVisible = true
+        }
         val composer: @Composable () -> Unit = {
             FlashCard(highlighted = acceptingFileDrag) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    WorkspaceIcon(WorkspaceGlyph.DEVICES, color = qetaraMuted)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(selected?.let { flashCopy("Para ${it.label.ifBlank { flashCopy("Equipo Flash", "Flash device") }}", "To ${it.label.ifBlank { flashCopy("Equipo Flash", "Flash device") }}") }
-                            ?: flashCopy("Elige un equipo receptor", "Choose a receiver"),
-                            style = MaterialTheme.typography.subtitle2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (selected != null) flashCopy("Identidad por verificar", "Identity not yet verified")
-                            else flashCopy("En la misma red local", "On the same local network"),
-                            style = MaterialTheme.typography.caption, color = qetaraMuted)
+                // In compact mode the editor is detached while reading. Request focus only
+                // after this exact editor has been composed again, including after Reply.
+                LaunchedEffect(editorFocusRequest) {
+                    if (editorFocusRequest > 0) {
+                        if (canEdit) {
+                            draftValue = draftValue.copy(selection = retainedSelection)
+                            editorFocus.requestFocus()
+                        }
+                        editorFocusRequest = 0
                     }
-                    TextButton({ selectingReceiver = true; controller.discover() }, enabled = canEdit,
-                        modifier = Modifier.heightIn(min = 40.dp)) {
-                        Text(if (selected == null) flashCopy("Elegir", "Choose") else flashCopy("Cambiar", "Change"))
+                }
+                Surface(color = qetaraMist, contentColor = qetaraInk, shape = RoundedCornerShape(10.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WorkspaceIcon(WorkspaceGlyph.DEVICES, color = qetaraTeal)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val receiver = selected ?: state.receiverSelection
+                            Text(receiver?.let { flashCopy("Para ${it.displayName()}", "To ${it.displayName()}") }
+                                ?: flashCopy("Elige un equipo receptor", "Choose a receiver"),
+                                style = MaterialTheme.typography.subtitle2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(when {
+                                selected != null -> selected.endpoint() + flashCopy(" · Por verificar", " · Not verified yet")
+                                receiver != null -> receiver.endpoint() + flashCopy(" · No disponible", " · Unavailable")
+                                else -> flashCopy("En la misma red local", "On the same local network")
+                            }, style = MaterialTheme.typography.caption, color = qetaraMuted)
+                        }
+                        TextButton(::findReceiver, enabled = canEdit && !state.busy, modifier = Modifier.heightIn(min = 40.dp)) {
+                            Text(if (selected == null) flashCopy("Elegir", "Choose") else flashCopy("Cambiar", "Change"))
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -178,13 +249,13 @@ internal fun DesktopFlashPanel(
                         else flashCopy("Activa Flash para escribir o pegar texto", "Turn on Flash to write or paste text")) },
                     enabled = canEdit, maxLines = if (short) 4 else 6,
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(if (short) 108.dp else 144.dp)
+                    modifier = Modifier.fillMaxWidth().height(editorHeight)
                         .focusRequester(editorFocus)
                         .onFocusChanged {
                             editorFocused = it.isFocused
                             if (!it.isFocused) {
                                 enterHeld = false
-                                shortcutArmed = false
+                                shortcutArmed = null
                             }
                         }
                         .onPreviewKeyEvent { event ->
@@ -193,15 +264,17 @@ internal fun DesktopFlashPanel(
                                 val shortcut = event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed
                                 if (!enterHeld) {
                                     enterHeld = true
-                                    shortcutArmed = shortcut && canSendText
+                                    shortcutArmed = if (shortcut && canSendText) selected to state.draftRevision else null
                                 }
                                 shortcut
                             } else if (event.type == KeyEventType.KeyUp) {
                                 // Send on release: OS key repeats cannot submit another text.
-                                val send = shortcutArmed && canSendText
-                                val consumed = shortcutArmed || event.isCtrlPressed
-                                enterHeld = false
-                                shortcutArmed = false
+                            val armed = shortcutArmed
+                            val send = armed != null && canSendText && selected?.sameFlashEndpoint(armed.first) == true &&
+                                armed.second == controller.state.draftRevision
+                            val consumed = armed != null || event.isCtrlPressed
+                            enterHeld = false
+                            shortcutArmed = null
                                 if (send) controller.sendText()
                                 consumed
                             } else false
@@ -210,14 +283,14 @@ internal fun DesktopFlashPanel(
                 if (hasFiles) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${flashFileCount(state.selectedFiles.size)} · ${formatBytes(selectedBytes)}",
+                            Text("${flashFileCount(state.selectedFiles.size)} · $totalLabel",
                                 Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
                             TextButton({ reviewingFiles = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                 Text(flashCopy("Revisar", "Review"))
                             }
                         }
                         state.selectedFiles.take(if (short) 1 else 2).forEach { file ->
-                            FlashAttachmentRow(file, !state.busy) { controller.removeFile(file) }
+                            FlashAttachmentRow(file, inspection.detailFor(file), state.canAttachFiles) { controller.removeFile(file) }
                         }
                     }
                 }
@@ -251,25 +324,28 @@ internal fun DesktopFlashPanel(
                 // This one reserved line doubles as clipboard/drop feedback; it never pushes the editor.
                 Text(when {
                     acceptingFileDrag -> flashCopy("Suelta para adjuntar. Después podrás enviar.", "Drop to attach. You can send afterwards.")
+                    state.busy -> flashCopy("Puedes preparar otro mensaje mientras termina la transferencia.", "You can draft another message during the transfer.")
                     pasteFeedback != null -> pasteFeedback?.resolve().orEmpty()
                     draftBytes >= FLASH_TEXT_MAX_BYTES * 3 / 4 -> "$draftBytes / $FLASH_TEXT_MAX_BYTES bytes"
                     hasText -> flashCopy("Ctrl + Enter envía el mensaje · Enter añade una línea", "Ctrl + Enter sends the message · Enter adds a line")
                     else -> flashCopy("Adjunta archivos o arrástralos a esta ventana.", "Attach files or drop them into this window.")
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.caption, color = if (acceptingFileDrag) qetaraTeal else qetaraMuted)
-                Divider(color = qetaraLine)
-                // Reserve the progress/error area inside the composer instead of moving it on every event.
-                Box(Modifier.fillMaxWidth().heightIn(min = 78.dp), contentAlignment = Alignment.CenterStart) {
-                    when {
-                        transfer != null -> FlashActiveTransfer(transfer) { controller.cancel(transfer.id) }
-                        state.sendPending -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(flashCopy("Preparando el envío…", "Preparing transfer…"), style = MaterialTheme.typography.body2)
-                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal, backgroundColor = qetaraLine)
+                if (transfer == null && !state.sendPending) {
+                    Divider(color = qetaraLine)
+                    Box(Modifier.fillMaxWidth().heightIn(min = if (short) 40.dp else 78.dp), contentAlignment = Alignment.CenterStart) {
+                        when {
+                            tooManyFiles || unavailable != null -> Text(if (tooManyFiles)
+                                flashCopy("Puedes enviar hasta $FLASH_MAX_BATCH_FILES archivos por lote.", "Send up to $FLASH_MAX_BATCH_FILES files per batch.")
+                                else flashCopy("Quita «${unavailable?.name}» o vuelve a adjuntarlo. No se puede leer.", "Remove “${unavailable?.name}” or attach it again. It can’t be read."),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.body2, color = MaterialTheme.colors.error)
+                            else -> Text(when {
+                                state.error -> state.status
+                                state.receiverSelection != null && selected == null -> nextStep
+                                else -> statusFeedback?.resolve() ?: nextStep
+                            }, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.body2, color = if (state.error) MaterialTheme.colors.error else qetaraMuted)
                         }
-                        else -> Text(if (state.error) state.status else statusFeedback?.resolve() ?: nextStep,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.body2,
-                            color = if (state.error) MaterialTheme.colors.error else qetaraMuted)
                     }
                 }
             }
@@ -284,7 +360,11 @@ internal fun DesktopFlashPanel(
                         else -> flashCopy("Desactivado", "Off") },
                         style = MaterialTheme.typography.caption, color = if (state.session.active) qetaraTeal else qetaraMuted)
                 }
-                TextButton({ sessionDetails = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(flashCopy("Detalles", "Details")) }
+                if (largeHeader) {
+                    IconButton({ sessionDetails = true }, Modifier.semantics { contentDescription = flashCopy("Detalles de Flash", "Flash details") }) {
+                        WorkspaceIcon(WorkspaceGlyph.INFO, Modifier.size(24.dp), color = qetaraTeal)
+                    }
+                } else TextButton({ sessionDetails = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(flashCopy("Detalles", "Details")) }
                 if (state.session.active || state.starting) {
                     OutlinedButton({ if (state.busy) confirmStop = true else controller.stop() }, shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 40.dp)) {
                         Text(flashCopy("Desactivar", "Turn off"))
@@ -297,45 +377,65 @@ internal fun DesktopFlashPanel(
                     Text(flashCopy("Volver", "Back"))
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(end = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (wide) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                            Box(Modifier.weight(1f)) { composer() }
-                            Box(Modifier.width(260.dp)) {
-                                FlashRecentActivity(recent, controller, { showingHistory = true }, { openedEntryId = it.id })
-                            }
-                        }
+            // Keep cancellation reachable even in the minimum window or while reading the thread.
+            if (transfer != null) FlashActiveTransfer(transfer) { controller.cancel(transfer.id) }
+            else if (state.sendPending) LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal, backgroundColor = qetaraLine)
+            if (!wide) {
+                val latest = recent.firstOrNull()
+                OutlinedButton({
+                    if (chatVisible) editMessage() else chatVisible = true
+                }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(12.dp)) {
+                    WorkspaceIcon(WorkspaceGlyph.CHAT, Modifier.size(18.dp), qetaraTeal)
+                    Spacer(Modifier.width(8.dp))
+                    if (chatVisible) {
+                        Text(flashCopy("Volver al mensaje", "Back to message"))
                     } else {
-                        composer()
-                        FlashRecentActivity(recent, controller, { showingHistory = true }, { openedEntryId = it.id })
+                        Text(flashCopy("Chat (${recent.size})", "Chat (${recent.size})"))
+                        Spacer(Modifier.width(10.dp))
+                        Text(latest?.let { it.peerLabel + " · " + (it.textBody ?: it.fileName) }
+                            ?: flashCopy("Abrir conversación", "Open conversation"), Modifier.weight(1f),
+                            style = MaterialTheme.typography.caption, color = qetaraMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (pageScroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(pageScroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            }
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (wide || !chatVisible) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        Column(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(end = 10.dp, bottom = 4.dp)) { composer() }
+                        if (pageScroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(pageScroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                    }
+                }
+                if (wide || chatVisible) FlashConversationPane(
+                    controller, recent, peers, searchOpen, query, { query = it },
+                    { if (searchOpen) closeSearch() else searchOpen = true }, ::chooseReceiver, ::findReceiver,
+                    { openedEntryId = it.id }, if (wide) Modifier.width(conversationWidth).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight()
+                )
             }
         }
     }
-    if (selectingReceiver) FlashReceiverDialog(controller, peers) {
+    if (selectingReceiver && movingTo == null) FlashReceiverDialog(controller, peers, localAddresses, ::chooseReceiver) {
         selectingReceiver = false
-        editorFocusRequest++
+        if (!chatVisible) editorFocusRequest++
     }
-    if (sessionDetails) FlashSessionDialog(state, deviceName, localAddresses, onChooseDirectory) { sessionDetails = false }
+    movingTo?.let { (from, to) ->
+        val available = peers.liveMatch(to, now)
+        FlashChangeReceiverDialog(from, to, available != null && state.session.active && !state.busy, onCancel = { movingTo = null }) {
+            if (controller.choosePeer(to, from)) {
+                movingTo = null
+                selectingReceiver = false
+                editMessage()
+            }
+        }
+    }
+    if (sessionDetails) FlashSessionDialog(state, deviceName, localAddresses, onChooseDirectory, { sessionDetails = false }, interfaceLabels)
     if (reviewingFiles) FlashModal(flashCopy("Archivos adjuntos", "Attachments"), { reviewingFiles = false }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("${flashFileCount(state.selectedFiles.size)} · ${formatBytes(selectedBytes)}", Modifier.weight(1f))
+            Text("${flashFileCount(state.selectedFiles.size)} · $totalLabel", Modifier.weight(1f))
             TextButton(controller::clearFiles, enabled = !state.busy) { Text(flashCopy("Quitar todos", "Remove all")) }
         }
-        state.selectedFiles.forEach { file -> FlashAttachmentRow(file, !state.busy) { controller.removeFile(file) } }
+        state.selectedFiles.forEach { file -> FlashAttachmentRow(file, inspection.detailFor(file), state.canAttachFiles) { controller.removeFile(file) } }
         if (state.selectedFiles.isEmpty()) Text(flashCopy("No hay archivos adjuntos.", "No attachments."), color = qetaraMuted)
-    }
-    if (showingHistory) {
-        FlashModal(flashCopy("Actividad de Flash", "Flash activity"), onDismiss = { showingHistory = false }) {
-            if (recent.isEmpty()) Text(flashCopy("Todavía no hay transferencias finalizadas.", "No completed transfers yet."), color = qetaraMuted)
-            recent.forEachIndexed { index, entry ->
-                if (index > 0) Divider(color = qetaraLine)
-                FlashActivityEntry(entry, controller, { openedEntryId = entry.id })
-            }
-        }
     }
     state.transfers.firstOrNull { it.id == openedEntryId }?.let { entry ->
         FlashEntryDialog(entry, controller) { openedEntryId = null }
@@ -356,11 +456,15 @@ internal fun DesktopFlashPanel(
 }
 
 @Composable
-private fun FlashAttachmentRow(file: File, enabled: Boolean, onRemove: () -> Unit) {
+private fun FlashAttachmentRow(file: File, info: DesktopSelectedFileInfo?, enabled: Boolean, onRemove: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         WorkspaceIcon(WorkspaceGlyph.FILE, Modifier.size(18.dp), color = qetaraMuted)
         Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(formatBytes(file.length()), style = MaterialTheme.typography.caption, color = qetaraMuted)
+        Text(when {
+            info == null -> "…"
+            info.problem != null -> flashCopy("No disponible", "Unavailable")
+            else -> formatBytes(info.bytes ?: 0L)
+        }, style = MaterialTheme.typography.caption, color = if (info?.problem != null) MaterialTheme.colors.error else qetaraMuted)
         TextButton(onRemove, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = flashCopy("Quitar ${file.name}", "Remove ${file.name}") }) {
             Text(flashCopy("Quitar", "Remove"))
@@ -399,14 +503,6 @@ private fun FlashCard(highlighted: Boolean = false, content: @Composable ColumnS
 }
 
 @Composable
-private fun FlashLabel(label: String, active: Boolean = false) {
-    Surface(color = if (active) qetaraMist else qetaraCanvas, shape = RoundedCornerShape(8.dp)) {
-        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.caption,
-            color = if (active) qetaraTeal else qetaraMuted, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
 private fun FlashActiveTransfer(entry: DesktopFlashTransfer, onCancel: () -> Unit) {
     Surface(color = qetaraMist, contentColor = qetaraInk, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, qetaraLine)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -433,71 +529,31 @@ private fun FlashActiveTransfer(entry: DesktopFlashTransfer, onCancel: () -> Uni
     }
 }
 
-@Composable
-private fun FlashRecentActivity(entries: List<DesktopFlashTransfer>, controller: DesktopFlashController, onShowAll: () -> Unit, onOpen: (DesktopFlashTransfer) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ expanded = !expanded }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text(flashCopy("Actividad reciente (${entries.size})", "Recent activity (${entries.size})"),
-                    Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Start)
-                Text(if (expanded) "−" else "+", modifier = Modifier.semantics {
-                    contentDescription = if (expanded) flashCopy("Contraer actividad", "Collapse activity") else flashCopy("Expandir actividad", "Expand activity")
-                })
-            }
-            if (entries.isNotEmpty()) TextButton(onShowAll, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text(flashCopy("Ver todo", "View all"))
-            }
-        }
-        if (expanded) {
-            if (entries.isEmpty()) Text(flashCopy("Tus envíos y lo recibido aparecerán aquí.", "Sent and received items will appear here."), style = MaterialTheme.typography.body2, color = qetaraMuted)
-            entries.take(3).forEachIndexed { index, entry ->
-                if (index > 0) Divider(color = qetaraLine)
-                FlashActivityEntry(entry, controller, { onOpen(entry) })
-            }
-        }
-    }
-}
-
 private fun flashEntryTitle(entry: DesktopFlashTransfer): String = if (entry.textBody != null) {
     if (!entry.outgoing) flashCopy("Texto recibido", "Received message") else if (entry.phase == DesktopFlashPhase.COMPLETE) flashCopy("Texto enviado", "Sent message") else flashCopy("Texto para enviar", "Message to send")
 } else entry.fileName
 
 @Composable
-private fun FlashActivityEntry(entry: DesktopFlashTransfer, controller: DesktopFlashController, onOpen: () -> Unit) {
-    var copied by remember(entry.id) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(4_000)
-            copied = false
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            WorkspaceIcon(if (entry.textBody == null) WorkspaceGlyph.FILE else WorkspaceGlyph.CHAT, Modifier.size(18.dp), color = qetaraMuted)
-            Text(flashEntryTitle(entry), style = MaterialTheme.typography.subtitle2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Text((if (entry.outgoing) flashCopy("Para ", "To ") else flashCopy("De ", "From ")) + entry.peerLabel + " · " + formatBytes(entry.totalBytes),
-            style = MaterialTheme.typography.caption, color = qetaraMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        entry.textBody?.let { Text(it, style = MaterialTheme.typography.body2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        Text(when (entry.phase) {
-            DesktopFlashPhase.COMPLETE -> flashCopy("Completado", "Completed")
-            DesktopFlashPhase.CANCELLED -> flashCopy("Cancelado", "Cancelled")
-            DesktopFlashPhase.FAILED -> flashCopy("No se pudo transferir", "Transfer failed")
-            else -> entry.detail
-        }, style = MaterialTheme.typography.caption, color = if (entry.phase == DesktopFlashPhase.FAILED) MaterialTheme.colors.error else qetaraMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (entry.textBody != null) TextButton({ controller.copyText(entry.id); copied = !controller.state.error }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.heightIn(min = 36.dp)) {
-                WorkspaceIcon(WorkspaceGlyph.COPY, Modifier.size(16.dp), color = qetaraTeal)
-                Spacer(Modifier.width(4.dp))
-                Text(if (copied) flashCopy("Copiado", "Copied") else flashCopy("Copiar", "Copy"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+private fun FlashChangeReceiverDialog(from: FlashPeer, to: FlashPeer, available: Boolean, onCancel: () -> Unit, onMove: () -> Unit) {
+    AlertDialog(onDismissRequest = onCancel, modifier = Modifier.widthIn(max = 520.dp),
+        shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
+        title = { Text(flashCopy("¿Cambiar el destinatario?", "Change receiver?"), fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(flashCopy("Lo que preparaste para ${from.displayName()} (${from.endpoint()}) quedará listo para este equipo.",
+                    "What you prepared for ${from.displayName()} (${from.endpoint()}) will be ready for this device."))
+                Text("${to.displayName()} · ${to.endpoint()}", style = MaterialTheme.typography.subtitle1, color = qetaraTeal)
+                if (from.endpoint() == to.endpoint() && from.id != to.id) {
+                    Text(flashCopy("La dirección coincide, pero la sesión cambió.", "The address matches, but the session has changed."))
+                }
+                Text(if (available) flashCopy("Revisa el contenido antes de enviarlo. Cambiar no envía nada.", "Review before sending. Changing the receiver sends nothing.")
+                    else flashCopy("El equipo ya no está disponible. Vuelve a buscarlo.", "Device unavailable. Search for it again."),
+                    style = MaterialTheme.typography.body2, color = if (available) qetaraMuted else MaterialTheme.colors.error)
             }
-            TextButton(onOpen, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.heightIn(min = 36.dp)) { Text(if (entry.textBody != null) flashCopy("Ver texto", "View text") else flashCopy("Detalles", "Details")) }
-            if (entry.textBody == null && entry.phase == DesktopFlashPhase.COMPLETE && entry.file != null) {
-                TextButton({ controller.showFolder(entry.file) }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.heightIn(min = 36.dp)) { Text(flashCopy("Ver en carpeta", "Show in folder")) }
-            }
-        }
-    }
+        },
+        dismissButton = { TextButton(onCancel) { Text(flashCopy("Cancelar", "Cancel")) } },
+        confirmButton = { Button(onMove, enabled = available, shape = RoundedCornerShape(8.dp)) { Text(flashCopy("Cambiar equipo", "Change device")) } }
+    )
 }
 
 @Composable
@@ -518,11 +574,16 @@ private fun FlashModal(title: String, onDismiss: () -> Unit, content: @Composabl
 }
 
 @Composable
-private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<FlashPeer>, onDismiss: () -> Unit) {
+private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<FlashPeer>, localAddresses: List<String>,
+    onChoose: (FlashPeer) -> Unit, onDismiss: () -> Unit) {
     val state = controller.state
     var manual by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("8989") }
+    val target = desktopFlashManualTarget(address, port, localAddresses)
+    val canonical = desktopFlashAddress(address)
+    val self = canonical != null && (canonical.startsWith("127.") || localAddresses.any { canonical == desktopFlashAddress(it) })
+    var searched by remember { mutableStateOf(false) }
     FlashModal(flashCopy("Elegir equipo receptor", "Choose a receiver"), onDismiss) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(flashCopy("Activa Flash en el otro equipo y conéctalo a la misma red local.", "Turn on Flash on the other device and connect it to the same local network."), Modifier.weight(1f), style = MaterialTheme.typography.body2, color = qetaraMuted)
@@ -532,7 +593,8 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
             Surface(color = qetaraCanvas, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, qetaraLine)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(flashCopy("No hay equipos disponibles", "No devices available"), style = MaterialTheme.typography.subtitle2)
-                    Text(flashCopy("Comprueba que ambos tengan Flash activo y vuelve a buscar.", "Check that Flash is active on both devices, then search again."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+                    Text(flashCopy("Si usas una VPN, comprueba si permite el acceso a la red local. También puedes buscar por IP.",
+                        "If you use a VPN, check whether it allows local network access. You can also search by IP."), style = MaterialTheme.typography.body2, color = qetaraMuted)
                 }
             }
         }
@@ -541,7 +603,7 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
                 val selected = peer == state.selectedPeer
                 Surface(
                     modifier = Modifier.fillMaxWidth().selectable(selected = selected, enabled = state.session.active && !state.busy, role = Role.RadioButton,
-                        onClick = { controller.choosePeer(peer); onDismiss() }),
+                        onClick = { onChoose(peer) }),
                     color = if (selected) qetaraMist else qetaraCanvasElevated, shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, if (selected) qetaraTeal else qetaraLine)
                 ) {
@@ -562,12 +624,33 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
         if (manual) {
             Text(flashCopy("La IP y el puerto están en Detalles de sesión del otro equipo. La búsqueda no envía texto ni archivos.", "Find the IP and port in the other device’s session details. Searching does not send text or files."), style = MaterialTheme.typography.body2, color = qetaraMuted)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(address, { address = it.trim().take(15) }, label = { Text(flashCopy("IP local", "Local IP")) }, placeholder = { Text("192.168.1.25") },
+                OutlinedTextField(address, { address = it; searched = false }, label = { Text(flashCopy("IP local", "Local IP")) }, placeholder = { Text("192.168.1.25") },
                     enabled = state.session.active, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp))
-                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text(flashCopy("Puerto", "Port")) },
+                OutlinedTextField(port, { port = it; searched = false }, label = { Text(flashCopy("Puerto", "Port")) },
                     enabled = state.session.active, singleLine = true, modifier = Modifier.width(112.dp), shape = RoundedCornerShape(8.dp))
             }
-            OutlinedButton({ controller.discoverAt(address, port) }, enabled = state.session.active && address.isNotBlank(), shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp)) { Text(flashCopy("Buscar esta dirección", "Search this address")) }
+            if (target == null && (address.isNotBlank() || port.isBlank())) {
+                Text(when {
+                    self -> flashCopy("Esa es la dirección de este equipo. Usa la del otro.", "That is this device’s address. Use the other one.")
+                    canonical == null -> flashCopy("Usa una IPv4 local completa, sin el puerto.", "Enter a full local IPv4 address without the port.")
+                    else -> flashCopy("Escribe un puerto entre 1 y 65535.", "Enter a port from 1 to 65535.")
+                }, color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2)
+            }
+            OutlinedButton({
+                target?.let {
+                    controller.discoverAt(it.address, it.port.toString())
+                    searched = true
+                }
+            }, enabled = state.session.active && target != null && !state.busy, shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 44.dp)) { Text(flashCopy("Buscar esta dirección", "Search this address")) }
+            if (searched && !state.error && target != null) {
+                val found = peers.firstOrNull { it.address == target.address && it.port == target.port }
+                if (found == null) Text(state.status, style = MaterialTheme.typography.body2,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                else TextButton({ onChoose(found) }, enabled = !state.busy) {
+                    Text(flashCopy("Elegir ${found.displayName()} · ${found.endpoint()}", "Choose ${found.displayName()} · ${found.endpoint()}"))
+                }
+            }
         }
         if (state.error) Text(state.status, color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -575,7 +658,8 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
 }
 
 @Composable
-internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, localAddresses: List<String>, onChooseDirectory: () -> Unit, onDismiss: () -> Unit) {
+internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, localAddresses: List<String>, onChooseDirectory: () -> Unit,
+    onDismiss: () -> Unit, interfaceLabels: Map<String, String> = emptyMap()) {
     FlashModal(flashCopy("Detalles de sesión", "Session details"), onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(deviceName.ifBlank { "Qetara PC" }, style = MaterialTheme.typography.subtitle1)
@@ -599,7 +683,7 @@ internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, 
                 localAddresses.isEmpty() -> Text(flashCopy("No hay una dirección local disponible. Comprueba tu conexión Wi-Fi o Ethernet.", "No local address available. Check your Wi-Fi or Ethernet connection."), style = MaterialTheme.typography.body2, color = qetaraMuted)
                 else -> {
                     localAddresses.distinct().forEach { address ->
-                        SelectionContainer { Text("$address:${state.session.port}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.body2) }
+                        DesktopAddressRow(interfaceLabels[address], address, state.session.port.toString(), flash = true)
                     }
                     Text(flashCopy("La otra persona puede usarla en Buscar por IP.", "The other person can use it in Search by IP."), style = MaterialTheme.typography.caption, color = qetaraMuted)
                 }
@@ -612,17 +696,23 @@ internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, 
 
 @Composable
 private fun FlashEntryDialog(entry: DesktopFlashTransfer, controller: DesktopFlashController, onDismiss: () -> Unit) {
-    var copyAttempted by remember(entry.id) { mutableStateOf(false) }
+    var copyFeedback by remember(entry.id) { mutableStateOf<Pair<DesktopFlashText, Boolean>?>(null) }
     FlashModal(if (entry.textBody != null) flashEntryTitle(entry) else flashCopy("Detalle de transferencia", "Transfer details"), onDismiss) {
         if (entry.textBody == null) SelectionContainer { Text(entry.fileName, style = MaterialTheme.typography.subtitle1) }
         Text((if (entry.outgoing) flashCopy("Para ", "To ") else flashCopy("De ", "From ")) + entry.peerLabel + " · " + formatBytes(entry.totalBytes), style = MaterialTheme.typography.body2, color = qetaraMuted)
+        entry.peer?.let { SelectionContainer { Text(it.endpoint(), style = MaterialTheme.typography.body2, color = qetaraMuted) } }
         Text(entry.detail, style = MaterialTheme.typography.body2, color = if (entry.phase == DesktopFlashPhase.FAILED) MaterialTheme.colors.error else qetaraMuted)
         entry.textBody?.let { body ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton({ controller.copyText(entry.id); copyAttempted = true }, shape = RoundedCornerShape(8.dp)) { Text(flashCopy("Copiar texto", "Copy text")) }
-                if (copyAttempted) Text(controller.state.status, style = MaterialTheme.typography.caption,
-                    color = if (controller.state.error) MaterialTheme.colors.error else qetaraMuted,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                OutlinedButton({
+                    controller.copyText(entry.id)
+                    copyFeedback = controller.state.statusText to controller.state.error
+                }, shape = RoundedCornerShape(8.dp)) { Text(flashCopy("Copiar texto", "Copy text")) }
+                copyFeedback?.let { (text, error) ->
+                    Text(text.resolve(), style = MaterialTheme.typography.caption,
+                        color = if (error) MaterialTheme.colors.error else qetaraMuted,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
             }
             Divider(color = qetaraLine)
             SelectionContainer { Text(body, style = MaterialTheme.typography.body1) }
@@ -653,13 +743,25 @@ internal fun DesktopFlashApprovalDialog(approval: FlashApproval, count: Int, now
     val isBatch = fileCount > 1
     val isText = !isBatch && approval.files.singleOrNull()?.let { FlashText.isTextFileName(it.fileName) && it.totalBytes <= FLASH_TEXT_MAX_BYTES } == true
     val remaining = ((approval.expiresAtMs - now).coerceAtLeast(0) + 999) / 1000
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    val approveAction = when {
+        isText && approval.outgoing -> flashCopy("Enviar texto", "Send message")
+        isText -> flashCopy("Recibir texto", "Receive message")
+        approval.outgoing -> flashCopy("Enviar ${flashFileCount(fileCount)}", "Send ${flashFileCount(fileCount)}")
+        else -> flashCopy("Recibir ${flashFileCount(fileCount)}", "Receive ${flashFileCount(fileCount)}")
+    }
     AlertDialog(
         onDismissRequest = { decide(false) },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         modifier = Modifier.widthIn(max = 620.dp),
         shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
-        title = { Text(if (approval.outgoing) flashCopy("Verifica antes de enviar", "Verify before sending") else if (isText) flashCopy("Solicitud de texto por Flash", "Flash message request") else if (isBatch) flashCopy("Verifica antes de recibir", "Verify before receiving") else flashCopy("Solicitud de archivo por Flash", "Flash file request"), fontWeight = FontWeight.SemiBold) },
+        title = {
+            Text((if (approval.outgoing) flashCopy("Verifica antes de enviar", "Verify before sending")
+                else flashCopy("Verifica antes de recibir", "Verify before receiving")) + " · $remaining s",
+                style = if (largeText) MaterialTheme.typography.subtitle1 else MaterialTheme.typography.h6, fontWeight = FontWeight.SemiBold)
+        },
         text = {
-            Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(max = if (largeText) 214.dp else 304.dp)) {
                 Column(Modifier.verticalScroll(scroll).padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text((if (approval.outgoing) flashCopy("Enviar a ", "Send to ") else flashCopy("Recibir de ", "Receive from ")) + approval.peer.label, fontWeight = FontWeight.SemiBold)
@@ -682,36 +784,37 @@ internal fun DesktopFlashApprovalDialog(approval: FlashApproval, count: Int, now
                             }
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(flashCopy("Compara este código con la otra persona. Debe coincidir completo en ambos equipos.", "Compare this code with the other person. The complete code must match on both devices."), style = MaterialTheme.typography.body2)
-                        Surface(color = qetaraMist, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, qetaraLine)) {
-                            Text(
-                                approval.verificationCode, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp)
-                                    .semantics { contentDescription = flashCopy("Verificación: ", "Verification: ") + approval.verificationCode.toCharArray().joinToString(" ") },
-                                fontFamily = FontFamily.Monospace, fontSize = 28.sp, lineHeight = 36.sp,
-                                fontWeight = FontWeight.Bold, color = qetaraTeal, textAlign = TextAlign.Center
-                            )
-                        }
-                    }
                     if (isBatch) {
                         Text(flashCopy("Se aprueban los $fileCount archivos de este lote. Los próximos envíos requieren otra confirmación.", "Approval covers all $fileCount files in this batch. Later transfers require a new confirmation."), style = MaterialTheme.typography.body2)
                         Text(flashCopy("Si no reconoces algún archivo o la verificación no coincide, rechaza la solicitud.", "If you do not recognize a file or the code does not match, reject the request."), style = MaterialTheme.typography.caption, color = qetaraMuted)
                     }
-                    Text((if (isBatch) flashCopy("Solicitud válida durante $remaining s.", "Request valid for $remaining s.") else if (isText) flashCopy("Solo se aprueba este texto. Caduca en $remaining s.", "Approval covers this text only. Expires in $remaining s.") else flashCopy("Solo se aprueba este archivo. Caduca en $remaining s.", "Approval covers this file only. Expires in $remaining s.")) + if (count > 1) flashCopy(" Hay $count solicitudes pendientes.", " There are $count pending requests.") else "", style = MaterialTheme.typography.caption, color = qetaraMuted)
+                    if (count > 1) Text(flashCopy("Hay $count solicitudes pendientes.", "$count requests pending."),
+                        style = MaterialTheme.typography.caption, color = qetaraMuted)
                 }
                 if (scroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
         },
         buttons = {
             Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Keep the entire verification code next to the decision, outside either scroll area.
+                Surface(color = qetaraMist, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, qetaraLine)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) {
+                        val codeSize = (maxWidth.value / (approval.verificationCode.length.coerceAtLeast(1) *
+                            0.64f * LocalDensity.current.fontScale)).coerceIn(18f, 28f)
+                        Text(approval.verificationCode, Modifier.fillMaxWidth().semantics {
+                            contentDescription = flashCopy("Verificación: ", "Verification: ") + approval.verificationCode.toCharArray().joinToString(" ")
+                        }, fontFamily = FontFamily.Monospace, fontSize = codeSize.sp, lineHeight = (codeSize * 1.3f).sp,
+                            fontWeight = FontWeight.Bold, color = qetaraTeal, textAlign = TextAlign.Center)
+                    }
+                }
                 Surface(color = if (compared) qetaraMist else qetaraCanvasElevated, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, if (compared) qetaraTeal else qetaraLine)) {
                     Row(
                         Modifier.fillMaxWidth().toggleable(compared, role = Role.Checkbox, onValueChange = { compared = it }).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(compared, onCheckedChange = null)
-                        Text(flashCopy("Comparé el código completo y coincide.", "I compared the complete code and it matches."), Modifier.weight(1f), style = MaterialTheme.typography.body2)
+                        Text(flashCopy("Comparé el código en ambos equipos y coincide.", "I compared the full code on both devices and it matches."), Modifier.weight(1f), style = MaterialTheme.typography.body2)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -722,10 +825,7 @@ internal fun DesktopFlashApprovalDialog(approval: FlashApproval, count: Int, now
                         shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp),
                         colors = ButtonDefaults.buttonColors(backgroundColor = qetaraTeal, contentColor = Color.White), elevation = ButtonDefaults.elevation(0.dp)
                     ) {
-                        Text(if (isBatch) {
-                            if (approval.outgoing) flashCopy("Coincide: enviar $fileCount archivos", "Codes match: send $fileCount files") else flashCopy("Coincide: recibir $fileCount archivos", "Codes match: receive $fileCount files")
-                        } else if (isText) { if (approval.outgoing) flashCopy("Coincide · enviar texto", "Codes match · send text") else flashCopy("Coincide · aceptar texto", "Codes match · accept text") }
-                        else if (approval.outgoing) flashCopy("Coincide · enviar archivo", "Codes match · send file") else flashCopy("Coincide · aceptar archivo", "Codes match · accept file"))
+                        Text(approveAction)
                     }
                 }
             }

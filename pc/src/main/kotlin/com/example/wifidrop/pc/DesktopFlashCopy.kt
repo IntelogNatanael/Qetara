@@ -20,7 +20,7 @@ internal fun flashValidationText(code: String): DesktopFlashText = when (code) {
 }
 
 /** Transport codes are stable; never expose the protocol's Spanish diagnostic or remote text as UI. */
-internal fun flashFailureText(code: String): DesktopFlashText = when (code) {
+internal fun flashFailureText(code: String, message: Boolean = false): DesktopFlashText = when (code) {
     "discovery_failed" -> flashText("No se pudo buscar esa dirección. Comprueba la IP, la red y que Flash esté activo en el otro equipo.", "Could not search that address. Check the IP, network and that Flash is active on the other device.")
     "cancelled" -> flashText("Transferencia cancelada.", "Transfer cancelled.")
     "rejected" -> flashText("La transferencia no fue aprobada en ambos equipos.", "The transfer was not approved on both devices.")
@@ -32,10 +32,11 @@ internal fun flashFailureText(code: String): DesktopFlashText = when (code) {
     "batch_incompatible" -> flashText("El otro equipo no admite una confirmación por lote. Actualiza Qetara en ambos equipos.", "The other device does not support batch approval. Update Qetara on both devices.")
     "invalid_address" -> flashText("Usa una dirección IPv4 de tu red local.", "Use an IPv4 address on your local network.")
     "peer_changed" -> flashText("La activación del otro equipo cambió. Vuelve a buscarlo.", "The other device's session changed. Search for it again.")
-    "integrity_failed", "invalid_frame" -> flashText("El archivo no superó la verificación y no se guardó.", "The file failed verification and was not saved.")
+    "integrity_failed", "invalid_frame" -> if (message) flashText("El mensaje no superó la verificación.", "Message verification failed.") else flashText("El archivo no superó la verificación y no se guardó.", "The file failed verification and was not saved.")
     "storage_unavailable" -> flashText("No se pudo guardar el archivo en la carpeta elegida.", "Could not save the file in the selected folder.")
     "incompatible" -> flashText("El otro equipo no usa una versión compatible de Flash.", "The other device is using an incompatible Flash version.")
-    else -> flashText("La conexión se interrumpió. Comprueba en el receptor si llegó el archivo antes de volver a enviarlo.", "The connection was interrupted. Check whether the receiver got the file before sending again.")
+    else -> if (message) flashText("Entrega sin confirmar. Pregunta si llegó el mensaje antes de repetirlo.", "Delivery unconfirmed. Check whether the message arrived before sending again.")
+        else flashText("La conexión se interrumpió. Comprueba en el receptor si llegó el archivo antes de volver a enviarlo.", "The connection was interrupted. Check whether the receiver got the file before sending again.")
 }
 
 internal enum class DesktopFlashSendActions { NONE, MESSAGE, FILES, BOTH }

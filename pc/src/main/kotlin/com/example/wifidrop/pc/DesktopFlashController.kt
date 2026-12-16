@@ -28,7 +28,10 @@ internal data class DesktopFlashTransfer(
     val detailText: DesktopFlashText = flashText("Preparando conexión y verificación…", "Preparing connection and verification…"),
     val file: File? = null,
     val cancelling: Boolean = false,
-    val textBody: String? = null
+    val textBody: String? = null,
+    val peer: FlashPeer? = null,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val receiptUnconfirmed: Boolean = false
 ) {
     val detail: String get() = detailText.resolve()
     val busy: Boolean get() = phase == DesktopFlashPhase.WAITING || phase == DesktopFlashPhase.TRANSFERRING
@@ -43,6 +46,9 @@ internal data class DesktopFlashUiState(
     val selectedFiles: List<File> = emptyList(),
     val receiverSelection: FlashPeer? = null,
     val textDraft: String = "",
+    val draftRevision: Long = 0,
+    // Never auto-select the destination of content retained after deactivation.
+    val retainedDestination: FlashPeer? = null,
     val transfers: List<DesktopFlashTransfer> = emptyList(),
     val statusText: DesktopFlashText = flashText("Flash está desactivado.", "Flash is off."),
     val statusRevision: Long = 0,
@@ -52,10 +58,14 @@ internal data class DesktopFlashUiState(
     val busy: Boolean get() = sendPending || batchSending || session.operations.isNotEmpty() || transfers.any { it.busy }
     val canAttachFiles: Boolean get() = !starting && !busy
     val selectedFile: File? get() = selectedFiles.firstOrNull()
+    val hasContent: Boolean get() = textDraft.isNotEmpty() || selectedFiles.isNotEmpty()
+    val draftDestination: FlashPeer? get() = if (hasContent) receiverSelection ?: retainedDestination else null
+    fun requiresConfirmation(peer: FlashPeer) = draftDestination?.let { !it.sameFlashEndpoint(peer) } == true
+
     // A discovery refresh may update the label or expiry, but must not silently change the destination.
     val selectedPeer: FlashPeer? get() = receiverSelection?.let { selected ->
         session.peers.firstOrNull {
-            it.id == selected.id && it.address == selected.address && it.port == selected.port
+            it.sameFlashEndpoint(selected)
         }
     }
 }
@@ -93,7 +103,7 @@ internal class DesktopFlashController(
     private var outgoingBatchCompleted = 0
     private var activeOutgoingOperationId: String? = null
     private var outgoingSubmission = 0L
-    private class OutgoingText(val body: String) {
+    private class OutgoingText(val body: String, val revision: Long) {
         val abandoned = AtomicBoolean(false)
         @Volatile var directory: File? = null
         @Volatile var file: File? = null
@@ -109,6 +119,7 @@ internal class DesktopFlashController(
         if (closed.get() || state.starting || state.session.active) return
         val token = requests.begin()
         generation = token
+        knownOperations.clear()
         progressBuffer.clear()
         progressTimer.start()
         val directory = state.directory
@@ -156,7 +167,7 @@ internal class DesktopFlashController(
         resetOutgoingBatch()
         state = state.copy(
             session = FlashState(), starting = false, sendPending = false, batchSending = false,
-            receiverSelection = null, error = false,
+            receiverSelection = null, retainedDestination = state.draftDestination, error = false,
             statusText = flashText("Flash desactivado. Los archivos ya guardados se conservan.", "Flash is off. Files already saved are kept."),
             transfers = state.transfers.map {
                 if (it.busy) it.copy(phase = DesktopFlashPhase.CANCELLED, detailText = flashText("Flash se desactivó. Comprueba el otro equipo antes de repetir.", "Flash was turned off. Check the other device before trying again."), cancelling = false) else it
@@ -193,12 +204,15 @@ internal class DesktopFlashController(
 
     fun removeFile(file: File) {
         if (!state.canAttachFiles || file !in state.selectedFiles) return
-        state = state.copy(selectedFiles = state.selectedFiles.filterNot { it == file }, error = false,
+        state = state.copy(selectedFiles = state.selectedFiles.filterNot { it == file },
+            retainedDestination = state.retainedDestination.takeIf { state.textDraft.isNotEmpty() || state.selectedFiles.size > 1 },
+            error = false,
             statusText = flashText("Archivo quitado de la selección.", "File removed from the selection."))
     }
 
     fun clearFiles() {
-        if (!state.busy) state = state.copy(selectedFiles = emptyList())
+        if (state.canAttachFiles) state = state.copy(selectedFiles = emptyList(),
+            retainedDestination = state.retainedDestination.takeIf { state.textDraft.isNotEmpty() })
     }
 
     fun updateTextDraft(text: String) {
@@ -207,11 +221,18 @@ internal class DesktopFlashController(
             state = state.copy(statusText = flashValidationText(error), error = true)
             return
         }
-        state = state.copy(textDraft = text, error = false)
+        if (text == state.textDraft) {
+            if (state.error) state = state.copy(error = false)
+            return
+        }
+        state = state.copy(
+            textDraft = text, draftRevision = state.draftRevision + 1, error = false,
+            retainedDestination = state.retainedDestination.takeIf { text.isNotEmpty() || state.selectedFiles.isNotEmpty() }
+        )
     }
 
     fun pasteText(selectionStart: Int = state.textDraft.length, selectionEnd: Int = selectionStart): Int? {
-        if (!state.session.active || state.busy) return null
+        if (!state.session.active) return null
         return runCatching { clipboard.readText() }.fold(
             onSuccess = { text ->
                 if (text == null) {
@@ -257,7 +278,7 @@ internal class DesktopFlashController(
             state = state.copy(statusText = flashValidationText(error), error = true)
             return
         }
-        beginOutgoing(emptyList(), peer, OutgoingText(current.textDraft))
+        beginOutgoing(emptyList(), peer, OutgoingText(current.textDraft, current.draftRevision))
     }
 
     fun chooseDroppedFiles(files: List<File>): Boolean {
@@ -274,13 +295,16 @@ internal class DesktopFlashController(
         state = state.copy(statusText = flashText("No se pudieron leer los archivos soltados. Vuelve a arrastrarlos o usa Adjuntar.", "Could not read the dropped files. Drop them again or use Attach."), error = true)
     }
 
-    fun choosePeer(peer: FlashPeer) {
-        if (!state.session.active || state.busy) return
-        val available = state.session.peers.firstOrNull {
-            it.id == peer.id && it.address == peer.address && it.port == peer.port &&
-                it.expiresAtMs > System.currentTimeMillis()
-        } ?: return
-        state = state.copy(receiverSelection = available, error = false)
+    fun choosePeer(peer: FlashPeer): Boolean = choosePeer(peer, null)
+
+    fun choosePeer(peer: FlashPeer, confirmedFrom: FlashPeer?): Boolean {
+        if (!state.session.active || state.busy) return false
+        val available = state.session.peers.firstOrNull { it.sameFlashEndpoint(peer) && it.expiresAtMs > System.currentTimeMillis() }
+            ?: return false
+        if (state.requiresConfirmation(available) && state.draftDestination != confirmedFrom) return false
+        state = state.copy(receiverSelection = available, retainedDestination = null, error = false,
+            statusText = flashText("Compara el código en ambos equipos en cada envío.", "Compare the code on both devices for each transfer."))
+        return true
     }
 
     fun discover() {
@@ -399,6 +423,10 @@ internal class DesktopFlashController(
             state = state.copy(statusText = flashText("Esta solicitud cambió o caducó. Espera una nueva solicitud para decidir.", "This request changed or expired. Wait for a new request before deciding."), error = true)
             return
         }
+        state.transfers.firstOrNull { it.id == displayed.operationId && it.busy }?.let { entry ->
+            upsert(entry.copy(detailText = if (accepted) flashText("Esperando al otro equipo…", "Waiting for the other device…")
+                else flashText("Rechazando…", "Declining…")))
+        }
         state = state.copy(
             session = state.session.copy(approvals = state.session.approvals.filterNot { it == displayed }),
             statusText = if (accepted) flashText("Confirmación enviada. Esperando la decisión del otro equipo…", "Approval sent. Waiting for the other device…") else flashText("Solicitud rechazada.", "Request rejected."),
@@ -446,15 +474,16 @@ internal class DesktopFlashController(
         SwingUtilities.invokeLater { if (!closed.get() && requests.isCurrent(token)) action() }
     }
 
-    private fun dispatchResult(action: () -> Unit) {
-        SwingUtilities.invokeLater { if (!closed.get()) action() }
+    // Allow a published receipt after Stop, but never in the next activation.
+    private fun dispatchResult(token: Long, action: () -> Unit) {
+        SwingUtilities.invokeLater { if (!closed.get() && generation == token) action() }
     }
 
     private fun upsert(transfer: DesktopFlashTransfer) {
         val previous = state.transfers.indexOfFirst { it.id == transfer.id }
         val entries = state.transfers.toMutableList()
         if (previous < 0) entries.add(transfer) else entries[previous] = transfer
-        state = state.copy(transfers = entries.takeLast(20))
+        state = state.copy(transfers = recentFlashTransfers(entries))
     }
 
     private fun applySnapshot(token: Long, emitted: FlashState) {
@@ -473,9 +502,9 @@ internal class DesktopFlashController(
             } else null
             val body = outgoingText?.takeIf { sourceFile != null && it.file == sourceFile }?.body
             if (previous == null) {
-                upsert(DesktopFlashTransfer(operation.id, operation.fileName, operation.peer?.label.orEmpty(), operation.totalBytes, operation.outgoing, file = sourceFile, textBody = body))
+                upsert(DesktopFlashTransfer(operation.id, operation.fileName, operation.peer?.label.orEmpty(), operation.totalBytes, operation.outgoing, file = sourceFile, textBody = body, peer = operation.peer))
             } else if (previous.busy) {
-                upsert(previous.copy(fileName = operation.fileName, peerLabel = operation.peer?.label.orEmpty(), totalBytes = operation.totalBytes, outgoing = operation.outgoing, file = previous.file ?: sourceFile, textBody = previous.textBody ?: body))
+                upsert(previous.copy(fileName = operation.fileName, peerLabel = operation.peer?.label ?: previous.peerLabel, peer = operation.peer ?: previous.peer, totalBytes = operation.totalBytes, outgoing = operation.outgoing, file = previous.file ?: sourceFile, textBody = previous.textBody ?: body))
             }
         }
         val justActivated = state.starting && latest.active
@@ -483,6 +512,7 @@ internal class DesktopFlashController(
         state = state.copy(
             session = latest.copy(approvals = approvals), starting = false,
             receiverSelection = if (ended) null else state.receiverSelection,
+            retainedDestination = if (ended) state.draftDestination else state.retainedDestination,
             statusText = when {
                 ended -> flashText("El tiempo de Flash terminó. Actívalo de nuevo cuando lo necesites.", "Flash expired. Turn it on again when needed.")
                 justActivated -> flashText("Flash activo durante 30 minutos. Actívalo también en el otro equipo.", "Flash is active for 30 minutes. Turn it on on the other device too.")
@@ -507,13 +537,15 @@ internal class DesktopFlashController(
 
     private fun listener(token: Long) = object : FlashListener {
         override fun onState(state: FlashState) {
+            if (!requests.isCurrent(token)) return
             state.operations.forEach { knownOperations[token to it.id] = it }
             dispatch(token) { applySnapshot(token, state) }
         }
 
         override fun onApproval(approval: FlashApproval) = dispatch(token) {
             // The matching onState already registered this exact request before this event.
-            state.transfers.firstOrNull { it.id == approval.operationId }?.let {
+            if (approval !in state.session.approvals) return@dispatch
+            state.transfers.firstOrNull { it.id == approval.operationId && it.busy }?.let {
                 upsert(it.copy(detailText = flashText("Compara el código de verificación en ambos equipos.", "Compare the verification code on both devices.")))
             }
         }
@@ -526,24 +558,25 @@ internal class DesktopFlashController(
             val known = knownOperations[token to received.operationId] ?: return
             val body = FlashText.readReceived(received.file)
             // Stop can win the UI race after publication. Preserve this known operation's result only.
-            dispatchResult {
+            dispatchResult(token) {
                 val previous = state.transfers.firstOrNull { it.id == received.operationId }
                     ?: DesktopFlashTransfer(received.operationId, received.file.name, received.peer.label, known.totalBytes, false)
-                upsert(previous.copy(fileName = received.file.name, file = received.file, phase = DesktopFlashPhase.COMPLETE, transferredBytes = known.totalBytes, detailText = if (body != null) flashText("Texto recibido y verificado.", "Text received and verified.") else flashText("Archivo recibido y verificado.", "File received and verified."), cancelling = false, textBody = body))
+                upsert(previous.copy(peer = received.peer, peerLabel = received.peer.label, fileName = received.file.name, file = received.file, phase = DesktopFlashPhase.COMPLETE, transferredBytes = known.totalBytes, detailText = if (body != null) flashText("Texto recibido y verificado.", "Text received and verified.") else flashText("Archivo recibido y verificado.", "File received and verified."), cancelling = false, textBody = body))
                 if (requests.isCurrent(token)) state = state.copy(statusText = if (body != null) flashText("Texto recibido y verificado.", "Text received and verified.") else flashText("Archivo recibido y verificado: ${received.file.name}", "File received and verified: ${received.file.name}"), error = false)
             }
         }
 
         override fun onCompleted(completed: FlashCompleted) {
             val known = knownOperations.remove(token to completed.operationId) ?: return
-            dispatchResult {
+            dispatchResult(token) {
                 val previous = state.transfers.firstOrNull { it.id == completed.operationId }
                     ?: DesktopFlashTransfer(completed.operationId, completed.fileName, completed.peer.label, known.totalBytes, completed.outgoing)
-                upsert(previous.copy(phase = DesktopFlashPhase.COMPLETE, transferredBytes = previous.totalBytes, detailText = if (completed.outgoing) flashText("Recepción confirmada por el otro equipo.", "Receipt confirmed by the other device.") else if (previous.textBody != null) flashText("Texto recibido y verificado.", "Text received and verified.") else flashText("Archivo recibido y verificado.", "File received and verified."), cancelling = false))
+                upsert(previous.copy(peer = completed.peer, peerLabel = completed.peer.label, phase = DesktopFlashPhase.COMPLETE, transferredBytes = previous.totalBytes, detailText = if (completed.outgoing) flashText("Recepción confirmada por el otro equipo.", "Receipt confirmed by the other device.") else if (previous.textBody != null) flashText("Texto recibido y verificado.", "Text received and verified.") else flashText("Archivo recibido y verificado.", "File received and verified."), cancelling = false))
                 if (requests.isCurrent(token)) {
                     val outgoingResult = completed.outgoing && known.batchId == activeOutgoingBatchId
                     val completedFile = if (outgoingResult) outgoingText?.file ?: outgoingFiles.getOrNull(known.fileIndex) else previous.file
-                    val sentText = if (outgoingResult) outgoingText?.body else null
+                    val sentText = outgoingText.takeIf { outgoingResult }
+                    val clearDraft = sentText != null && state.draftRevision == sentText.revision && state.textDraft == sentText.body
                     if (outgoingResult) {
                         outgoingBatchCompleted += 1
                     }
@@ -552,7 +585,8 @@ internal class DesktopFlashController(
                     if (outgoingResult && remaining == 0) resetOutgoingBatch()
                     state = state.copy(
                         selectedFiles = if (completed.outgoing) state.selectedFiles.filterNot { it == completedFile } else state.selectedFiles,
-                        textDraft = if (sentText != null && remaining == 0 && state.textDraft == sentText) "" else state.textDraft,
+                        textDraft = if (clearDraft) "" else state.textDraft,
+                        draftRevision = if (clearDraft) state.draftRevision + 1 else state.draftRevision,
                         statusText = when {
                             !completed.outgoing -> state.statusText
                             sentText != null -> flashText("Texto enviado. El otro equipo confirmó la recepción.", "Message sent. The other device confirmed receipt.")
@@ -572,18 +606,20 @@ internal class DesktopFlashController(
             error.operationId?.let { knownOperations.remove(token to it) }
             dispatch(token) {
             val received = state.transfers.firstOrNull { it.id == error.operationId && !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE && it.file != null }
+            if (received != null) upsert(received.copy(receiptUnconfirmed = true,
+                detailText = flashText("Recibido y verificado. No se pudo confirmar la entrega al emisor.", "Received and verified. Could not notify the sender.")))
             error.operationId?.let { id ->
                 state.transfers.firstOrNull { it.id == id }?.let {
                     if (it.phase != DesktopFlashPhase.COMPLETE) upsert(it.copy(
                         phase = if (error.code == "cancelled") DesktopFlashPhase.CANCELLED else DesktopFlashPhase.FAILED,
-                        detailText = flashFailureText(error.code), cancelling = false
+                        detailText = flashFailureText(error.code, it.textBody != null), cancelling = false
                     ))
                 }
             }
             val outgoingFailure = error.operationId != null && error.operationId == activeOutgoingOperationId
             if (outgoingFailure) resetOutgoingBatch()
             state = state.copy(
-                statusText = if (received != null) flashText("${if (received.textBody != null) "El texto" else received.fileName} se recibió y verificó. No se pudo confirmar el resultado al emisor.", "${if (received.textBody != null) "The text" else received.fileName} was received and verified. The sender could not be notified.") else flashFailureText(error.code),
+                statusText = if (received != null) flashText("${if (received.textBody != null) "El texto" else received.fileName} se recibió y verificó. No se pudo confirmar el resultado al emisor.", "${if (received.textBody != null) "The text" else received.fileName} was received and verified. The sender could not be notified.") else flashFailureText(error.code, state.transfers.any { it.id == error.operationId && it.textBody != null }),
                 error = received == null && error.code != "cancelled" && error.code != "rejected",
                 sendPending = if (outgoingFailure) false else state.sendPending,
                 batchSending = if (outgoingFailure) false else state.batchSending

@@ -34,7 +34,7 @@ import org.jetbrains.skia.EncodedImageFormat
 /**
  * Manual design tool, not a JUnit test. Renders the production composables in an offscreen scene.
  * No sockets, device discovery, production preferences, native windows, or OS input are used.
- * Run :pc:designPreview [-PpreviewScenario=all|empty|selected|selected-many|send-needs-input|
+ * Run :pc:designPreview [-PpreviewScenario=all|interactions|empty|selected|selected-many|send-needs-input|
  * receive-starting|receive-stopping|receive-expired|flash|flash-off|flash-empty|flash-no-receiver|
  * flash-ready|flash-text|flash-transfer|flash-error|flash-expired|flash-approvals].
  * Flash approval scenarios also accept flash-approval-single|send|receive|many individually.
@@ -47,6 +47,21 @@ object DesktopDesignPreview {
         val output = File(args.getOrElse(0) { ".local/design-review" }).absoluteFile
         check(output.isDirectory || output.mkdirs()) { "Cannot create design preview output" }
         val requested = args.getOrElse(1) { "all" }
+        if (requested == "interactions") {
+            // Measured in the production scene at density 1. Use capture mode to inspect
+            // intentional layout changes before updating interaction coordinates.
+            Locale.setDefault(Locale.forLanguageTag("es"))
+            DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run"))
+            val points = listOf(
+                "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,381],"reply":[1042,381],"receiverChoice":[415,356],"copyText":[375,301],"alternative":[402,402],"move":[762,494]}""",
+                "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,272],"viewText":[159,439],"reply":[679,442],"alternative":[205,321],"move":[590,403],"copyText":[198,212]}"""
+            )
+            for ((name, coordinates) in points) {
+                val file = File(output, "$name.json").apply { writeText(coordinates) }
+                DesktopFlashInteractionPreview.main(arrayOf(File(output, name).path, file.path, "run"))
+            }
+            return
+        }
         val requestedLocale = args.getOrElse(2) { "" }
         require(requestedLocale in listOf("", "es", "en"))
         if (requestedLocale.isNotBlank()) Locale.setDefault(Locale.forLanguageTag(requestedLocale))
@@ -59,7 +74,8 @@ object DesktopDesignPreview {
             "receive-starting", "receive-stopping", "receive-expired", "flash-off", "flash-empty", "flash-no-receiver",
             "flash-ready", "flash-text", "flash-message", "flash-details", "flash-transfer", "flash-error", "flash-expired",
             "flash-approval-single", "flash-approval-send", "flash-approval-receive", "flash-approval-many",
-            "channel-receiver-off", "channel-text-only", "channel-ready", "channel-queued", "channel-close"
+            "channel-receiver-off", "channel-text-only", "channel-ready", "channel-queued", "channel-close",
+            "direct", "direct-offline", "direct-overflow", "settings"
         )
         require(choices.all { it in listOf("all", "files-dialog", "flash", "flash-approvals", "channel") || it in scenarios }) { "Unknown preview scenario: $requested" }
         val fixtures = createFixtures(output)
@@ -118,7 +134,7 @@ object DesktopDesignPreview {
                     checkNotNull(flashTransport).expire()
                     awaitState(controller, "expired session") { !session.active }
                 }
-                val sizes = if (scenario.startsWith("channel-")) listOf(1160 to 1180, 800 to 1180)
+                val sizes = if (scenario.startsWith("channel-")) listOf(1160 to 800, 800 to 620)
                     else listOf(1160 to 800, 800 to 620)
                 for ((width, height) in sizes) {
                     val state = workspaceFixture(fixtures, scenario)
@@ -208,12 +224,13 @@ object DesktopDesignPreview {
                     state = state.copy(flashActive = controller.state.session.active),
                     actions = previewActions(),
                     chatContent = { openReceive ->
-                        if (scenario.startsWith("channel-")) channelFixture(scenario, state, openReceive)
+                        if (scenario.startsWith("channel-") || scenario.startsWith("direct")) channelFixture(scenario, state, openReceive)
                     },
                     activityContent = {},
                     initialTab = when {
                         scenario.startsWith("receive-") -> WorkspaceTab.RECEIVE
-                        scenario.startsWith("channel-") -> WorkspaceTab.CHAT
+                        scenario.startsWith("channel-") || scenario.startsWith("direct") -> WorkspaceTab.CHAT
+                    scenario == "settings" -> WorkspaceTab.SETTINGS
                         else -> WorkspaceTab.SHARE
                     },
                     flashVisible = scenario.startsWith("flash-"),
@@ -227,7 +244,7 @@ object DesktopDesignPreview {
                     }
                 )
                 if (scenario == "flash-details") FlashSessionDialog(controller.state, "Laptop 1", listOf("192.0.2.10"), {}, {})
-                if (scenario == "files-dialog") DesktopSelectedFilesDialog(state.filePaths.map(::File), onDismiss = {})
+                if (scenario == "files-dialog") DesktopSelectedFilesDialog(state.filePaths.map(::File), inspection = state.selectedFilesInspection, onDismiss = {})
                 if (scenario.startsWith("flash-approval-")) {
                     DesktopFlashApprovalDialog(approvalFixture(scenario), count = 1, now = 1_000L, decide = {})
                 }
@@ -259,16 +276,28 @@ object DesktopDesignPreview {
                 message = "\u2063QCT\u2063{\"kind\":\"file_offer\",\"scope\":\"GLOBAL_LAN\",\"offer_id\":\"$id\",\"file_name\":\"Documento ${index + 1}.txt\",\"file_size_bytes\":1024,\"sender_id\":\"preview-peer\",\"sender_label\":\"Android 02\",\"sender_ip\":\"192.0.2.20\",\"created_at_ms\":1000}"
             )
         } else emptyList()
+        val direct = scenario.startsWith("direct")
+        val mode = if (direct) DesktopChatScope.DIRECT else DesktopChatScope.GLOBAL_LAN
+        val peer = state.peers.first()
+        val sample = if (direct) listOf(
+            DesktopChatEntry("10:02", mode, DesktopChatDirection.INCOMING, peer.label, peer.ip, "Hola, ¿tienes el informe de ayer?", peerId = peer.id),
+            DesktopChatEntry("10:04", mode, DesktopChatDirection.OUTGOING, peer.label, peer.ip, "Sí, lo revisamos a las 11.", peerId = peer.id),
+            DesktopChatEntry("10:05", mode, DesktopChatDirection.INCOMING, peer.label, peer.ip, "Perfecto. Llevo los datos.", peerId = peer.id)
+        ) else offerMessages
         Column {
-            Text("Canal Wi-Fi", style = MaterialTheme.typography.h6)
+            DesktopChatTabs(mode, emptyMap(), !direct, {}, {}, {})
             DesktopChatScopeContent(
-                scope = DesktopChatScope.GLOBAL_LAN,
-                lanPeers = state.peers.map { it.copy(globalLanJoined = true) },
-                selectedDirectPeerIp = null, onSelectDirectPeer = {}, globalLanJoined = true,
-                draft = if (queued) "" else "Notas para la próxima reunión.", onDraftChange = {},
+                scope = mode,
+                lanPeers = state.peers.map { it.copy(globalLanJoined = !direct, sessionActive = scenario != "direct-offline") },
+                selectedDirectPeer = peer.takeIf { direct }, onSelectDirectPeer = {}, globalLanJoined = !direct,
+                draft = when (scenario) {
+                    "channel-queued" -> ""
+                    "direct-overflow" -> "a".repeat(1999) + "🙂"
+                    else -> "Notas para la próxima reunión."
+                }, onDraftChange = {},
                 attachmentPath = if (scenario in listOf("channel-receiver-off", "channel-ready")) state.filePaths.first() else "",
-                onChooseAttachment = {}, onClearAttachment = {}, messages = offerMessages,
-                status = if (queued) "2 solicitudes del canal pendientes." else "Conversación del Canal Wi-Fi.",
+                onChooseAttachment = {}, onClearAttachment = {}, messages = sample,
+                status = if (direct) "El otro equipo confirmó la recepción." else if (queued) "2 solicitudes del canal pendientes." else "Conversación del Canal Wi-Fi.",
                 messagePhase = DesktopTaskPhase.IDLE, discoveryStatus = "1 equipo disponible.",
                 discoveryPhase = DesktopTaskPhase.IDLE, onRefreshLan = {}, onSend = {},
                 autoDownloadChannelFiles = queued, onAutoDownloadChannelFilesChange = {},
@@ -293,6 +322,7 @@ object DesktopDesignPreview {
             outputDirectory = PREVIEW_RECEIVED_DIRECTORY,
             host = if (selected) "192.0.2.20" else "",
             filePaths = if (selected) selectedFiles.map { it.absolutePath } else emptyList(),
+            selectedFilesInspection = if (selected) DesktopFilesInspection(selectedFiles, selectedFiles.map(::inspectDesktopSelectedFile)) else null,
             port = "8988", retries = "3", sessionMinutes = "30",
             localEndpoints = listOf(LocalNetworkEndpoint("LAN", "192.0.2.10", 0)),
             peers = if (selected) listOf(DesktopLanPeer("preview-peer", "Android 02", "192.0.2.20", true, true, false, 0L)) else emptyList(),
@@ -343,7 +373,7 @@ object DesktopDesignPreview {
         }
     }
 
-    private fun approvalFixture(scenario: String): FlashApproval {
+    internal fun approvalFixture(scenario: String): FlashApproval {
         val files = when (scenario) {
             "flash-approval-single" -> listOf(FlashOfferedFile(flashCopy("Notas de reunión.txt", "Meeting notes.txt"), 1024L * 1024))
             "flash-approval-many" -> List(128) { index ->

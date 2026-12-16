@@ -20,6 +20,43 @@ internal data class DesktopTransferEntry(
 internal fun mergeDesktopFileSelections(existing: List<File>, added: List<File>): List<File> =
     (existing + added).distinctBy { it.absoluteFile.normalize() }
 
+/** Only remove an attachment from the draft; the source on disk is never changed. */
+internal fun removeDesktopSelectedFile(files: List<File>, removed: File): List<File> =
+    files.filterNot { it.absoluteFile.normalize() == removed.absoluteFile.normalize() }
+
+/** A successful file transfer confirms reachability, not a new device identity or Canal state. */
+internal fun desktopPeerAfterFileSent(
+    peers: List<DesktopLanPeer>,
+    host: String,
+    nowMs: Long
+): DesktopLanPeer = peers.firstOrNull { it.ip == host }?.copy(
+    sessionActive = true, trustedByHost = true, lastSeenAtMs = nowMs
+) ?: DesktopLanPeer(host, host, host, true, true, false, nowMs)
+
+/** A manually entered host stays explicit. A chosen device is bound to its observed identity. */
+internal fun desktopDestinationIssue(host: String, selected: DesktopLanPeer?, peers: List<DesktopLanPeer>): String? {
+    if (host.isBlank()) return "Busca un equipo receptor o escribe su IP."
+    val id = selected?.let(::desktopConversationPeerId) ?: return null
+    val current = peers.firstOrNull { it.ip == host }
+    return when {
+        current != null && desktopConversationPeerId(current) != id ->
+            "La dirección ahora corresponde a otro equipo. Comprueba el destinatario y vuelve a elegirlo."
+        peers.any { desktopConversationPeerId(it) == id && it.ip != host } ->
+            "La dirección del equipo cambió. Vuelve a elegirlo."
+        current?.sessionActive != true -> "El equipo elegido no está disponible. Vuelve a buscarlo o escribe una dirección."
+        else -> null
+    }
+}
+
+internal fun desktopTransferDestination(peers: List<DesktopLanPeer>, host: String): String =
+    peers.firstOrNull { it.ip == host }?.label?.takeIf { it.isNotBlank() && it != host }
+        ?.let { "$it ($host)" } ?: host
+
+internal fun desktopFilePreparationStatus(file: File, index: Int, count: Int, destination: String): String {
+    val prefix = if (count > 1) "Archivo ${index + 1} de $count · " else ""
+    return "${prefix}Preparando ${file.name} y conectando con $destination…"
+}
+
 /** Keep the chosen destination visible when a discovered list is collapsed. */
 internal fun desktopVisiblePeers(
     peers: List<DesktopLanPeer>,
@@ -34,19 +71,31 @@ internal fun desktopVisiblePeers(
 
 internal data class DesktopSendFeedback(val status: String, val nextIssue: String? = null)
 
-/** A previous failure must not hide the current reason why retry is disabled. */
+internal enum class DesktopSendOutcome { COMPLETED, CANCELLED }
+
+/** Preserve the result while also explaining why another send is unavailable. */
 internal fun desktopSendFeedback(
     phase: DesktopTaskPhase,
     status: String,
-    issues: List<String>
+    issues: List<String>,
+    outcome: DesktopSendOutcome? = null
 ): DesktopSendFeedback {
     val busy = phase in listOf(DesktopTaskPhase.STARTING, DesktopTaskPhase.RUNNING, DesktopTaskPhase.STOPPING)
     val nextIssue = issues.firstOrNull()
     return when {
         busy -> DesktopSendFeedback(status)
-        phase == DesktopTaskPhase.ERROR -> DesktopSendFeedback(status, nextIssue?.takeUnless { it == status })
+        phase == DesktopTaskPhase.ERROR || outcome != null -> DesktopSendFeedback(status, nextIssue?.takeUnless { it == status })
         else -> DesktopSendFeedback(nextIssue ?: status)
     }
+}
+
+/** Storage failures opening a local attachment need source-file guidance, not a save folder. */
+internal fun actionableDesktopSendError(error: Throwable): String = when (error) {
+    is java.io.FileNotFoundException, is java.nio.file.NoSuchFileException ->
+        "No se pudo abrir uno de los archivos seleccionados. Comprueba que siga disponible y tengas permiso para leerlo, o quítalo de la selección."
+    is java.nio.file.AccessDeniedException ->
+        "No se puede leer uno de los archivos seleccionados. Revisa sus permisos o quítalo de la selección."
+    else -> actionableDesktopError(error)
 }
 
 internal class DesktopTransferCancellation {
@@ -108,8 +157,10 @@ internal fun actionableDesktopError(error: Throwable): String {
 internal fun desktopMessagesForPeer(
     messages: List<DesktopChatEntry>,
     scope: DesktopChatScope,
-    peerIp: String?
+    peerIp: String?,
+    peerId: String? = null
 ): List<DesktopChatEntry> = messages.filter { entry ->
     entry.scope == scope && (scope == DesktopChatScope.GLOBAL_LAN ||
-        (!peerIp.isNullOrBlank() && entry.peerAddress.split(',').any { it.trim() == peerIp }))
+        if (!peerId.isNullOrBlank()) entry.peerId == peerId
+        else entry.peerId == null && !peerIp.isNullOrBlank() && entry.peerAddress.split(',').any { it.trim() == peerIp })
 }

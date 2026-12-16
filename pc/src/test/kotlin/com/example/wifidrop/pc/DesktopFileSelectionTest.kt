@@ -40,4 +40,33 @@ class DesktopFileSelectionTest {
 
         assertEquals(listOf("photo.jpg", "report.pdf", "notes.txt"), accumulated.map(File::getName))
     }
+
+    @Test
+    fun removingOneAttachmentKeepsOtherFilesWithTheSameNameAndTheirOrder() {
+        val first = File("first/report.pdf")
+        val second = File("second/report.pdf")
+        val last = File("notes.txt")
+        val remaining = removeDesktopSelectedFile(listOf(first, second, last), File("first/../first/report.pdf"))
+
+        assertEquals(listOf(second, last), remaining)
+        assertEquals(listOf(second, last, first), mergeDesktopFileSelections(remaining, listOf(first)))
+    }
+
+    @Test
+    fun removingTheLastAttachmentDoesNotDeleteItsSource() {
+        val original = java.nio.file.Files.createTempFile("qetara-selection-", ".txt").toFile()
+        try {
+            original.writeText("Original que debe conservarse")
+            assertEquals(emptyList<File>(), removeDesktopSelectedFile(listOf(original), original.absoluteFile))
+            assertEquals("Original que debe conservarse", original.readText())
+        } finally {
+            original.delete()
+        }
+    }
+
+    @Test
+    fun windowsCaseDifferencesDoNotLeaveAnAttachmentBehind() {
+        assumeTrue(File("report.pdf") == File("REPORT.PDF"))
+        assertEquals(emptyList<File>(), removeDesktopSelectedFile(listOf(File("report.pdf")), File("REPORT.PDF")))
+    }
 }

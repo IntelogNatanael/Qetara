@@ -134,6 +134,52 @@ class DesktopReceiverTest {
     }
 
     @Test
+    fun delayedShutdownDoesNotAnnounceReadinessBeforeTheListenerHasStopped() {
+        val release = CountDownLatch(1)
+        val slow = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        val listener = thread(isDaemon = true) { release.await(5, TimeUnit.SECONDS) }
+        val stop = thread(isDaemon = true) {
+            awaitDesktopReceiverStop(listener, 10) { slow.countDown() }
+            done.countDown()
+        }
+        try {
+            assertTrue(slow.await(2, TimeUnit.SECONDS))
+            assertEquals(1L, done.count)
+            assertTrue(listener.isAlive)
+        } finally {
+            release.countDown()
+            stop.join(2_000)
+        }
+        assertFalse(listener.isAlive)
+        assertEquals(0L, done.count)
+    }
+
+    @Test
+    fun stopAllowsImmediateReuseAndPreventsAQueuedStartFromBindingAgain() = withReceiver { receiver ->
+        val identity = DesktopIdentityStore.getOrCreateNoiseIdentity(File(receiver.root, "identity"))
+        val config = ReceiverConfig("QETARA24", "927461", receiver.receiveDirectory, receiver.port, "Test", 60_000L, false, "repeat")
+        val stopped = PcReceiverServer(config, identity)
+        stopped.stop()
+        // The original listener still owns this port. A stale start must not attempt a bind.
+        stopped.runBlocking()
+        receiver.server.stop()
+        awaitDesktopReceiverStop(receiver.worker) {}
+        val ready = CountDownLatch(1)
+        val replacement = PcReceiverServer(config, identity, onReady = { ready.countDown() })
+        val worker = thread(isDaemon = true) { replacement.runBlocking() }
+        try {
+            assertTrue(ready.await(3, TimeUnit.SECONDS))
+            val payload = File(receiver.root, "after-restart.txt").apply { writeText("otra sesión") }
+            sendFileToPeer(payload, receiver.sender)
+            assertEquals(payload.readText(), File(receiver.receiveDirectory, payload.name).readText())
+        } finally {
+            replacement.stop()
+            awaitDesktopReceiverStop(worker) {}
+        }
+    }
+
+    @Test
     fun receiverStopsAfterRealSessionExpiry() = withReceiver(sessionDurationMs = 50L) { receiver ->
         receiver.worker.join(2500)
         assertFalse(receiver.worker.isAlive, "Receiver must close after the session deadline")
@@ -197,6 +243,7 @@ class DesktopReceiverTest {
         sendMessageToPeer(message, DesktopChatScope.DIRECT, receiver.sender)
         assertEquals(message, receiver.messages.single().message)
         assertEquals(DesktopChatScope.DIRECT, receiver.messages.single().scope)
+        assertEquals(receiver.sender.clientId, receiver.messages.single().peerId)
     }
 
     @Test
