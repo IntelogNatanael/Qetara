@@ -5,6 +5,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class DesktopFlashCopyTest {
     @Test
@@ -55,6 +56,18 @@ class DesktopFlashCopyTest {
         val addresses = labels.keys.toList() + listOf(wired, "192.168.4.4")
         assertEquals(listOf(wifi, wired), desktopFlashReceiveAddresses(addresses, labels))
         assertEquals(emptyList(), desktopFlashReceiveAddresses(addresses, emptyMap()))
+    }
+
+    @Test
+    fun storageRecoveryRefersToTheActualIncomingContent() {
+        val message = flashFailureText("storage_unavailable", message = true, incoming = true)
+        val file = flashFailureText("storage_unavailable", message = false, incoming = true)
+        assertTrue(message.spanish.contains("mensaje") && message.english.contains("message"))
+        assertTrue(file.spanish.contains("permisos") && file.english.contains("permission"))
+        for (copy in listOf(message, file)) {
+            assertTrue(copy.spanish.contains("espacio") && copy.english.contains("space"))
+            assertFalse(copy.spanish.contains("VPN") || copy.english.contains("VPN"))
+        }
     }
 
     @Test

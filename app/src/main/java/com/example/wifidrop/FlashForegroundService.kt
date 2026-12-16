@@ -760,7 +760,8 @@ internal fun flashOperationErrorText(
     isIncomingFlashTextOffer(operation) -> when (code) {
         "rejected" -> flashText(R.string.flash_text_incoming_rejected)
         "integrity_failed" -> flashText(R.string.flash_text_error_integrity)
-        "invalid_file", "storage_unavailable", "unconfirmed" -> flashText(R.string.flash_text_incoming_failed)
+        "storage_unavailable" -> flashText(R.string.flash_text_incoming_storage)
+        "invalid_file", "unconfirmed" -> flashText(R.string.flash_text_incoming_failed)
         else -> flashErrorText(code)
     }
     else -> flashErrorText(code)

@@ -378,6 +378,40 @@ class FlashEngineTest {
             assertEquals(sha256File(source), sha256File(saved))
         } }
     }
+    @Test fun localStorageProblemsAreDistinctFromSocketPolicyAndCancellation() {
+        for (cause in listOf(
+            java.nio.file.AccessDeniedException("inbox"), FileNotFoundException("inbox"),
+            IOException("no se pudo publicar el archivo verificado"), SecurityException("storage")
+        )) {
+            val problem = assertFailsWith<FlashFailure> { flashStorage { throw cause } }
+            assertSame(cause, problem.cause)
+            assertEquals("storage_unavailable", flashFailureCode(problem))
+        }
+        val full = assertFailsWith<FlashFailure> {
+            flashStorage { com.example.wifidrop.protocol.requireReceiveCapacity(21L, 0L, 20L) }
+        }
+        assertEquals("storage_unavailable", full.code)
+        for (cause in listOf(FlashFailure("expired"), FlashFailure("cancelled"), CancellationException(),
+            SocketException("Permission denied"), SocketTimeoutException(), IllegalArgumentException("invalid_file"))) {
+            assertSame(cause, assertFails { flashStorage { throw cause } })
+        }
+    }
+
+    @Test fun unavailableInboxDoesNotPublishOrConfirmAnIncomingTransfer() {
+        Fixture().use { a -> Fixture().use { b ->
+            val blocked = File(b.directory, ".flash-partial")
+            b.directory.mkdirs()
+            blocked.writeText("keep this file")
+            a.engine.send(a.source(size = 64), b.peer())
+            approveBoth(a, b)
+            a.idle(); b.idle()
+            assertEquals("storage_unavailable", assertNotNull(b.errors.poll(2, TimeUnit.SECONDS)).code)
+            assertTrue(b.received.isEmpty() && b.completed.isEmpty() && a.completed.isEmpty())
+            assertEquals("keep this file", blocked.readText())
+            assertEquals(listOf(blocked), b.directory.listFiles()!!.toList())
+        } }
+    }
+
     @Test fun modificationAfterApprovalMetadataFailsHashAndDoesNotPublish() {
         Fixture().use { a -> Fixture().use { b ->
             val source = a.source(size = 2000)

@@ -145,6 +145,8 @@ internal fun actionableDesktopError(error: Throwable): String {
             desktopCopy("El código o PIN no coincide. Copia la sesión del equipo receptor y vuelve a intentar.", "The code or PIN doesn’t match. Copy the session details from the receiving device and try again.")
         raw.contains("espacio insuficiente", ignoreCase = true) ->
             desktopCopy("No hay espacio suficiente en el equipo receptor. Libera espacio allí o elige otra carpeta antes de intentar de nuevo.", "The receiving device is low on space. Free up space there or choose another folder and try again.")
+        raw == "no se pudo publicar el archivo verificado" || raw == "destino reservado modificado" ->
+            desktopCopy("No se pudo guardar el archivo. Comprueba si está abierto y si puedes escribir en la carpeta de recepción.", "Could not save the file. Check whether it is open and whether you can write to the receiving folder.")
         error is java.nio.file.AccessDeniedException || raw.contains("denegado", ignoreCase = true) || raw.contains("Permission denied", ignoreCase = true) ->
             desktopCopy("No se puede acceder a esa carpeta. Elige una carpeta donde tengas permiso para guardar archivos.", "Cannot access this folder. Choose a folder you can save to.")
         raw.contains("canal_no_unido") -> desktopCopy("El equipo no se ha unido al Canal Wi-Fi. Actívalo allí y vuelve a intentar.", "The other device hasn’t joined the Wi-Fi channel. Join it there and try again.")

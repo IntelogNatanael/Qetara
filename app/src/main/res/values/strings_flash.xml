@@ -56,7 +56,8 @@
     <string name="flash_error_invalid_file">This file cannot be sent. Check that it is available and there is enough space.</string>
     <string name="flash_error_peer_changed">The other device’s Flash session no longer matches the one you selected. Search for it again and select it again.</string>
     <string name="flash_error_rejected">The request was rejected or the verification did not match. The file was not sent.</string>
-    <string name="flash_error_storage">Could not prepare the folder to receive the file. Check that this device’s storage is available and has enough space.</string>
+    <string name="flash_error_storage">Could not save the file. Check free space and access to the receiving folder.</string>
+    <string name="flash_text_incoming_storage">Could not save the message. Check free space on this device before asking the sender to try again.</string>
     <string name="flash_error_unconfirmed">Could not confirm delivery. Check whether the file arrived on the other device before sending it again.</string>
     <string name="flash_failed_title">Not completed</string>
     <string name="flash_file">File</string>

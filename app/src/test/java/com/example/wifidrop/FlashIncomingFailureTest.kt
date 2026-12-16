@@ -98,6 +98,10 @@ class FlashIncomingFailureTest : LocalizedResourcesTest() {
             else "The request was rejected or the verification did not match. The text was not received.",
                 results.getValue("rejected").detail)
             assertEquals(flashErrorText("cancelled").resolve(), results.getValue("cancelled").detail)
+            val storage = results.getValue("storage_unavailable").detail
+            assertEquals(flashText(R.string.flash_text_incoming_storage).resolve(), storage)
+            assertTrue(storage.contains(if (language == "es") "espacio libre" else "free space"))
+            assertFalse(storage.contains("VPN"))
         }
     }
 

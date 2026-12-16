@@ -56,7 +56,8 @@
     <string name="flash_error_invalid_file">No se puede enviar ese archivo. Comprueba que esté disponible y haya espacio.</string>
     <string name="flash_error_peer_changed">La sesión de Flash del otro equipo ya no coincide con la que elegiste. Búscalo de nuevo y vuelve a seleccionarlo.</string>
     <string name="flash_error_rejected">La solicitud fue rechazada o la verificación no coincidió. No se envió el archivo.</string>
-    <string name="flash_error_storage">No se pudo preparar la carpeta para recibir el archivo. Revisa que el almacenamiento de este equipo esté disponible y tenga espacio.</string>
+    <string name="flash_error_storage">No se pudo guardar el archivo. Comprueba el espacio libre y el acceso a la carpeta de recepción.</string>
+    <string name="flash_text_incoming_storage">No se pudo guardar el mensaje. Comprueba el espacio libre en este equipo antes de pedir que lo envíen de nuevo.</string>
     <string name="flash_error_unconfirmed">No se pudo confirmar la entrega. Comprueba en el otro equipo si el archivo llegó antes de volver a enviarlo.</string>
     <string name="flash_failed_title">No se completó</string>
     <string name="flash_file">Archivo</string>

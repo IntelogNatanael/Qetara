@@ -58,6 +58,17 @@ class DesktopTransferErrorTest {
         )) assertEquals(expected, actionableDesktopError(error))
     }
 
+    @Test fun localPublicationErrorsSuggestCheckingTheDestination() {
+        for (error in listOf(
+            IOException("no se pudo publicar el archivo verificado", AccessDeniedException("notes.txt")),
+            IOException("destino reservado modificado")
+        )) {
+            val message = actionableDesktopError(error)
+            assertTrue(message.contains("carpeta de recepción"))
+            assertFalse(message.contains("VPN") || message.contains("conexión") || message.contains("notes.txt"))
+        }
+    }
+
     @Test fun authenticationAndHostApprovalMessagesRemainUnchanged() {
         val authentication = "El código o PIN no coincide. Copia la sesión del equipo receptor y vuelve a intentar."
         for (error in listOf(

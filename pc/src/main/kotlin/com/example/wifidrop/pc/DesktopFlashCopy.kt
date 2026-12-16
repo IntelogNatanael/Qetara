@@ -51,7 +51,7 @@ internal fun flashFailureText(code: String, message: Boolean = false, incoming: 
     "peer_changed" -> flashText("La activación del otro equipo cambió. Vuelve a buscarlo.", "The other device's session changed. Search for it again.")
     "integrity_failed", "invalid_frame" -> if (message) flashText("El mensaje no superó la verificación.", "Message verification failed.") else flashText("El archivo no superó la verificación y no se guardó.", "The file failed verification and was not saved.")
     "storage_unavailable" -> if (message) flashText("No se pudo guardar el mensaje. Revisa el espacio y la carpeta de recepción.", "Could not save the message. Check the free space and receiving folder.")
-        else flashText("No se pudo guardar el archivo en la carpeta elegida.", "Could not save the file in the selected folder.")
+        else flashText("No se pudo guardar el archivo. Revisa el espacio libre y los permisos de la carpeta de recepción.", "Could not save the file. Check free space and permission to write to the receiving folder.")
     "incompatible" -> flashText("El otro equipo no usa una versión compatible de Flash.", "The other device is using an incompatible Flash version.")
     "unconfirmed" -> if (message) flashText("Entrega sin confirmar. Pregunta si llegó el mensaje antes de repetirlo.", "Delivery unconfirmed. Check whether the message arrived before sending again.")
         else flashText("Entrega sin confirmar. Comprueba si llegó el archivo antes de volver a enviarlo.", "Delivery unconfirmed. Check whether the file arrived before sending again.")

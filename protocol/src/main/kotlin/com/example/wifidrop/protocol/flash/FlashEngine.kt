@@ -561,17 +561,19 @@ class FlashEngine(
             val total = offered.bytes
             val expectedHash = offered.hash
             checkActive(current, op)
-            val directory = receiveDirectory.canonicalFile
-            check(directory.mkdirs() || directory.isDirectory) { "storage_unavailable" }
-            requireReceiveCapacity(total, 0, directory.usableSpace)
-            val stagingDir = File(directory, ".flash-partial")
-            require(stagingDir.canonicalFile.parentFile == directory) { "invalid_file" }
-            check(stagingDir.mkdirs() || stagingDir.isDirectory) { "storage_unavailable" }
-            val partial = File.createTempFile("flash-", ".part", stagingDir)
+            val directory = flashStorage { receiveDirectory.canonicalFile }
+            val partial = flashStorage {
+                check(directory.mkdirs() || directory.isDirectory) { "storage_unavailable" }
+                requireReceiveCapacity(total, 0, directory.usableSpace)
+                val stagingDir = File(directory, ".flash-partial")
+                require(stagingDir.canonicalFile.parentFile == directory) { "invalid_file" }
+                check(stagingDir.mkdirs() || stagingDir.isDirectory) { "storage_unavailable" }
+                File.createTempFile("flash-", ".part", stagingDir)
+            }
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
-                FileOutputStream(partial).use { destination ->
+                flashStorage { FileOutputStream(partial) }.use { destination ->
                     while (true) {
                         checkActive(current, op)
                         val frame = channel.read()
@@ -581,19 +583,20 @@ class FlashEngine(
                                 val count = requireValidFileChunk(total, received, frame.readInt())
                                 require(frame.available() == count) { "invalid_frame" }
                                 val bytes = ByteArray(count); frame.readFully(bytes)
-                                destination.write(bytes); digest.update(bytes); received += count
+                                flashStorage { destination.write(bytes) }
+                                digest.update(bytes); received += count
                                 progress(op, received)
                             }
                             else -> throw FlashFailure("invalid_frame")
                         }
                     }
-                    destination.flush(); destination.fd.sync()
+                    flashStorage { destination.flush(); destination.fd.sync() }
                 }
                 if (received != total || digest.digest().toHexLower() != expectedHash) throw FlashFailure("integrity_failed")
                 // Publication and Stop admission share one lock. Once published, cancellation never deletes the file.
                 val published = flashPublishAndNotify(events, lock, publish = {
                     checkActive(current, op)
-                    publishReceivedFile(partial, directory, name) { checkActive(current, op) }
+                    flashStorage { publishReceivedFile(partial, directory, name) { checkActive(current, op) } }
                 }, received = { saved ->
                     event { listener.onReceived(FlashReceived(op.info.id, remote, saved)) }
                 })
@@ -641,6 +644,19 @@ class FlashEngine(
 }
 
 internal class FlashFailure(val code: String) : IOException(code)
+
+// Wrap only the receiver's local disk operations. A socket read and the final
+// acknowledgement can also throw IOException, with very different recovery steps.
+internal inline fun <T> flashStorage(block: () -> T): T = try {
+    block()
+} catch (error: Exception) {
+    when (error) {
+        is FlashFailure, is CancellationException, is InterruptedIOException, is SocketException -> throw error
+        is IOException, is SecurityException, is IllegalStateException ->
+            throw FlashFailure("storage_unavailable").apply { initCause(error) }
+        else -> throw error
+    }
+}
 
 internal fun flashFailureCode(error: Exception, discovery: Boolean = false): String {
     localNetworkIssue(error)?.let { return it.code }
