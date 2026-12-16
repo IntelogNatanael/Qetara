@@ -50,7 +50,10 @@ internal data class FlashAndroidResult(
     val confirmationIssue: Boolean = false,
     val textBody: String? = null,
     // An offered text can fail before any verified body exists; this is not a receipt.
-    val isTextMessage: Boolean = textBody != null
+    val isTextMessage: Boolean = textBody != null,
+    val peer: FlashPeer? = null,
+    val outgoing: Boolean = kind == FlashResultKind.DELIVERED,
+    val occurredAtMs: Long = System.currentTimeMillis()
 ) {
     val detail: String get() = detailText.resolve()
     val labelText: FlashText get() = when {
@@ -71,12 +74,15 @@ internal data class FlashAndroidState(
     val statusText: FlashText = flashText(R.string.flash_off),
     val importing: Boolean = false,
     val textDraft: String = "",
+    val draftRevision: Long = 0,
+    val confirmedOperationId: String? = null,
     val sendingText: Boolean = false,
     val selectedFiles: List<File> = emptyList(),
     val selectedPeer: FlashPeer? = null,
     val progress: Map<String, FlashProgress> = emptyMap(),
     val results: List<FlashAndroidResult> = emptyList(),
     val localAddresses: List<String> = emptyList(),
+    val vpnActive: Boolean = false,
     val deviceLabel: String = "Android"
 ) {
     val status: String get() = statusText.resolve()
@@ -120,12 +126,32 @@ internal class FlashAndroidSessionFence {
     @Synchronized fun accepts(ticket: Long): Boolean = active && ticket == generation
 }
 
+internal fun FlashPeer.sameDestination(other: FlashPeer?): Boolean =
+    other != null && id == other.id && address == other.address && port == other.port
+
+internal fun List<FlashAndroidResult>.forDestination(peer: FlashPeer?): List<FlashAndroidResult> =
+    if (peer == null) this else filter { peer.sameDestination(it.peer) }
+
+internal fun FlashAndroidState.needsDestinationConfirmation(next: FlashPeer): Boolean =
+    selectedPeer != null && !next.sameDestination(selectedPeer) &&
+        (textDraft.isNotEmpty() || selectedFiles.isNotEmpty())
+
+internal fun FlashAndroidState.selectFlashDestination(
+    peer: FlashPeer, nowMs: Long, confirmedChange: Boolean
+): FlashAndroidState {
+    val snapshot = engine ?: return this
+    if (!active || sendingText || importing || snapshot.operations.isNotEmpty() || snapshot.approvals.isNotEmpty() ||
+        (needsDestinationConfirmation(peer) && !confirmedChange)) return this
+    val live = resolveSelectedFlashPeer(peer, snapshot.peers, nowMs)
+        ?: return copy(statusText = flashText(R.string.flash_selected_device_unavailable))
+    return copy(selectedPeer = live, statusText = flashText(R.string.flash_active))
+}
+
 internal fun resolveSelectedFlashPeer(
     selection: FlashPeer?, peers: List<FlashPeer>, nowMs: Long
 ): FlashPeer? = selection?.let { selected ->
     peers.firstOrNull {
-        it.id == selected.id && it.address == selected.address && it.port == selected.port &&
-            it.expiresAtMs > nowMs
+        it.sameDestination(selected) && it.expiresAtMs > nowMs
     }
 }
 
@@ -136,7 +162,8 @@ internal fun canAnswerFlashApproval(
 /** A later batch failure cannot undo a verified local receipt or a confirmed remote delivery. */
 internal fun recordFlashFailure(
     results: List<FlashAndroidResult>, operationId: String, fileName: String, message: FlashText, cancelled: Boolean,
-    textBody: String? = null, isTextMessage: Boolean = textBody != null
+    textBody: String? = null, isTextMessage: Boolean = textBody != null,
+    peer: FlashPeer? = null, outgoing: Boolean = textBody != null
 ): List<FlashAndroidResult> {
     if (results.any { it.id == operationId && it.kind == FlashResultKind.DELIVERED }) return results
     val received = results.firstOrNull { it.id == operationId && it.kind == FlashResultKind.RECEIVED }
@@ -147,7 +174,7 @@ internal fun recordFlashFailure(
     }
     val result = FlashAndroidResult(operationId, fileName,
         if (cancelled) FlashResultKind.CANCELLED else FlashResultKind.FAILED, message,
-        textBody = textBody, isTextMessage = isTextMessage)
+        textBody = textBody, isTextMessage = isTextMessage, peer = peer, outgoing = outgoing)
     return (listOf(result) + results.filterNot { it.id == operationId }).take(20)
 }
 
@@ -156,8 +183,11 @@ internal fun recordFlashFailure(
     textBody: String? = null, isTextMessage: Boolean = textBody != null
 ): List<FlashAndroidResult> = recordFlashFailure(results, operationId, fileName, FlashText(literal = message), cancelled, textBody, isTextMessage)
 
-/** A receipt may only consume the draft that was sent, never edits made while awaiting the ACK. */
-internal fun FlashAndroidState.completeTextDraft(sentBody: String): FlashAndroidState = copy(
-    sendingText = false,
-    textDraft = if (textDraft == sentBody) "" else textDraft
-)
+internal fun FlashAndroidState.editDraft(text: String): FlashAndroidState =
+    if (textDraft == text) this else copy(textDraft = text, draftRevision = draftRevision + 1)
+
+/** A later edit can be byte-for-byte identical to the draft awaiting confirmation. */
+internal fun FlashAndroidState.completeTextDraft(sentBody: String, sentRevision: Long): FlashAndroidState {
+    val updated = if (draftRevision == sentRevision && textDraft == sentBody) editDraft("") else this
+    return updated.copy(sendingText = false)
+}

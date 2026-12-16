@@ -83,6 +83,30 @@ class FlashEngineTest {
         } }
     }
 
+    @Test fun aVerifiedReceiptOffersAReplyRouteButTheReplyRequiresFreshApproval() {
+        val udpPort = DatagramSocket(0).use { it.localPort }
+        Fixture().use { a -> Fixture(discoveryPort = udpPort).use { b ->
+            a.engine.send(FlashText.createFile(a.root, "Hola"), b.peer())
+            val first = a.approval()
+            val other = b.approval()
+            assertTrue(b.engine.snapshot().peers.isEmpty())
+            assertEquals(first.verificationCode, other.verificationCode)
+            assertTrue(b.engine.approve(other.requestId, true))
+            assertTrue(b.engine.snapshot().peers.isEmpty())
+            assertTrue(a.engine.approve(first.requestId, true))
+            a.success(); b.success(); a.idle(); b.idle()
+            val reply = b.engine.snapshot().peers.single()
+            assertEquals(a.state.localId, reply.id)
+            assertEquals(a.state.port, reply.port)
+            assertEquals("127.0.0.1", reply.address)
+            b.engine.send(FlashText.createFile(b.root, "Respuesta"), reply)
+            val (next, _) = approveBoth(b, a)
+            assertNotEquals(first.verificationCode, next.verificationCode)
+            a.success(); b.success()
+            assertEquals("Respuesta", FlashText.readReceived(a.received.remove().file))
+        } }
+    }
+
     @Test fun bothUsersMustApproveBeforeBytesAreWrittenAndEachFileGetsAFreshCode() {
         Fixture().use { a -> Fixture().use { b ->
             val source = a.source()

@@ -42,7 +42,7 @@ class WifiLanPolicyTest {
             WifiLanNetwork("tun0", listOf("10.8.0.1"), wifi = true, vpn = true),
             WifiLanNetwork("rmnet_data0", listOf("10.20.30.40"), wifi = true, cellular = true)
         )
-        assertEquals(WifiLanSnapshot(false, null), selectWifiLanSnapshot(candidates, emptyList(), emptySet()))
+        assertEquals(WifiLanSnapshot(false, null, vpnActive = true), selectWifiLanSnapshot(candidates, emptyList(), emptySet()))
     }
 
     @Test
@@ -50,9 +50,18 @@ class WifiLanPolicyTest {
         val vpn = WifiLanNetwork("tun0", listOf("10.8.0.1"), wifi = true, vpn = true, isDefault = true)
         val wifi = WifiLanNetwork("wlan0", listOf("192.168.1.20"), wifi = true)
         assertEquals(
-            WifiLanSnapshot(true, "192.168.1.20"),
+            WifiLanSnapshot(true, "192.168.1.20", vpnActive = true),
             selectWifiLanSnapshot(listOf(vpn, wifi), emptyList(), emptySet())
         )
+    }
+
+    @Test
+    fun hotspotRetainsVpnWarningAndDisconnectingVpnClearsIt() {
+        val vpn = WifiLanNetwork(null, emptyList(), wifi = false, vpn = true)
+        assertEquals(WifiLanSnapshot(true, "10.144.145.254", vpnActive = true),
+            selectWifiLanSnapshot(listOf(vpn), listOf(hotspot), setOf("wlan1")))
+        assertEquals(WifiLanSnapshot(true, "10.144.145.254"),
+            selectWifiLanSnapshot(emptyList(), listOf(hotspot), setOf("wlan1")))
     }
 
     @Test

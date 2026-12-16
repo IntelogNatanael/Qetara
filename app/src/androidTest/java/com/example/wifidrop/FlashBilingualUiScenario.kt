@@ -107,7 +107,8 @@ internal class FlashBilingualUiScenario(
                         ui.capture(activity, output, "$name-files-end")
                         checks += "${name}_five_exact_file_labels_last_filename_suffix_reachable"
                     } else {
-                        ui.scrollTo(appString(R.string.flash_text_message))
+                        val size = appQuantityString(R.plurals.flash_size_bytes, approval.totalBytes.toInt(), approval.totalBytes)
+                        ui.scrollTo(appString(R.string.flash_text_with_size, size))
                         check(ui.nodes().none { it.isVisibleToUser && it.text?.contains(TEXT_FILE) == true }) {
                             "Reserved transport filename leaked into the text approval"
                         }

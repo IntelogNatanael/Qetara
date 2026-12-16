@@ -5,11 +5,14 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import com.example.wifidrop.protocol.flash.FLASH_PORT
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.net.BindException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 
 /**
@@ -68,7 +71,9 @@ internal class FlashTextServiceSocketScenario(
                                     "APPROVE" -> {
                                         val approval = checkNotNull(FlashAndroidRuntime.state.value.engine).approvals.single { it.requestId == args[0] }
                                         check(approval.verificationCode == args[1]) { "Bilateral verification codes differ" }
-                                        FlashForegroundService.approve(approval.requestId, args[2].toBooleanStrict())
+                                        val accept = args[2].toBooleanStrict()
+                                        FlashForegroundService.approve(approval.requestId, accept)
+                                        if (accept) check(FlashAndroidRuntime.state.value.confirmedOperationId == approval.operationId)
                                     }
                                     "STATE" -> {
                                         val state = FlashAndroidRuntime.state.value
@@ -98,6 +103,10 @@ internal class FlashTextServiceSocketScenario(
                                         check(!state.sendingText && state.engine?.operations?.isEmpty() == true)
                                         check(state.results.any { it.kind == FlashResultKind.RECEIVED && it.textBody != null })
                                         check(state.results.any { it.kind == FlashResultKind.DELIVERED && it.textBody != null })
+                                        check(state.confirmedOperationId == null)
+                                        check(state.results.filter { it.textBody != null }.all { result ->
+                                            result.peer != null && result.outgoing == (result.kind != FlashResultKind.RECEIVED)
+                                        })
                                         result.putInt("texts_received", state.results.count { it.kind == FlashResultKind.RECEIVED && it.textBody != null })
                                         result.putInt("texts_delivered", state.results.count { it.kind == FlashResultKind.DELIVERED && it.textBody != null })
                                     }
@@ -118,6 +127,25 @@ internal class FlashTextServiceSocketScenario(
                     }
                 }
             }
+            // Restart immediately after the real transfers, while accepted sockets may
+            // still be in TIME_WAIT. A fresh identity must not inherit any conversation.
+            val previousId = checkNotNull(FlashAndroidRuntime.state.value.engine).localId
+            onMain { FlashForegroundService.deactivate() }
+            await("service stopped after exchange") { FlashAndroidRuntime.state.value.phase == FlashAndroidPhase.OFF }
+            onMain { FlashForegroundService.activate(context, "Qetara Android text QA") }
+            await("immediate restart after exchange") { FlashAndroidRuntime.state.value.active }
+            val restarted = FlashAndroidRuntime.state.value
+            val session = checkNotNull(restarted.engine)
+            check(session.port == FLASH_PORT && session.localId.isNotBlank() && session.localId != previousId)
+            check(session.approvals.isEmpty() && restarted.confirmedOperationId == null && restarted.selectedPeer == null)
+            check(restarted.results.none { it.isTextMessage })
+            // Reopening a closed port must never allow a second live listener.
+            ServerSocket().use { other ->
+                other.reuseAddress = true
+                val failure = runCatching { other.bind(InetSocketAddress(FLASH_PORT)) }.exceptionOrNull()
+                check(failure is BindException) { "Expected exclusive TCP listener, got $failure" }
+            }
+            result.putBoolean("immediate_restart_exclusive_new_session", true)
             result.putString("result", "PASS")
             result.putString("transport", "Production Android FlashForegroundService <-> JVM controller; real Noise TCP; bilateral approvals")
         } catch (failure: Throwable) {

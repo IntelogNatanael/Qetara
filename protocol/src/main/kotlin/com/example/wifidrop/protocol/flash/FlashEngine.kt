@@ -50,7 +50,7 @@ class FlashEngine(
             session?.let { if (System.currentTimeMillis() < it.expires && System.nanoTime() < it.deadlineNanos) return snapshotLocked() else error("expired") }
             val server = ServerSocket()
             try {
-                server.reuseAddress = false
+                server.reuseAddress = config.reuseClosedTcpAddress
                 val bind = config.bindAddress?.let { InetAddress.getByName(requireFlashAddress(it)) }
                 server.bind(InetSocketAddress(bind, config.port), 4)
                 val dh = Noise.createDH("25519")
@@ -58,7 +58,9 @@ class FlashEngine(
                 val next = Session(UUID.randomUUID().toString(), key, System.currentTimeMillis() + config.lifetimeMs, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.lifetimeMs), server)
                 try {
                     if (config.discoveryEnabled) next.discovery = FlashDiscovery(config.discoveryPort,
-                        ownPeer = { ownPeer(next) }, onPeer = { rememberPeer(next, it) }, isActive = { isActive(next) })
+                        ownPeer = { ownPeer(next) }, onPeer = { rememberPeer(next, it) }, isActive = { isActive(next) },
+                        broadcastAddresses = config.discoveryBroadcastAddresses ?: ::defaultFlashBroadcastAddresses,
+                        onFailure = { if (isActive(next)) reportError(null, FlashFailure("discovery_failed"), discovery = true) })
                     session = next
                     next.timer.schedule({ deactivate(next, "expired") }, config.lifetimeMs, TimeUnit.MILLISECONDS)
                     next.timer.scheduleAtFixedRate({
@@ -96,10 +98,11 @@ class FlashEngine(
         if (!isActive(current)) throw FlashFailure(if (System.currentTimeMillis() >= current.expires || System.nanoTime() >= current.deadlineNanos) "expired" else "cancelled")
     }
     private fun ownPeer(current: Session) = FlashPeer(current.id, label, "", current.server.localPort, current.expires)
-    private fun rememberPeer(current: Session, peer: FlashPeer) {
+    private fun rememberPeer(current: Session, peer: FlashPeer, onlyIfAbsent: Boolean = false) {
         synchronized(lock) {
             if (session !== current || peer.id == current.id || peer.expiresAtMs <= System.currentTimeMillis()) return
             current.peers.entries.removeAll { it.value.expiresAtMs <= System.currentTimeMillis() }
+            if (onlyIfAbsent && peer.id in current.peers) return
             if (current.peers.size >= 64 && peer.id !in current.peers) current.peers.remove(current.peers.keys.first())
             current.peers[peer.id] = peer
         }
@@ -468,6 +471,10 @@ class FlashEngine(
                 })
                 // A lost ACK cannot undo a verified local delivery; sender reports unconfirmed and never auto-retries.
                 channel.write { it.writeInt(FLASH_ACK); it.writeBoolean(true) }
+                // The receiver may have started discovery before the sender was active.
+                // Offer a return address after approval and verification, never a grant to send.
+                // Keep an existing route (including explicit port forwards) unchanged.
+                if (config.discoveryEnabled && op.info.fileIndex == 0) rememberPeer(current, remote, onlyIfAbsent = true)
                 event { listener.onCompleted(FlashCompleted(op.info.id, remote, published.name, false)) }
             } finally { partial.delete() }
     }

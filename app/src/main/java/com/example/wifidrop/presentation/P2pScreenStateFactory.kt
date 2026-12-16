@@ -75,7 +75,8 @@ data class P2pScreenStateInput(
     val globalLanJoined: Boolean,
     val favoriteSuggestion: P2pFavoriteSuggestionState,
     val uxPreferences: UxPreferences,
-    val targets: P2pScreenTargetsState
+    val targets: P2pScreenTargetsState,
+    val vpnActive: Boolean = false
 )
 
 fun buildP2pScreenState(input: P2pScreenStateInput): P2pScreenState {
@@ -89,6 +90,7 @@ fun buildP2pScreenState(input: P2pScreenStateInput): P2pScreenState {
         lanLocalIp = input.lanLocalIp,
         lanScanStatus = localizePresentationStatus(input.lanScanStatus),
         lanScanning = input.lanScanning,
+        vpnActive = input.vpnActive,
         statusMessage = localizeRuntimeStatus(input.wifiState.statusMessage),
         quickHint = buildQuickHint(
             permissionGranted = input.permissionGranted,

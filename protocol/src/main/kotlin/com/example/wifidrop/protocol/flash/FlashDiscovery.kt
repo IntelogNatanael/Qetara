@@ -7,7 +7,9 @@ import java.util.UUID
 /** Small, nonce-correlated UDP discovery. Runs only for the lifetime of an explicit Flash activation. */
 internal class FlashDiscovery(
     private val port: Int, private val ownPeer: () -> FlashPeer,
-    private val onPeer: (FlashPeer) -> Unit, private val isActive: () -> Boolean
+    private val onPeer: (FlashPeer) -> Unit, private val isActive: () -> Boolean,
+    private val broadcastAddresses: () -> List<String> = ::defaultFlashBroadcastAddresses,
+    private val onFailure: () -> Unit = {}
 ) : Closeable {
     private val socket = DatagramSocket(null).apply {
         try {
@@ -31,24 +33,19 @@ internal class FlashDiscovery(
         nonce = UUID.randomUUID().toString(); queryUntil = now + 10_000
         val bytes = packet { it.flashHeader(FLASH_DISCOVER); it.writeUTF(nonce) }
         Thread({
-            val targets = linkedSetOf("255.255.255.255")
-            runCatching {
-                val interfaces = NetworkInterface.getNetworkInterfaces()
-                while (interfaces.hasMoreElements()) {
-                    val network = interfaces.nextElement()
-                    if (network.isUp && !network.isLoopback) network.interfaceAddresses.mapNotNullTo(targets) { it.broadcast?.hostAddress }
-                }
-            }
-            targets.forEach { target ->
-                if (!closed && isActive()) runCatching { socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(target), port)) }
-            }
+            sendFlashDiscoveryBroadcasts(broadcastAddresses, { !closed && isActive() }, { target ->
+                socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(target), port))
+            }, onFailure)
         }, "qetara-flash-broadcast").apply { isDaemon = true; start() }
     }
     private fun receive() {
         val buffer = ByteArray(1024)
         while (!closed && isActive()) {
             val packet = DatagramPacket(buffer, buffer.size)
-            try { socket.receive(packet) } catch (_: IOException) { break }
+            try { socket.receive(packet) } catch (_: IOException) {
+                if (!closed && isActive()) onFailure()
+                break
+            }
             if (packet.length >= buffer.size || !isActive()) continue
             runCatching {
                 val address = requireFlashAddress(packet.address.hostAddress ?: "")
@@ -77,4 +74,33 @@ internal class FlashDiscovery(
     private fun packet(write: (DataOutputStream) -> Unit): ByteArray {
         val bytes = ByteArrayOutputStream(); DataOutputStream(bytes).use(write); return bytes.toByteArray()
     }
+}
+
+internal fun defaultFlashBroadcastAddresses(): List<String> {
+    val targets = linkedSetOf("255.255.255.255")
+    runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().forEach { network ->
+            runCatching {
+                if (network.isUp && !network.isLoopback && !network.isPointToPoint) {
+                    network.interfaceAddresses.mapNotNullTo(targets) { it.broadcast?.hostAddress }
+                }
+            }
+        }
+    }
+    return targets.toList()
+}
+
+/** A failed interface must not hide another successful send; silence is not proof of failure. */
+internal fun sendFlashDiscoveryBroadcasts(
+    targets: () -> List<String>, isActive: () -> Boolean,
+    send: (String) -> Unit, onFailure: () -> Unit
+) {
+    if (!isActive()) return
+    val destinations = runCatching { targets().distinct() }.getOrDefault(emptyList())
+    var sent = false
+    destinations.forEach { address ->
+        if (!isActive()) return
+        if (runCatching { send(address) }.isSuccess) sent = true
+    }
+    if (!sent && isActive()) onFailure()
 }

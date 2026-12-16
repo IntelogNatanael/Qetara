@@ -1,6 +1,8 @@
 package com.example.wifidrop
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,19 +11,17 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
@@ -128,13 +128,24 @@ internal fun FlashTextComposer(
       Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onChoosePeer, enabled = !busy,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.textButtonColors(
+                containerColor = if (selectedPeer != null) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (selectedPeer != null) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.primary
+            ),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
             Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(selectedPeer?.let { stringResource(R.string.flash_text_to_device, it.label) } ?: stringResource(R.string.flash_choose_receiver),
-                modifier = Modifier.weight(1f), textAlign = TextAlign.Start,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(selectedPeer?.let { stringResource(R.string.flash_text_to_device, it.label) }
+                    ?: stringResource(R.string.flash_choose_receiver), textAlign = TextAlign.Start,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (selectedPeer != null) Text(selectedPeer.destinationAddress(),
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (selectedPeer != null) Text(stringResource(R.string.flash_change_short), style = MaterialTheme.typography.labelMedium)
         }
         OutlinedTextField(
@@ -179,10 +190,10 @@ internal fun FlashTextComposer(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             // File preparation is independent of choosing a destination or starting a request.
-            IconButton(onClick = onChooseFiles, enabled = !busy, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.AttachFile, contentDescription = stringResource(R.string.flash_attach_files))
-            }
-            IconButton(onClick = {
+            val showLabels = !compact && !hasFiles && !hasText && !sendingText && !importing
+            FlashComposerTool(Icons.Rounded.AttachFile, stringResource(R.string.flash_attach_files),
+                showLabels, enabled = !busy, onClick = onChooseFiles)
+            FlashComposerTool(Icons.Rounded.ContentPaste, stringResource(R.string.flash_paste), showLabels) {
                 onPaste()?.let { pasted ->
                     val change = pasteFlashText(editing, pasted)
                     inputError = change.errorText
@@ -191,8 +202,6 @@ internal fun FlashTextComposer(
                         onDraftChange(change.value.text)
                     }
                 }
-            }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.flash_paste))
             }
             if (hasFiles) {
                 Button(onClick = onSendFiles, enabled = canSend,
@@ -223,6 +232,23 @@ internal fun FlashTextComposer(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
+    }
+}
+
+@Composable
+private fun FlashComposerTool(
+    icon: ImageVector, label: String, showLabel: Boolean, enabled: Boolean = true, onClick: () -> Unit
+) {
+    if (showLabel) {
+        TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label)
+        }
+    } else {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(icon, contentDescription = label)
+        }
     }
 }
 
@@ -275,65 +301,28 @@ private fun FlashIntroStep(number: String, text: String) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun FlashSessionSummary(
+internal fun FlashSessionDetails(
     deviceLabel: String,
     remaining: String,
-    transferring: Boolean,
-    awaitingApproval: Boolean,
-    showAddress: Boolean,
     addresses: List<String>,
-    onToggleAddress: () -> Unit,
-    onStop: () -> Unit,
-    status: String,
-    notice: String?,
-    onDismissNotice: () -> Unit,
+    vpnActive: Boolean,
     notificationsAllowed: Boolean,
     onAllowNotifications: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.flash_active_title), style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { heading() })
-                Text(stringResource(R.string.flash_time_remaining, remaining), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(deviceLabel, style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.flash_time_remaining, remaining), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.flash_this_device_address), style = MaterialTheme.typography.labelLarge)
+        Text(addresses.ifEmpty { listOf(stringResource(R.string.flash_unavailable)) }.joinToString(" · "),
+            style = MaterialTheme.typography.bodyLarge)
+        if (vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.flash_session_help), style = MaterialTheme.typography.bodyMedium)
+        if (!notificationsAllowed) {
+            Text(stringResource(R.string.flash_notifications_description), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onAllowNotifications, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.flash_allow_notifications))
             }
-            TextButton(onClick = onToggleAddress, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(if (showAddress) R.string.flash_hide_details else R.string.flash_details))
-            }
-        }
-        // A permanent status slot keeps transient progress and errors at the same location.
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(notice ?: status.ifBlank {
-                stringResource(when {
-                    awaitingApproval -> R.string.flash_verification_pending
-                    transferring -> R.string.flash_transfer_in_progress
-                    else -> R.string.flash_available_to_receive
-                })
-            }, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (notice != null) IconButton(onClick = onDismissNotice, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.flash_got_it))
-            }
-        }
-        if (showAddress) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(deviceLabel, style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.flash_this_device_address), style = MaterialTheme.typography.labelLarge)
-            Text(addresses.ifEmpty { listOf(stringResource(R.string.flash_unavailable)) }.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.flash_session_help),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!notificationsAllowed) {
-                Text(stringResource(R.string.flash_notifications_description), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onAllowNotifications, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.flash_allow_notifications))
-                }
-            }
-            TextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.flash_stop)) }
         }
     }
 }
@@ -352,7 +341,7 @@ internal fun FlashPeerChoice(peer: FlashPeer, selected: Boolean, enabled: Boolea
                 modifier = Modifier.clearAndSetSemantics {})
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(peer.label, style = MaterialTheme.typography.titleSmall)
-                Text(if (selected) stringResource(R.string.flash_selected_address, peer.address) else peer.address, style = MaterialTheme.typography.bodySmall,
+                Text(if (selected) stringResource(R.string.flash_selected_address, peer.destinationAddress()) else peer.destinationAddress(), style = MaterialTheme.typography.bodySmall,
                     color = if (selected) content else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -370,7 +359,7 @@ internal fun FlashCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun FlashFileSummary(name: String, size: String, showFullName: Boolean = false, modifier: Modifier = Modifier) {
+internal fun FlashFileSummary(name: String, size: String, modifier: Modifier = Modifier, showFullName: Boolean = false) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp)) {

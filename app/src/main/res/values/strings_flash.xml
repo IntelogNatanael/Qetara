@@ -14,7 +14,6 @@
     <string name="flash_allow_notifications">Allow notifications</string>
     <string name="flash_android_stopped">Android stopped Flash. You can turn it on again whenever you need it.</string>
     <string name="flash_available_duration">Available for 30 minutes</string>
-    <string name="flash_available_to_receive">Available to receive</string>
     <string name="flash_back_to_qetara">Back to Qetara</string>
     <string name="flash_batch_delivery_progress">Delivery %1$d of %2$d confirmed. Preparing the next file.</string>
     <string name="flash_batch_verification_help">Compare the code and accept once on each device for the entire batch.</string>
@@ -39,7 +38,6 @@
     <string name="flash_copy_failed">Could not save the copy. The original is still in Qetara.</string>
     <string name="flash_copy_saved">Copy saved to your chosen location.</string>
     <string name="flash_deactivate">Turn off</string>
-    <string name="flash_delivered_title">Delivery confirmed</string>
     <string name="flash_delivery_confirmed">Delivery confirmed by the other device.</string>
     <string name="flash_delivery_confirmed_detail">The other device confirmed that the file was received and verified.</string>
     <string name="flash_device_label">Device: %1$s</string>
@@ -49,7 +47,7 @@
     <string name="flash_error_batch_incompatible">The other device does not support one confirmation per batch. Update Qetara on both devices.</string>
     <string name="flash_error_busy">The other device is already handling a transfer. Wait and try again.</string>
     <string name="flash_error_cancelled">Transfer cancelled. You can try again whenever you like.</string>
-    <string name="flash_error_discovery">Could not search that address. Check the IP, the network and that Flash is active on the other device.</string>
+    <string name="flash_error_discovery">Could not search the local network. Check the connection, the address and that Flash is active on the other device.</string>
     <string name="flash_error_expired">The request or session expired. Turn on Flash and try again.</string>
     <string name="flash_error_generic">Could not complete the transfer. Check Flash and the other device’s connection.</string>
     <string name="flash_error_incompatible">The other device’s response is not compatible with Flash. Check the address and the Qetara versions on both devices.</string>
@@ -73,7 +71,7 @@
     <string name="flash_intro_description">Send and receive text and files with another device on the same Wi-Fi.</string>
     <string name="flash_intro_step_activate">Turn on Flash on both devices</string>
     <string name="flash_intro_step_choose">Choose the device and write text or add files</string>
-    <string name="flash_intro_step_verify">Compare the code and accept the batch on both devices</string>
+    <string name="flash_intro_step_verify">Compare the code and confirm each send on both devices</string>
     <string name="flash_intro_title">Share in a moment</string>
     <string name="flash_keep_device">Keep device</string>
     <string name="flash_keep_running">Keep Flash on</string>
@@ -103,7 +101,6 @@
     <string name="flash_progress_bytes">%1$s of %2$s</string>
     <string name="flash_received_copy">Received in Qetara. You can save a copy wherever you prefer.</string>
     <string name="flash_received_copy_unconfirmed">Received in Qetara. You can save a copy wherever you prefer. Could not confirm delivery to the other device.</string>
-    <string name="flash_received_title">File received</string>
     <string name="flash_received_unconfirmed">File received and verified. Could not confirm delivery to the other device.</string>
     <string name="flash_received_verified">File received and verified.</string>
     <string name="flash_received_verified_in_qetara">File verified and received in Qetara.</string>
@@ -152,7 +149,6 @@
     <string name="flash_transfer_in_progress">Transfer in progress</string>
     <string name="flash_unavailable">Unavailable</string>
     <string name="flash_verification_description">Verification: %1$s</string>
-    <string name="flash_verification_pending">Verification pending</string>
     <string name="flash_verify_before_receiving">Verify before receiving</string>
     <string name="flash_verify_before_sending">Verify before sending</string>
     <string name="flash_view_history">View history (%1$d)</string>
@@ -231,17 +227,14 @@
     <string name="flash_clipboard_empty">The clipboard has no text available to paste.</string>
     <string name="flash_sending_text_to">Sending text to %1$s</string>
     <string name="flash_receiving_text">Receiving text</string>
-    <string name="flash_text_delivered_title">Text sent · delivery confirmed</string>
-    <string name="flash_text_received_title">Text received</string>
     <string name="flash_text_clipboard_label">Flash text</string>
     <string name="flash_text_copied">Text copied.</string>
     <string name="flash_text_copy_failed">Could not copy the text. You can select it to copy it.</string>
     <string name="flash_copy">Copy</string>
     <string name="flash_view_text">View text</string>
     <string name="flash_details">Details</string>
-    <string name="flash_hide_details">Hide details</string>
     <string name="flash_remove_file">Remove %1$s</string>
-    <string name="flash_text_with_size">Text · %1$s</string>
+    <string name="flash_text_with_size">Flash message · %1$s</string>
     <string name="flash_text_message">Flash message</string>
     <string name="flash_text_confirm_each_send">Each send is confirmed with the other person.</string>
     <string name="flash_reject_unknown_text">If you are not expecting this text or the verification does not match, reject the request.</string>
@@ -269,4 +262,24 @@
         <item quantity="one">Send %1$d file</item>
         <item quantity="other">Send %1$d files</item>
     </plurals>
+    <string name="lan_vpn_help">VPN detected. If devices are missing, check whether your VPN allows local network access. Both devices need to be on the same Wi-Fi.</string>
+    <string name="flash_waiting_other">Confirmed here. Waiting for the other device…</string>
+    <string name="flash_nearby">Nearby devices</string>
+    <string name="flash_empty_chat">Send a message or attach a file. Compare the code on both devices for each send.</string>
+    <string name="flash_conversation_from">From %1$s</string>
+    <string name="flash_to_peer">You → %1$s</string>
+    <string name="flash_reply">Reply</string>
+    <string name="flash_other_results">View all (+%1$d)</string>
+    <string name="flash_only_peer">Only %1$s</string>
+    <string name="flash_latest">Jump to latest</string>
+    <string name="flash_confirm_destination">Switch to %1$s?</string>
+    <string name="flash_move_prepared">Your draft and any attachments for %1$s will be ready to send to %2$s. Nothing will be sent yet.</string>
+    <string name="flash_confirm_change">Switch recipient</string>
+    <string name="flash_short_delivered">Delivered</string>
+    <string name="flash_short_received">Received</string>
+    <string name="flash_not_delivered">Not confirmed</string>
+    <string name="flash_session_time">Flash · %1$s</string>
+    <string name="flash_other_arrival">From %1$s · View all</string>
+    <string name="flash_picker_offline">This device is no longer available. Find it again and check its address.</string>
+    <string name="flash_different_port">%1$s · Port %2$d</string>
 </resources>

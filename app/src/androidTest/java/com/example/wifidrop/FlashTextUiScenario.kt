@@ -83,6 +83,11 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
                     clipboardSaved = true
                 }
                 val attachment = File(directory, "archivo-qa.txt").apply { writeText("Adjunto sintético de interfaz.") }
+                assertConversation(host, peer, directory, checks)
+                instrumentation.runOnMainSync {
+                    FlashAndroidRuntime.update { it.copy(engine = checkNotNull(it.engine).copy(peers = listOf(peer)),
+                        vpnActive = false, results = emptyList()) }
+                }
                 assertFocusedComposer(host, peer, attachment, directory, checks, clipboard)
                 result.putString("result", "PASS")
                 return
@@ -126,16 +131,23 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             checks += "oversize_editor_change_rejected_draft_unchanged"
             ui.edit(SENT_TEXT)
 
-            // Both cards use the production copy action. Rendering fixture results does not claim delivery.
+            // Both messages use the production copy action. Rendering fixture results does not claim delivery.
             for ((kind, body) in listOf(FlashResultKind.DELIVERED to SENT_TEXT, FlashResultKind.RECEIVED to RECEIVED_TEXT)) {
                 instrumentation.runOnMainSync {
                     FlashAndroidRuntime.update { it.copy(results = listOf(FlashAndroidResult(
                         id = "qa-${kind.name}", fileName = "synthetic-text.txt", kind = kind,
-                        detailText = FlashText(literal = "Resultado sintético para comprobar la interfaz."), textBody = body))) }
+                        detailText = FlashText(literal = "Resultado sintético para comprobar la interfaz."), textBody = body, peer = peer))) }
                     clipboard.setPrimaryClip(ClipData.newPlainText("QA sentinel", "must change"))
                 }
-                ui.scrollTo(appString(R.string.flash_copy))
-                ui.click(appString(R.string.flash_copy))
+                // The Android clipboard overlay can temporarily take the accessibility root.
+                // Wait for this bubble, not the previous Copy button or the matching draft.
+                val copyLabel = appString(R.string.flash_copy)
+                ui.await("${kind.name} message and copy action visible", timeoutMs = 10_000) {
+                    val nodes = ui.nodes()
+                    nodes.any { it.isVisibleToUser && !it.isEditable && it.text?.toString() == body } &&
+                        nodes.any { it.isVisibleToUser && it.isEnabled && it.contentDescription?.toString() == copyLabel }
+                }
+                ui.click(copyLabel)
                 var copied: String? = null
                 var sensitive = false
                 ui.await("${kind.name} exact copy") {
@@ -249,7 +261,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         instrumentation.runOnMainSync {
             FlashAndroidRuntime.update { it.copy(textDraft = "", selectedFiles = emptyList(), results = listOf(
                 FlashAndroidResult("qa-long-text", "synthetic-text.txt", FlashResultKind.RECEIVED,
-                    flashText(R.string.flash_text_received_verified), textBody = LONG_TEXT))) }
+                    flashText(R.string.flash_text_received_verified), textBody = LONG_TEXT, peer = peer))) }
             clipboard.setPrimaryClip(ClipData.newPlainText("QA sentinel", "must change"))
         }
         render(host, 1f)
@@ -321,6 +333,74 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         checks += "file_retry_clears_copy_notice_without_requiring_a_changed_status"
     }
 
+    private fun assertConversation(
+        host: FlashActivity, first: FlashPeer, directory: File, checks: MutableList<String>
+    ) {
+        val other = first.copy(id = "qa-other", address = "192.0.2.21")
+        val question = if (spanish) "¿Nos vemos a las cuatro?" else "Shall we meet at four?"
+        val answer = if (spanish) "Sí, llevo los apuntes." else "Yes, I’ll bring the notes."
+        val third = if (spanish) "Te espero en la biblioteca." else "I’ll wait for you at the library."
+        val unrelated = if (spanish) "¿Ya saliste?" else "Are you on your way?"
+        val now = System.currentTimeMillis()
+        fun message(id: String, text: String, peer: FlashPeer, sent: Boolean, minutesAgo: Int) = FlashAndroidResult(
+            id, "message.txt", if (sent) FlashResultKind.DELIVERED else FlashResultKind.RECEIVED,
+            flashText(if (sent) R.string.flash_text_delivery_confirmed_detail else R.string.flash_text_received_verified),
+            textBody = text, peer = peer, occurredAtMs = now - minutesAgo * 60_000L
+        )
+        val entries = listOf(message("third", third, first, false, 1),
+            message("answer", answer, first, true, 2), message("question", question, first, false, 3))
+        instrumentation.runOnMainSync {
+            FlashAndroidRuntime.update { it.copy(
+                engine = checkNotNull(it.engine).copy(peers = listOf(first, other)), selectedPeer = first,
+                selectedFiles = emptyList(), textDraft = "", statusText = flashText(R.string.flash_active), results = entries
+            ) }
+        }
+        render(host, 1f)
+        val newest = ui.bounds(ui.visible(third))
+        val outgoing = ui.bounds(ui.visible(answer))
+        val oldest = ui.bounds(ui.visible(question))
+        check(oldest.top < outgoing.top && outgoing.top < newest.top && outgoing.left > newest.left)
+        ui.capture(host, directory, "flash-conversation")
+        checks += "messages_run_oldest_to_newest_and_directions_are_distinct"
+
+        instrumentation.runOnMainSync {
+            FlashAndroidRuntime.update { it.copy(results = listOf(message("other", unrelated, other, false, 0)) + entries,
+                textDraft = SENT_TEXT) }
+        }
+        val viewAll = appString(R.string.flash_other_arrival, other.label)
+        ui.visible(viewAll)
+        check(ui.matching(unrelated) == null)
+        ui.click(viewAll)
+        ui.visible(unrelated)
+        ui.click(appString(R.string.flash_reply))
+        ui.visible(appString(R.string.flash_confirm_change))
+        ui.capture(host, directory, "flash-reply-confirm")
+        ui.click(appString(R.string.flash_cancel))
+        check(FlashAndroidRuntime.state.value.selectedPeer == first)
+        ui.click(appString(R.string.flash_reply))
+        ui.click(appString(R.string.flash_confirm_change))
+        ui.await("reply selects exact endpoint without sending") {
+            val state = FlashAndroidRuntime.state.value
+            state.selectedPeer == other && state.textDraft == SENT_TEXT && !state.sendingText &&
+                state.engine?.operations?.isEmpty() == true && ui.matching(third) == null && ui.matching(unrelated) != null
+        }
+        ui.capture(host, directory, "flash-reply-ready")
+        checks += "same_name_reply_requires_explicit_draft_move_and_filters_by_endpoint"
+
+        instrumentation.runOnMainSync {
+            FlashAndroidRuntime.update { it.copy(engine = checkNotNull(it.engine).copy(peers = emptyList()),
+                vpnActive = true, selectedPeer = null, textDraft = "", results = emptyList()) }
+        }
+        ui.visible(appString(R.string.lan_vpn_help))
+        ui.visible(appString(R.string.flash_search_again))
+        ui.capture(host, directory, "flash-vpn-help")
+        ui.click(appString(R.string.flash_search_by_ip))
+        ui.scrollTo(appString(R.string.flash_other_device_ip))
+        ui.visible(appString(R.string.flash_other_device_ip))
+        ui.click(appString(R.string.flash_close))
+        checks += "vpn_explanation_retry_and_manual_address_are_reachable"
+    }
+
     private fun assertDraftSynchronization(
         host: FlashActivity, peer: FlashPeer, directory: File, checks: MutableList<String>
     ) {
@@ -381,7 +461,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             checks += "key_event_burst_preserves_all_38_utf8_bytes_despite_delayed_echo"
 
             instrumentation.runOnMainSync {
-                FlashAndroidRuntime.update { it.completeTextDraft(burst) }
+                FlashAndroidRuntime.update { it.completeTextDraft(burst, it.draftRevision) }
                 observedDraft.value = ""
             }
             assertDraft("", "")
@@ -538,6 +618,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
                 ui.click(appString(R.string.flash_keep_device))
             } else {
                 ui.click(receiver.label)
+                ui.click(appString(R.string.flash_confirm_change))
             }
             ui.await("selected receiver ${receiver.id}:${receiver.port}") {
                 FlashAndroidRuntime.state.value.selectedPeer == receiver &&

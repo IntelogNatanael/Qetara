@@ -179,6 +179,7 @@ fun deriveP2pScreenRouteState(
             lanLocalIp = input.lanDiscoveryState.localIp,
             lanScanStatus = input.lanDiscoveryState.scanStatus,
             lanScanning = input.lanDiscoveryState.scanning,
+            vpnActive = input.lanDiscoveryState.vpnActive,
             session = P2pScreenSessionState(
                 authToken = input.sessionState.token,
                 sessionPin = input.sessionState.pin,

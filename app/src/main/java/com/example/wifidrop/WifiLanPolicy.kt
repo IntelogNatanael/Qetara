@@ -2,7 +2,8 @@ package com.example.wifidrop
 
 data class WifiLanSnapshot(
     val connected: Boolean,
-    val ipv4: String?
+    val ipv4: String?,
+    val vpnActive: Boolean = false
 )
 
 /** A ConnectivityManager network; a VPN can report Wi-Fi as an underlying transport. */
@@ -12,7 +13,8 @@ internal data class WifiLanNetwork(
     val wifi: Boolean,
     val vpn: Boolean = false,
     val cellular: Boolean = false,
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val ethernet: Boolean = false
 )
 
 internal data class WifiLanInterface(
@@ -20,7 +22,8 @@ internal data class WifiLanInterface(
     val ipv4Addresses: List<String>,
     val up: Boolean = true,
     val loopback: Boolean = false,
-    val pointToPoint: Boolean = false
+    val pointToPoint: Boolean = false,
+    val broadcastAddresses: List<String> = emptyList()
 )
 
 /**
@@ -33,6 +36,7 @@ internal fun selectWifiLanSnapshot(
     wifiHotspotInterfaceNames: Set<String>,
     excludedInterfaceNames: Set<String> = emptySet()
 ): WifiLanSnapshot {
+    val vpnActive = networks.any { it.vpn }
     fun allowedInterface(name: String?): Boolean =
         !name.isNullOrBlank() && name !in excludedInterfaceNames && !name.contains("p2p", ignoreCase = true)
 
@@ -43,7 +47,7 @@ internal fun selectWifiLanSnapshot(
     // Preserve the existing preference for a connected Wi-Fi client when both roles exist.
     wifiNetworks.firstNotNullOfOrNull { network ->
         network.ipv4Addresses.firstOrNull(::isUsableLanIpv4)
-    }?.let { return WifiLanSnapshot(connected = true, ipv4 = it) }
+    }?.let { return WifiLanSnapshot(connected = true, ipv4 = it, vpnActive = vpnActive) }
 
     interfaces.asSequence()
         .filter {
@@ -53,10 +57,10 @@ internal fun selectWifiLanSnapshot(
         .sortedBy { it.name }
         .mapNotNull { it.ipv4Addresses.firstOrNull(::isUsableLanIpv4) }
         .firstOrNull()
-        ?.let { return WifiLanSnapshot(connected = true, ipv4 = it) }
+        ?.let { return WifiLanSnapshot(connected = true, ipv4 = it, vpnActive = vpnActive) }
 
     // IPv6-only client Wi-Fi retains its previous connected state; IPv4 scanning waits.
-    return WifiLanSnapshot(connected = wifiNetworks.isNotEmpty(), ipv4 = null)
+    return WifiLanSnapshot(connected = wifiNetworks.isNotEmpty(), ipv4 = null, vpnActive = vpnActive)
 }
 
 private fun isUsableLanIpv4(value: String): Boolean {

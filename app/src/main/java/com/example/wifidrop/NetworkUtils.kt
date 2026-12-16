@@ -13,16 +13,24 @@ object NetworkUtils {
         wifiHotspotInterfaceNames: Set<String> = emptySet(),
         excludedInterfaceNames: Set<String> = emptySet()
     ): WifiLanSnapshot {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val networks = runCatching {
-            val active = cm?.activeNetwork
+        return selectWifiLanSnapshot(readNetworks(context), readInterfaces(wifiHotspotInterfaceNames), wifiHotspotInterfaceNames, excludedInterfaceNames)
+    }
+
+    internal fun currentFlashNetworkSnapshot(context: Context): FlashNetworkSnapshot =
+        selectFlashNetworkSnapshot(readNetworks(context), readInterfaces())
+
+    private fun readNetworks(context: Context): List<WifiLanNetwork> {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return emptyList()
+        val active = runCatching { cm.activeNetwork }.getOrNull()
+        return runCatching {
             // This presenter already refreshes snapshots. Include non-default Wi-Fi when
             // Android selects cellular/VPN as its Internet network; do not require Internet.
             @Suppress("DEPRECATION")
-            val available = cm?.allNetworks?.toList().orEmpty()
+            val available = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
             (listOfNotNull(active) + available).distinct().mapNotNull { network ->
-                val capabilities = cm?.getNetworkCapabilities(network) ?: return@mapNotNull null
-                val link = cm.getLinkProperties(network)
+                val capabilities = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return@mapNotNull null
+                // One disappearing network must not discard the remaining physical LAN.
+                val link = runCatching { cm.getLinkProperties(network) }.getOrNull()
                 WifiLanNetwork(
                     interfaceName = link?.interfaceName,
                     ipv4Addresses = link?.linkAddresses.orEmpty()
@@ -30,25 +38,34 @@ object NetworkUtils {
                     wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
                     vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
                     cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-                    isDefault = network == active
+                    isDefault = network == active,
+                    ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
                 )
             }
         }.getOrDefault(emptyList())
-        val hotspotInterfaces = wifiHotspotInterfaceNames.mapNotNull { name ->
+    }
+
+    private fun readInterfaces(names: Set<String>? = null): List<WifiLanInterface> {
+        val candidates = if (names == null) runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        }.getOrDefault(emptyList()) else names.mapNotNull { name ->
+            runCatching { NetworkInterface.getByName(name) }.getOrNull()
+        }
+        return candidates.mapNotNull { network ->
             runCatching {
-                NetworkInterface.getByName(name)?.let { network ->
-                    WifiLanInterface(
-                        name = network.name,
-                        ipv4Addresses = network.inetAddresses.toList()
-                            .filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress },
-                        up = network.isUp,
-                        loopback = network.isLoopback,
-                        pointToPoint = network.isPointToPoint
-                    )
-                }
+                WifiLanInterface(
+                    name = network.name,
+                    ipv4Addresses = network.inetAddresses.toList()
+                        .filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress },
+                    up = network.isUp,
+                    loopback = network.isLoopback,
+                    pointToPoint = network.isPointToPoint,
+                    broadcastAddresses = runCatching {
+                        network.interfaceAddresses.mapNotNull { it.broadcast?.hostAddress }
+                    }.getOrDefault(emptyList())
+                )
             }.getOrNull()
         }
-        return selectWifiLanSnapshot(networks, hotspotInterfaces, wifiHotspotInterfaceNames, excludedInterfaceNames)
     }
 
     fun subnetCandidates(localIpv4: String): List<String> {

@@ -40,7 +40,7 @@ class FlashTextDraftSyncTest {
 
     @Test
     fun aCurrentDeliveryAckClearsTheUneditedDraftAndComposition() {
-        val state = FlashAndroidState(textDraft = "enviado", sendingText = true).completeTextDraft("enviado")
+        val state = FlashAndroidState(textDraft = "enviado", sendingText = true).completeTextDraft("enviado", 0)
         val editing = TextFieldValue("enviado", TextRange(3), TextRange(0, 7))
         val reconciled = reconcileFlashTextDraft(editing, state.textDraft, state.textDraft)
         assertEquals("", reconciled.text)
@@ -50,7 +50,7 @@ class FlashTextDraftSyncTest {
 
     @Test
     fun lateAckOrClearEchoCannotEraseEditsMadeWhileSending() {
-        val state = FlashAndroidState(textDraft = "enviado y nuevo", sendingText = true).completeTextDraft("enviado")
+        val state = FlashAndroidState(textDraft = "enviado y nuevo", sendingText = true).completeTextDraft("enviado", 0)
         val editing = TextFieldValue(state.textDraft, TextRange(14))
         assertSame(editing, reconcileFlashTextDraft(editing, observedDraft = "", currentDraft = state.textDraft))
         assertSame(editing, reconcileFlashTextDraft(editing, observedDraft = "enviado", currentDraft = state.textDraft))

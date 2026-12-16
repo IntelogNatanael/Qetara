@@ -298,6 +298,7 @@ internal fun P2pConnectTab(
                     !state.lanConnected -> {
                         Text(stringResource(R.string.conn_connect_same_wifi), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                         Text(stringResource(R.string.conn_other_android_pc_hint))
+                        if (state.vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
                         Button(onClick = onOpenWifiSettings, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.conn_open_wifi_settings)) }
                     }
                     else -> {
@@ -390,7 +391,7 @@ internal fun P2pConnectTab(
                 item("no-lan-peers") {
                     EmptyStateBlock(
                         title = stringResource(R.string.conn_no_devices_yet),
-                        body = stringResource(R.string.conn_no_devices_hint)
+                        body = stringResource(if (state.vpnActive) R.string.lan_vpn_help else R.string.conn_no_devices_hint)
                     )
                 }
             }

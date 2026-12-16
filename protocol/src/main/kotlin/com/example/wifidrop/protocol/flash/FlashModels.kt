@@ -48,7 +48,11 @@ data class FlashConfig(
     val maxFileBytes: Long = 16L * 1024 * 1024 * 1024,
     val maxOperations: Int = 1,
     val discoveryEnabled: Boolean = true,
-    val bindAddress: String? = null
+    val bindAddress: String? = null,
+    /** Platform-selected local broadcast destinations. Does not bind or bypass routing. */
+    val discoveryBroadcastAddresses: (() -> List<String>)? = null,
+    /** Opt in only on platforms where an active TCP listener still excludes a second bind. */
+    val reuseClosedTcpAddress: Boolean = false
 ) {
     init {
         require(port in 0..65535 && discoveryPort in 1..65535)

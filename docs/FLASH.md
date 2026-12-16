@@ -2,6 +2,18 @@
 
 Flash permite compartir texto y archivos puntuales por la red local sin preparar credenciales. Es una función que activas cuando la necesitas y está apagada al iniciar Qetara. No requiere cuenta ni internet. Ambos dispositivos deben usar una versión de Qetara compatible con la función que vas a utilizar.
 
+## En la versión en desarrollo para Android
+
+Al activar Flash, puedes elegir uno de los primeros equipos cercanos o abrir **Elegir receptor** para ver la lista completa. **Detalles** muestra el tiempo restante, tu dirección local, las opciones de avisos y **Apagar Flash**.
+
+El mensaje más reciente queda junto al editor. La dirección del destinatario aparece bajo el nombre. **Ver todos** reúne la actividad de otros equipos e identifica cada interlocutor. **Responder** selecciona el equipo del mensaje, siempre que esa misma sesión siga disponible. Si ya tenías algo preparado para otro destino, puedes cancelar el cambio o trasladar el borrador y sus adjuntos. Cambiar de equipo nunca inicia un envío.
+
+La vista conserva hasta 20 resultados en total durante el uso de Flash. Puedes copiar un mensaje y abrir los textos largos completos. Cada envío mantiene su propia comparación del código en ambos equipos. Después de confirmar aquí, la pantalla indica si todavía falta la respuesta del otro equipo. Para conversaciones con historial guardado, usa **Chat**.
+
+Si no ves el otro equipo, comprueba que ambos estén en la misma red, activa Flash en los dos y pulsa **Volver a buscar**. Si usas una VPN, revisa si permite acceder a la red local. Puedes probar **Buscar por dirección IP** con la dirección de **Detalles** del otro equipo. La búsqueda manual puede ayudar si la red bloquea los anuncios de descubrimiento. Tanto la conexión automática como la manual dependen de las reglas de la VPN y del router.
+
+La [revisión de diciembre](FLASH_UX-2026-12-16.md) distingue estos cambios de la versión 1.4.5 publicada.
+
 ## Un envío completo
 
 1. Conecta ambos equipos a la misma red local. Abre **Flash** en Qetara y actívalo en los dos.
@@ -15,7 +27,7 @@ El envío requiere una decisión expresa en ambos dispositivos. La aprobación c
 
 ## Texto y portapapeles
 
-Para intercambiar mensajes de Flash, usa Qetara 1.4.5 o posterior en ambos equipos. Elige el receptor, escribe o usa **Pegar** y pulsa **Enviar texto**. Compara la verificación y acepta en ambos equipos, igual que con los archivos. **Copiar** permite recuperar el contenido exacto de un resultado de texto enviado o recibido.
+Para intercambiar mensajes de Flash, usa Qetara 1.4.5 o posterior en ambos equipos. Elige el receptor, escribe o usa **Pegar** y pulsa **Enviar texto** o **Enviar mensaje**, según la versión. Compara la verificación y acepta en ambos equipos, igual que con los archivos. **Copiar** permite recuperar el contenido exacto de un resultado de texto enviado o recibido.
 
 El mensaje y los archivos adjuntos se envían por separado: enviar un lote no envía el borrador. Si el texto se rechaza o falla, permanece en el editor. La confirmación de entrega limpia el borrador enviado, pero conserva los cambios que hayas escrito después. El límite es de 16 KiB de texto UTF-8; los saltos de línea y los espacios forman parte del mensaje.
 

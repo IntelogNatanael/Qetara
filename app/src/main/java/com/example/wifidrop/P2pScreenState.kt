@@ -104,5 +104,6 @@ data class P2pScreenState(
     val sessionReady: Boolean = false,
     val chatSessionReady: Boolean = false,
     val sessionEnabled: Boolean = true,
-    val sessionSyncing: Boolean = false
+    val sessionSyncing: Boolean = false,
+    val vpnActive: Boolean = false
 )

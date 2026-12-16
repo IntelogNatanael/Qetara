@@ -39,7 +39,8 @@ data class P2pLanDiscoveryState(
     val localIp: String?,
     val scanStatus: String = "",
     val scanning: Boolean = false,
-    val localIpv4Addresses: Set<String> = emptySet()
+    val localIpv4Addresses: Set<String> = emptySet(),
+    val vpnActive: Boolean = false
 )
 
 class P2pLanDiscoveryPresenter(
@@ -243,6 +244,7 @@ class P2pLanDiscoveryPresenter(
             current.copy(
                 connected = snapshot.connected,
                 localIp = snapshot.ipv4,
+                vpnActive = snapshot.vpnActive,
                 localIpv4Addresses = localAddresses + listOfNotNull(snapshot.ipv4)
             )
         }
@@ -259,6 +261,7 @@ class P2pLanDiscoveryPresenter(
 private fun WifiLanSnapshot.toDiscoveryState(): P2pLanDiscoveryState {
     return P2pLanDiscoveryState(
         connected = connected,
-        localIp = ipv4
+        localIp = ipv4,
+        vpnActive = vpnActive
     )
 }

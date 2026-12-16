@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import com.example.wifidrop.protocol.flash.FlashPeer
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.example.wifidrop.protocol.flash.FlashApproval
@@ -100,6 +100,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     var viewingTextId by rememberSaveable { mutableStateOf<String?>(null) }
     var editName by rememberSaveable { mutableStateOf(false) }
     var choosingPeer by rememberSaveable { mutableStateOf(false) }
+    var missingReply by remember { mutableStateOf<FlashPeer?>(null) }
     var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
     var showSessionDetails by rememberSaveable { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -173,7 +174,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     val confirmBeforeStopping = busy || approval != null || state.selectedFiles.isNotEmpty() || state.textDraft.isNotBlank()
     LaunchedEffect(state.active, approval?.requestId) {
         if (!state.active || approval != null) showStopConfirmation = false
-        if (!state.active) { choosingPeer = false; reviewingFiles = false }
+        if (!state.active) { choosingPeer = false; reviewingFiles = false; showSessionDetails = false }
     }
     if (showStopConfirmation && state.active && approval == null) {
         AlertDialog(
@@ -200,6 +201,70 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         )
     }
 
+    val livePeers = state.engine?.peers.orEmpty().filter { it.expiresAtMs > now }
+    LaunchedEffect(choosingPeer) { if (!choosingPeer) missingReply = null }
+    var pendingDestination by remember(state.engine?.localId) { mutableStateOf<FlashPeer?>(null) }
+    fun selectDestination(peer: FlashPeer) {
+        choosingPeer = false
+        manualExpanded = false
+        notice = null
+        if (state.needsDestinationConfirmation(peer)) pendingDestination = peer
+        else FlashForegroundService.selectPeer(peer)
+    }
+
+    val pending = pendingDestination
+    if (state.active && pending != null && approval == null) {
+        val live = resolveSelectedFlashPeer(pending, livePeers, now)
+        AlertDialog(
+            onDismissRequest = { pendingDestination = null },
+            title = { Text(stringResource(R.string.flash_confirm_destination, pending.label)) },
+            text = {
+                Text(if (live == null) stringResource(R.string.flash_picker_offline)
+                    else stringResource(R.string.flash_move_prepared,
+                        state.selectedPeer?.let { it.label + " (" + it.destinationAddress() + ")" }.orEmpty(),
+                        live.label + " (" + live.destinationAddress() + ")"),
+                    modifier = Modifier.verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && live != null, onClick = {
+                    FlashForegroundService.selectPeer(pending, confirmedChange = true)
+                    pendingDestination = null
+                }) { Text(stringResource(R.string.flash_confirm_change)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDestination = null }) { Text(stringResource(R.string.flash_cancel)) }
+            }
+        )
+    }
+    if (showSessionDetails && state.active && approval == null) {
+        AlertDialog(
+            onDismissRequest = { showSessionDetails = false },
+            title = { Text(stringResource(R.string.flash_active_title)) },
+            text = {
+                FlashSessionDetails(
+                    deviceLabel = state.deviceLabel,
+                    remaining = flashRemaining(state.engine?.expiresAtMs ?: now, now),
+                    addresses = state.localAddresses,
+                    vpnActive = state.vpnActive,
+                    notificationsAllowed = notificationsAllowed,
+                    onAllowNotifications = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showSessionDetails = false }) { Text(stringResource(R.string.flash_close)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showSessionDetails = false
+                    if (confirmBeforeStopping) showStopConfirmation = true
+                    else FlashForegroundService.deactivate()
+                }) { Text(stringResource(R.string.flash_stop)) }
+            }
+        )
+    }
+
     // Destination selection is an immediate overlay; dismissing it never changes prepared content.
     if (state.active && choosingPeer && approval == null) {
         AlertDialog(
@@ -220,34 +285,32 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                             }
                         }
                     }
-                    if (state.selectedPeer != null && selectedPeer == null) {
+                    val replyMissing = missingReply != null && resolveSelectedFlashPeer(missingReply, livePeers, now) == null
+                    if (replyMissing || state.selectedPeer != null && selectedPeer == null) {
                         Surface(color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = RoundedCornerShape(12.dp)) {
-                            Text(stringResource(R.string.flash_selected_device_unavailable),
+                            Text(stringResource(if (replyMissing) R.string.flash_picker_offline else R.string.flash_selected_device_unavailable),
                                 modifier = Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    val peers = state.engine?.peers.orEmpty().filter { it.expiresAtMs > now }
+                    if (state.vpnActive) {
+                        Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    val peers = livePeers
                     if (peers.isEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp))
                             Text(stringResource(R.string.flash_activate_other_device), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.flash_check_same_wifi),
+                            if (!state.vpnActive) Text(stringResource(R.string.flash_check_same_wifi),
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
                         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             peers.forEach { peer ->
                                 key(peer.id, peer.address, peer.port) {
-                                    val selected = selectedPeer?.let {
-                                        it.id == peer.id && it.address == peer.address && it.port == peer.port
-                                    } == true
-                                    FlashPeerChoice(peer, selected, enabled = !busy, onSelect = {
-                                        FlashForegroundService.selectPeer(peer)
-                                        choosingPeer = false
-                                        manualExpanded = false
-                                    })
+                                    FlashPeerChoice(peer, peer.sameDestination(selectedPeer), enabled = !busy,
+                                        onSelect = { selectDestination(peer) })
                                 }
                             }
                         }
@@ -255,6 +318,12 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                     TextButton(onClick = { manualExpanded = !manualExpanded }, enabled = !busy,
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(if (manualExpanded) stringResource(R.string.flash_hide_manual_address) else stringResource(R.string.flash_search_by_ip))
+                    }
+                    if (state.statusText.resourceId in setOf(R.string.flash_error_discovery, R.string.flash_check_address,
+                            R.string.flash_error_invalid_address, R.string.flash_error_incompatible, R.string.flash_address_requested,
+                            R.string.flash_error_busy, R.string.flash_discovery_requested) && (peers.isEmpty() || manualExpanded)) {
+                        Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     if (manualExpanded) {
                         OutlinedTextField(value = manualAddress, onValueChange = { manualAddress = it.take(64) },
@@ -354,7 +423,16 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             if (!imeVisible) TopAppBar(
-                title = { Text(stringResource(R.string.flash_title), fontWeight = FontWeight.SemiBold) },
+                title = {
+                    Text(if (state.active) stringResource(R.string.flash_session_time, flashRemaining(state.engine?.expiresAtMs ?: now, now))
+                        else stringResource(R.string.flash_title), fontWeight = FontWeight.SemiBold,
+                        style = if (state.active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                },
+                actions = {
+                    if (state.active) TextButton(onClick = { showSessionDetails = true }) {
+                        Text(stringResource(R.string.flash_details))
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -412,64 +490,104 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
             }
         }
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (state.active) item("session") {
-                FlashSessionSummary(
-                    deviceLabel = state.deviceLabel,
-                    remaining = flashRemaining(state.engine?.expiresAtMs ?: now, now),
-                    transferring = operations.isNotEmpty(),
-                    awaitingApproval = approval != null,
-                    showAddress = showSessionDetails,
-                    addresses = state.localAddresses,
-                    onToggleAddress = { showSessionDetails = !showSessionDetails },
-                    onStop = {
-                        if (confirmBeforeStopping) showStopConfirmation = true
-                        else FlashForegroundService.deactivate()
-                    },
-                    status = if (state.statusText.resourceId == R.string.flash_active) "" else status,
-                    notice = notice?.let { stringResource(it) },
-                    onDismissNotice = { notice = null },
-                    notificationsAllowed = notificationsAllowed,
-                    onAllowNotifications = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                )
-            }
-            // Active work takes precedence over choosing another destination or file.
-            items(operations, key = { "operation:" + it.id }) { operation ->
-                FlashCard {
-                    val isText = FlashTextAttachment.isTextFileName(operation.fileName) && operation.totalBytes <= FLASH_TEXT_MAX_BYTES
-                    Text(if (operation.outgoing) {
-                        stringResource(if (isText) R.string.flash_sending_text_to else R.string.flash_sending_to,
-                            operation.peer?.label ?: stringResource(R.string.flash_other_device))
-                    } else stringResource(if (isText) R.string.flash_receiving_text else R.string.flash_receiving_file),
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                    if (!isText) Text(operation.fileName, style = MaterialTheme.typography.bodyMedium)
-                    val progress = state.progress[operation.id]
-                    if (progress == null) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(stringResource(R.string.flash_waiting_connection),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        LinearProgressIndicator(progress = {
-                            if (progress.totalBytes > 0) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
-                        }, modifier = Modifier.fillMaxWidth())
-                        Text(stringResource(R.string.flash_progress_bytes,
-                            android.text.format.Formatter.formatFileSize(activity, progress.transferredBytes),
-                            android.text.format.Formatter.formatFileSize(activity, progress.totalBytes)),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = { FlashForegroundService.cancel(operation.id) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
-                        Text(stringResource(R.string.flash_cancel_transfer), textAlign = TextAlign.Center)
+        val content = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+        val renderResult: @Composable (FlashAndroidResult, Boolean) -> Unit = { result, inThread ->
+            val peer = result.peer
+            val reply = state.active && result.kind == FlashResultKind.RECEIVED &&
+                peer != null && !peer.sameDestination(selectedPeer) && !busy
+            FlashMessage(
+                entry = result,
+                inThread = inThread,
+                onReply = if (reply) ({
+                    val live = resolveSelectedFlashPeer(peer, livePeers, System.currentTimeMillis())
+                    if (live == null) {
+                        missingReply = peer
+                        choosingPeer = true
+                        FlashForegroundService.discoverPeers()
+                    } else selectDestination(live)
+                }) else null,
+                onView = { viewingTextId = result.id },
+                onCopy = { body ->
+                    runCatching {
+                        copySensitiveText(activity, activity.getString(R.string.flash_text_clipboard_label), body)
+                    }.onSuccess { notice = R.string.flash_text_copied }
+                        .onFailure { notice = R.string.flash_text_copy_failed }
+                }
+            ) {
+                result.file?.takeIf { result.textBody == null }?.let { file ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = {
+                            runCatching { ExternalOpenUtils.openRoute(activity, result.downloadUri ?: file.absolutePath) }
+                                .onFailure { notice = R.string.flash_no_app_to_open }
+                        }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) { Text(stringResource(R.string.flash_open)) }
+                        TextButton(onClick = { pendingSavePath = file.absolutePath; saveCopy.launch(file.name) }, enabled = !savingCopy,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (savingCopy) stringResource(R.string.flash_saving) else stringResource(R.string.flash_save_copy))
+                        }
                     }
                 }
             }
+        }
+        if (state.active) {
+            val feedback = when {
+                notice != null -> notice?.let { stringResource(it) }
+                state.selectedPeer != null && selectedPeer == null -> stringResource(R.string.flash_selected_device_unavailable)
+                state.statusText.resourceId in setOf(R.string.flash_active, R.string.flash_text_received_verified,
+                    R.string.flash_received_verified, R.string.flash_delivery_confirmed) -> null
+                state.results.firstOrNull()?.let { last ->
+                    last.detailText == state.statusText && state.selectedPeer?.sameDestination(last.peer) != false
+                } == true -> null
+                else -> status.takeIf { it.isNotBlank() }
+            }
+            Box(content) {
+                FlashConversation(
+                    state = state, selected = selectedPeer, livePeers = livePeers, busy = busy || approval != null,
+                    feedback = feedback, onDismissFeedback = if (notice != null) ({ notice = null }) else null,
+                    onSelect = ::selectDestination,
+                    onSearch = { notice = null; FlashForegroundService.discoverPeers() },
+                    onManual = { manualExpanded = true; choosingPeer = true },
+                    result = renderResult,
+                    activeWork = {
+                        items(operations, key = { "operation:" + it.id }) { operation ->
+                            FlashCard {
+                                val isText = FlashTextAttachment.isTextFileName(operation.fileName) && operation.totalBytes <= FLASH_TEXT_MAX_BYTES
+                                Text(if (operation.outgoing) {
+                                    stringResource(if (isText) R.string.flash_sending_text_to else R.string.flash_sending_to,
+                                        operation.peer?.label ?: stringResource(R.string.flash_other_device))
+                                } else stringResource(if (isText) R.string.flash_receiving_text else R.string.flash_receiving_file),
+                                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                                if (!isText) Text(operation.fileName, style = MaterialTheme.typography.bodyMedium)
+                                val progress = state.progress[operation.id]
+                                if (progress == null) {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    Text(stringResource(if (state.confirmedOperationId == operation.id) R.string.flash_waiting_other
+                                        else R.string.flash_waiting_connection),
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    LinearProgressIndicator(progress = {
+                                        if (progress.totalBytes > 0) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
+                                    }, modifier = Modifier.fillMaxWidth())
+                                    Text(stringResource(R.string.flash_progress_bytes,
+                                        android.text.format.Formatter.formatFileSize(activity, progress.transferredBytes),
+                                        android.text.format.Formatter.formatFileSize(activity, progress.totalBytes)),
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                OutlinedButton(onClick = { FlashForegroundService.cancel(operation.id) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
+                                    Text(stringResource(R.string.flash_cancel_transfer), textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+            return@Scaffold
+        }
+        LazyColumn(
+            state = listState, modifier = content,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
             // Omit only the initial, redundant OFF label. Errors, expiry and service
             // notices keep their original wording and remain visible in every phase.
             if (showStatus && !state.active) {
@@ -515,52 +633,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                 Text(stringResource(R.string.flash_recent_activity), style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.semantics { heading() })
             }
-            items(if (historyExpanded) state.results else state.results.take(3), key = { "result:" + it.id }) { result ->
-                FlashCard {
-                    Text(when (result.kind) {
-                        FlashResultKind.DELIVERED -> stringResource(if (result.textBody != null) R.string.flash_text_delivered_title else R.string.flash_delivered_title)
-                        FlashResultKind.RECEIVED -> stringResource(if (result.textBody != null) R.string.flash_text_received_title else R.string.flash_received_title)
-                        FlashResultKind.CANCELLED -> stringResource(R.string.flash_cancelled_title)
-                        FlashResultKind.FAILED -> stringResource(R.string.flash_failed_title)
-                    }, style = MaterialTheme.typography.labelLarge,
-                        color = when (result.kind) {
-                            FlashResultKind.DELIVERED, FlashResultKind.RECEIVED -> MaterialTheme.colorScheme.primary
-                            FlashResultKind.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
-                            FlashResultKind.FAILED -> MaterialTheme.colorScheme.error
-                        })
-                    val textBody = result.textBody
-                    if (textBody != null) {
-                        Text(textBody, modifier = Modifier.fillMaxWidth(), maxLines = 3,
-                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { viewingTextId = result.id }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.flash_view_text))
-                            }
-                            TextButton(onClick = {
-                                runCatching {
-                                    copySensitiveText(activity, activity.getString(R.string.flash_text_clipboard_label), textBody)
-                                }.onSuccess { notice = R.string.flash_text_copied }
-                                    .onFailure { notice = R.string.flash_text_copy_failed }
-                            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.flash_copy)) }
-                        }
-                    } else {
-                        Text(result.labelText.localized(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    }
-                    Text(result.detailText.localized(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    result.file?.takeIf { textBody == null }?.let { file ->
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            OutlinedButton(onClick = {
-                                runCatching { ExternalOpenUtils.openRoute(activity, result.downloadUri ?: file.absolutePath) }
-                                    .onFailure { notice = R.string.flash_no_app_to_open }
-                            }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) { Text(stringResource(R.string.flash_open)) }
-                            TextButton(onClick = { pendingSavePath = file.absolutePath; saveCopy.launch(file.name) }, enabled = !savingCopy,
-                                modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(if (savingCopy) stringResource(R.string.flash_saving) else stringResource(R.string.flash_save_copy))
-                            }
-                        }
-                    }
-                }
-            }
+            items(if (historyExpanded) state.results else state.results.take(3), key = { "result:" + it.id }) { renderResult(it, false) }
             if (state.results.size > 3) item("history-toggle") {
                 TextButton(onClick = { historyExpanded = !historyExpanded }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (historyExpanded) stringResource(R.string.flash_show_less) else stringResource(R.string.flash_view_history, state.results.size))
@@ -587,24 +660,26 @@ private fun FlashApprovalDialog(approval: FlashApproval, nowMs: Long, onAnswer: 
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(if (approval.outgoing) stringResource(R.string.flash_verify_before_sending) else stringResource(R.string.flash_verify_before_receiving), fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(if (isText) 10.dp else 16.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(R.string.flash_device_label, approval.peer.label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(approval.peer.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(approval.peer.destinationAddress(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer,
+                if (isText) {
+                    Text(stringResource(R.string.flash_text_with_size, flashFileSize(approval.totalBytes)),
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                } else Surface(color = MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(if (isText) stringResource(R.string.flash_text_with_size, flashFileSize(approval.totalBytes)) else
-                            pluralStringResource(R.plurals.flash_approval_files_total, fileCount, fileCount, flashFileSize(approval.totalBytes)),
+                        Text(pluralStringResource(R.plurals.flash_approval_files_total, fileCount, fileCount, flashFileSize(approval.totalBytes)),
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.semantics { heading() })
                         SelectionContainer {
                             Column(Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(filesScroll),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 approval.files.forEach { file ->
-                                    Text(if (isText) stringResource(R.string.flash_text_message) else
-                                        stringResource(R.string.flash_file_with_size, file.fileName, flashFileSize(file.totalBytes)),
+                                    Text(stringResource(R.string.flash_file_with_size, file.fileName, flashFileSize(file.totalBytes)),
                                         style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
