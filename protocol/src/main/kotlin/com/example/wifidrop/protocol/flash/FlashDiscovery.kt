@@ -5,8 +5,10 @@ import com.example.wifidrop.protocol.localNetworkIssue
 import java.io.*
 import java.net.*
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 internal const val FLASH_QUERY_WINDOW_MS = 10_000L
+internal const val FLASH_QUERY_RETRY_MS = 1_500L
 
 /** Small, nonce-correlated UDP discovery. Runs only for the lifetime of an explicit Flash activation. */
 internal class FlashDiscovery(
@@ -26,25 +28,49 @@ internal class FlashDiscovery(
             throw error
         }
     }
-    @Volatile private var nonce: String = ""
-    @Volatile private var queryUntil = 0L
+    private class Query(val nonce: String, val bytes: ByteArray) {
+        private val began = System.nanoTime()
+        val ageMs get() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)
+        @Volatile var sentTo: Set<String> = emptySet()
+    }
+    @Volatile private var query: Query? = null
     private var lastResponse = 0L
     @Volatile private var closed = false
     fun start() { Thread(::receive, "qetara-flash-discovery").apply { isDaemon = true; start() } }
-    fun discover(): String? {
+    fun discover(isCurrent: (String) -> Boolean = { true }): String? {
         if (closed || !isActive()) return null
-        val now = System.currentTimeMillis()
-        if (now < queryUntil - FLASH_QUERY_WINDOW_MS + 1_000) return null // At most once a second.
-        val query = UUID.randomUUID().toString()
-        nonce = query
-        queryUntil = now + FLASH_QUERY_WINDOW_MS
-        val bytes = packet { it.flashHeader(FLASH_DISCOVER); it.writeUTF(query) }
+        if (query?.let { it.ageMs < 1_000 } == true) return null // At most one new search per second.
+        val nonce = UUID.randomUUID().toString()
+        val request = Query(nonce, packet { it.flashHeader(FLASH_DISCOVER); it.writeUTF(nonce) })
+        query = request
+        broadcast(request) { isCurrent(nonce) }
+        return nonce
+    }
+
+    // A single lost datagram should not make a nearby device invisible for the entire search.
+    // Reuse the original nonce and deadline. Retry only successful destinations still on the list.
+    fun retryIfSilent(nonce: String, waiting: () -> Boolean) {
+        val request = query ?: return
+        if (request.nonce != nonce || request.sentTo.isEmpty() || !waiting()) return
+        broadcast(request, request.sentTo, waiting)
+    }
+
+    private fun broadcast(request: Query, retryTargets: Set<String>? = null, waiting: () -> Boolean) {
+        fun active() = !closed && query === request && request.ageMs < FLASH_QUERY_WINDOW_MS && isActive() && waiting()
         Thread({
-            sendFlashDiscoveryBroadcasts(broadcastAddresses, { !closed && isActive() }, { target ->
-                socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(target), port))
-            }, { onFailure(query, it) })
+            val sent = mutableSetOf<String>()
+            sendFlashDiscoveryBroadcasts({
+                val targets = broadcastAddresses()
+                if (retryTargets == null) targets else targets.filter { it in retryTargets }
+            }, ::active, { target ->
+                socket.send(DatagramPacket(request.bytes, request.bytes.size, InetAddress.getByName(target), port))
+                sent += target
+            }, { issue ->
+                // The first send succeeded. A missed retry must not invalidate its pending replies.
+                if (retryTargets == null) onFailure(request.nonce, issue)
+            })
+            if (retryTargets == null) request.sentTo = sent
         }, "qetara-flash-broadcast").apply { isDaemon = true; start() }
-        return query
     }
     private fun receive() {
         val buffer = ByteArray(1024)
@@ -64,7 +90,7 @@ internal class FlashDiscovery(
                         require(UUID.fromString(requestNonce).toString() == requestNonce)
                         // A broadcast may be echoed back to its sender. It must not consume the
                         // reply budget when two devices start searching at the same time.
-                        if (requestNonce == nonce) return@runCatching
+                        if (requestNonce == query?.nonce) return@runCatching
                         val now = System.currentTimeMillis()
                         if (now - lastResponse < 200) return@runCatching // Bound reflection/flood responses globally.
                         lastResponse = now
@@ -73,7 +99,8 @@ internal class FlashDiscovery(
                     }
                     FLASH_ANNOUNCE -> {
                         val responseNonce = input.readUTF()
-                        if (responseNonce != nonce || System.currentTimeMillis() > queryUntil) return@runCatching
+                        val current = query ?: return@runCatching
+                        if (responseNonce != current.nonce || current.ageMs >= FLASH_QUERY_WINDOW_MS) return@runCatching
                         val peer = readFlashPeer(input, address); input.requireEnd()
                         if (isActive()) onPeer(peer, responseNonce)
                     }

@@ -134,9 +134,17 @@ class FlashEngine(
         synchronized(lock) {
             checkActive(current)
             if (current.search?.checkingAddress == true) return
-            val nonce = current.discovery?.discover() ?: return
+            val discovery = current.discovery ?: return
+            val nonce = discovery.discover { id -> synchronized(lock) { current.broadcast == id } } ?: return
             current.broadcast = nonce
             current.search = FlashSearch()
+            current.timer.schedule({
+                discovery.retryIfSilent(nonce) {
+                    synchronized(lock) {
+                        isActive(current) && current.broadcast == nonce && current.search?.phase == FlashSearchPhase.SEARCHING
+                    }
+                }
+            }, FLASH_QUERY_RETRY_MS, TimeUnit.MILLISECONDS)
             current.timer.schedule({
                 synchronized(lock) {
                     if (session !== current || current.broadcast != nonce) return@schedule
