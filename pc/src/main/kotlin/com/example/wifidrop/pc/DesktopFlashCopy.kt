@@ -13,7 +13,7 @@ internal fun flashValidationText(code: String): DesktopText = when (code) {
 
 /** Transport codes are stable; never expose the protocol's Spanish diagnostic or remote text as UI. */
 internal fun flashFailureText(code: String, message: Boolean = false): DesktopText = when (code) {
-    "discovery_failed" -> flashText("No se pudo buscar esa dirección. Comprueba la IP, la red y que Flash esté activo en el otro equipo.", "Could not search that address. Check the IP, network and that Flash is active on the other device.")
+    "discovery_failed" -> flashText("No se pudo completar la búsqueda. Comprueba la red local, la IP y que Flash esté activo en el otro equipo.", "Search failed. Check the local network, the IP address and that Flash is on at the other device.")
     "cancelled" -> flashText("Transferencia cancelada.", "Transfer cancelled.")
     "rejected" -> flashText("La transferencia no fue aprobada en ambos equipos.", "The transfer was not approved on both devices.")
     "expired" -> flashText("Flash terminó. Actívalo de nuevo para compartir.", "Flash expired. Turn it on again to share.")

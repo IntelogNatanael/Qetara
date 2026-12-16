@@ -19,6 +19,8 @@ La vista conserva hasta 20 resultados en total durante el uso de Flash. La lupa 
 3. Espera la respuesta y elige el equipo que corresponda. Al reiniciar Flash cambia su identidad, aunque la dirección sea la misma. Los borradores preparados para la sesión anterior requieren confirmación antes de enviarse a la nueva.
 4. Si usas una VPN, comprueba si permite el acceso a la red local. Escribir la dirección puede ayudar si se bloquean los anuncios automáticos. Si se bloquea también la conexión al equipo, la búsqueda por IP tampoco podrá alcanzarlo. Qetara respeta la ruta del sistema.
 
+En la versión de escritorio en desarrollo, Flash evita enviar búsquedas automáticas por los adaptadores que reconoce como VPN o virtuales. Si esa es la única conexión compartida, prueba con la IP privada del otro equipo. Si la red no permite el tráfico entre ambos, la conexión directa también puede fallar.
+
 La [revisión de diciembre](EXPERIENCE-2026-12-16.md) explica los cambios locales respecto a [la versión 1.4.5 publicada](FLASH_UX-2026-12-16.md).
 
 ## Un envío completo
@@ -37,6 +39,8 @@ El envío requiere una decisión expresa en ambos dispositivos. La aprobación c
 Para intercambiar mensajes de Flash, usa Qetara 1.4.5 o posterior en ambos equipos. Elige el receptor, escribe o usa **Pegar** y pulsa **Enviar texto** o **Enviar mensaje**, según la versión. Compara la verificación y acepta en ambos equipos, igual que con los archivos. **Copiar** permite recuperar el contenido exacto de un resultado de texto enviado o recibido.
 
 El mensaje y los archivos se envían por separado. En Android, al preparar adjuntos se reserva una copia privada de cada archivo. Si falta espacio, quita los adjuntos que ya no necesites o elige menos archivos. Al desactivar y reactivar Flash durante el mismo proceso puedes volver a usar la selección pendiente. [Cómo se retiran las copias](PRIVACY.md#flash-activación-y-consentimiento). Si el texto se rechaza o falla, permanece en el editor. La confirmación de entrega limpia el borrador enviado y conserva los cambios que hayas escrito después. El límite es de 16 KiB de texto UTF-8. Los saltos de línea y los espacios forman parte del mensaje. En escritorio usa **Intro** para añadir una línea y **Ctrl + Intro** para enviar el mensaje.
+
+Si la versión en desarrollo muestra **Entrega sin confirmar**, pregunta al otro equipo si le llegó el texto antes de repetir el envío. El mensaje puede haber llegado aunque la respuesta se haya perdido. Qetara no lo vuelve a enviar por su cuenta.
 
 El texto recibido aparece en la conversación de Flash con la acción **Copiar**. Los mensajes de texto nuevos de Flash no aparecen como documentos en Descargas. Para conservar el historial en Android, usa **Chat**.
 

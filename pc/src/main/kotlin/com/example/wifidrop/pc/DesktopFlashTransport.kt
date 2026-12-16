@@ -18,7 +18,9 @@ internal interface DesktopFlashTransport {
 }
 
 internal fun createDesktopFlashTransport(label: String, directory: File, listener: FlashListener): DesktopFlashTransport {
-    val engine = FlashEngine(label, directory, listener, FlashConfig(maxOperations = 1))
+    val engine = FlashEngine(label, directory, listener, FlashConfig(
+        maxOperations = 1, discoveryBroadcastAddresses = ::desktopFlashBroadcasts
+    ))
     return object : DesktopFlashTransport {
         override fun start() { engine.start() }
         override fun stop() = engine.stop()

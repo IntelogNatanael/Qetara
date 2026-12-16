@@ -12,6 +12,8 @@ Los archivos y mensajes se envían al equipo seleccionado. El canal Wi-Fi permit
 
 ## Flash: activación y consentimiento
 
+En la versión en desarrollo, para iniciar la búsqueda automática de Flash se usan direcciones de difusión de la red local. Se descartan las interfaces identificadas como VPN y las de punto a punto. El escritorio también excluye los adaptadores que identifica como virtuales. Los nombres de los adaptadores son indicios y pueden ser ambiguos. Este filtro afecta a los destinos de los anuncios de búsqueda. Las conexiones y respuestas siguen las rutas que permite el sistema operativo.
+
 Flash está apagado al iniciar el proceso. Al activarlo, Qetara anuncia temporalmente su disponibilidad en la red local durante un máximo de 30 minutos. Su nombre, dirección, puerto e identificador temporal son observables por otros equipos de esa red. Flash no publica el código ni el PIN de la sesión habitual y no crea una relación de confianza permanente.
 
 Cada lote se propone dentro de un único canal cifrado Noise XX, con una lista fija de archivos. Ambos equipos muestran todos los nombres y tamaños, el total y una verificación derivada de ese canal; deben compararla y aceptar una vez por equipo antes de enviar el contenido. Esta aprobación cubre únicamente el lote mostrado y su conexión: otro lote o un nuevo intento requiere otra confirmación. Un nombre de equipo o dirección IP no sustituye esa comprobación. Las solicitudes caducan; rechazar, cancelar o desactivar Flash termina lo pendiente. El receptor puede conocer los nombres y tamaños propuestos antes de la aceptación, pero no recibe los bytes de los archivos hasta completar ambas aprobaciones.
@@ -37,6 +39,12 @@ En PC, los archivos recibidos se guardan en la carpeta que elijas. Las preferenc
 ## PIN, portapapeles y vista de aplicaciones recientes
 
 En Android, el PIN aparece oculto. Puedes tocar **Mostrar** para consultarlo y **Ocultar** para volver a cubrirlo. Qetara lo oculta de nuevo al pausar la aplicación, recrear la pantalla o cambiar la sesión. También lo oculta cuando su ventana pierde el foco, aunque Android mantenga la actividad abierta. Recuperar el foco no vuelve a revelarlo: para mostrarlo otra vez, Qetara debe estar activa y tener el foco. El valor de la sesión se conserva según las reglas anteriores; la elección de mostrarlo no se guarda. Este manejo del foco superó seis casos en emulador Android 16, incluidos dos recorridos de Recientes. La prueba específica del foco en el teléfono físico sigue pendiente; la sesión de depuración física quedó pausada a petición del usuario.
+
+En la versión de escritorio en desarrollo, el PIN se oculta al cambiar el código, crear otra sesión o pasar a otra ventana. Sigue oculto cuando regresas a Qetara. Esto controla la vista de Qetara. El sistema operativo puede conservar imágenes anteriores de la ventana.
+
+**Copiar sesión** en el escritorio coloca el código y el PIN en el portapapeles del sistema junto con el puerto y, cuando corresponde, la IP. **Copiar sin IP** sigue incluyendo el código y el PIN. Comparte el texto solo con la persona a la que quieres dar acceso. Qetara no sincroniza los portapapeles entre equipos.
+
+En Android, **Pegar código o sesión** lee el texto al pulsar el botón. Puedes preparar el código y el PIN del PC para revisarlos antes de aplicar el cambio. La acción no sustituye al equipo seleccionado ni inicia una transferencia.
 
 Al copiar un código, un mensaje o texto seleccionado dentro de Qetara, la aplicación marca el contenido como sensible para que Android y los teclados compatibles eviten mostrarlo en su vista previa. Esto es una indicación de presentación: no cifra el portapapeles, no impide pegar y no impide que la aplicación en la que pegas reciba el contenido. Qetara no incorpora un lector global del portapapeles ni borra automáticamente lo que copies.
 
