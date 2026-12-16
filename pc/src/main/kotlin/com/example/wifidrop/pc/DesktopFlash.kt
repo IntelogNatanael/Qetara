@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.example.wifidrop.protocol.flash.FlashApproval
 import com.example.wifidrop.protocol.flash.FlashPeer
 import com.example.wifidrop.protocol.flash.FlashSearchPhase
-import com.example.wifidrop.protocol.flash.FlashText
 import com.example.wifidrop.protocol.flash.FLASH_TEXT_MAX_BYTES
 import com.example.wifidrop.protocol.flash.FLASH_MAX_BATCH_FILES
 import kotlinx.coroutines.delay
@@ -101,7 +100,6 @@ internal fun DesktopFlashPanel(
     var retainedSelection by remember(controller) { mutableStateOf(draftValue.selection) }
     var enterHeld by remember { mutableStateOf(false) }
     var shortcutArmed by remember { mutableStateOf<Pair<FlashPeer, Long>?>(null) }
-    var pasteFeedback by remember(controller) { mutableStateOf<DesktopText?>(null) }
     var statusFeedback by remember(controller) { mutableStateOf<DesktopText?>(null) }
     val draftBytes = remember(state.textDraft) { state.textDraft.toByteArray(Charsets.UTF_8).size }
     val canEdit = state.session.active
@@ -139,12 +137,6 @@ internal fun DesktopFlashPanel(
     val focusedSelection = if (editorFocused) draftValue.selection else null
     SideEffect {
         focusedSelection?.let { retainedSelection = it }
-    }
-    LaunchedEffect(pasteFeedback) {
-        if (pasteFeedback != null) {
-            delay(4_000)
-            pasteFeedback = null
-        }
     }
     LaunchedEffect(state.statusText, state.statusRevision) {
         // Errors are shown directly while active. Never replay one as success feedback after a retry.
@@ -238,7 +230,10 @@ internal fun DesktopFlashPanel(
                                 ?: flashCopy("Elige un equipo receptor", "Choose a receiver"),
                                 style = MaterialTheme.typography.subtitle2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(when {
-                                selected != null -> selected.endpoint() + flashCopy(" · Por verificar", " · Not verified yet")
+                                selected != null -> selected.endpoint() + if (recent.any {
+                                    it.phase == DesktopFlashPhase.COMPLETE && it.peer?.sameFlashEndpoint(selected) == true
+                                }) flashCopy(" · Verifica cada envío", " · Verify each transfer")
+                                else flashCopy(" · Por verificar", " · Not verified yet")
                                 receiver != null -> receiver.endpoint() + flashCopy(" · No disponible", " · Unavailable")
                                 else -> flashCopy("En la misma red local", "On the same local network")
                             }, style = MaterialTheme.typography.caption, color = qetaraMuted)
@@ -256,7 +251,6 @@ internal fun DesktopFlashPanel(
                         if (controller.state.textDraft == value.text) {
                             if (textChanged || !value.selection.collapsed) retainedSelection = value.selection
                             draftValue = value
-                            pasteFeedback = null
                         }
                     },
                     label = { Text(flashCopy("Mensaje", "Message")) },
@@ -319,7 +313,6 @@ internal fun DesktopFlashPanel(
                             }
                             TextButton({
                                 val cursor = controller.pasteText(retainedSelection.start, retainedSelection.end)
-                                pasteFeedback = controller.state.statusText.takeUnless { controller.state.error }
                                 cursor?.let { position ->
                                     draftValue = TextFieldValue(controller.state.textDraft, TextRange(position))
                                     retainedSelection = draftValue.selection
@@ -336,17 +329,24 @@ internal fun DesktopFlashPanel(
                         }
                     }
                 }
-                // This one reserved line doubles as clipboard/drop feedback; it never pushes the editor.
+                // Keep one live announcement per action. During a transfer the status
+                // panel is hidden, so leave editing errors visible next to the draft.
+                val showStatus = transfer == null && !state.sendPending
+                val inlineError = !showStatus && state.error
                 Text(when {
+                    inlineError -> state.status
                     acceptingFileDrag -> flashCopy("Suelta para adjuntar. Después podrás enviar.", "Drop to attach. You can send afterwards.")
                     state.busy -> flashCopy("Puedes preparar otro mensaje mientras termina la transferencia.", "You can draft another message during the transfer.")
-                    pasteFeedback != null -> pasteFeedback?.resolve().orEmpty()
                     draftBytes >= FLASH_TEXT_MAX_BYTES * 3 / 4 -> "$draftBytes / $FLASH_TEXT_MAX_BYTES bytes"
                     hasText -> flashCopy("Ctrl + Enter envía el mensaje · Enter añade una línea", "Ctrl + Enter sends the message · Enter adds a line")
                     else -> flashCopy("Adjunta archivos o arrástralos a esta ventana.", "Attach files or drop them into this window.")
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.caption, color = if (acceptingFileDrag) qetaraTeal else qetaraMuted)
-                if (transfer == null && !state.sendPending) {
+                    style = MaterialTheme.typography.caption, color = when {
+                        inlineError -> MaterialTheme.colors.error
+                        acceptingFileDrag -> qetaraTeal
+                        else -> qetaraMuted
+                    })
+                if (showStatus) {
                     Divider(color = qetaraLine)
                     Box(Modifier.fillMaxWidth().heightIn(min = if (short) 40.dp else 78.dp), contentAlignment = Alignment.CenterStart) {
                         when {
@@ -408,7 +408,7 @@ internal fun DesktopFlashPanel(
                     } else {
                         Text(flashCopy("Chat (${recent.size})", "Chat (${recent.size})"))
                         Spacer(Modifier.width(10.dp))
-                        Text(latest?.let { it.peerLabel + " · " + (it.textBody ?: it.fileName) }
+                        Text(latest?.let { it.peerLabel + " · " + (it.textBody ?: it.displayName) }
                             ?: flashCopy("Abrir conversación", "Open conversation"), Modifier.weight(1f),
                             style = MaterialTheme.typography.caption, color = qetaraMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -524,7 +524,11 @@ private fun FlashActiveTransfer(entry: DesktopFlashTransfer, onCancel: () -> Uni
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (entry.textBody != null) { if (entry.outgoing) flashCopy("Enviando texto", "Sending message") else flashCopy("Recibiendo texto", "Receiving message") } else entry.fileName,
+                    Text(when {
+                        !entry.isMessage -> entry.displayName
+                        entry.outgoing -> flashCopy("Enviando texto", "Sending message")
+                        else -> flashCopy("Recibiendo texto", "Receiving message")
+                    },
                         style = MaterialTheme.typography.subtitle2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text((if (entry.outgoing) flashCopy("Para ", "To ") else flashCopy("De ", "From ")) + entry.peerLabel + " · " + entry.detail,
                         style = MaterialTheme.typography.caption, color = qetaraMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -547,7 +551,7 @@ private fun FlashActiveTransfer(entry: DesktopFlashTransfer, onCancel: () -> Uni
 
 private fun flashEntryTitle(entry: DesktopFlashTransfer): String = if (entry.textBody != null) {
     if (!entry.outgoing) flashCopy("Texto recibido", "Received message") else if (entry.phase == DesktopFlashPhase.COMPLETE) flashCopy("Texto enviado", "Sent message") else flashCopy("Texto para enviar", "Message to send")
-} else entry.fileName
+} else entry.displayName
 
 @Composable
 private fun FlashChangeReceiverDialog(from: FlashPeer, to: FlashPeer, available: Boolean, onCancel: () -> Unit, onMove: () -> Unit) {
@@ -787,10 +791,10 @@ internal fun FlashSessionDialog(state: DesktopFlashUiState, deviceName: String, 
 private fun FlashEntryDialog(entry: DesktopFlashTransfer, controller: DesktopFlashController, onDismiss: () -> Unit) {
     var copyFeedback by remember(entry.id) { mutableStateOf<Pair<DesktopText, Boolean>?>(null) }
     FlashModal(if (entry.textBody != null) flashEntryTitle(entry) else flashCopy("Detalle de transferencia", "Transfer details"), onDismiss) {
-        if (entry.textBody == null) SelectionContainer { Text(entry.fileName, style = MaterialTheme.typography.subtitle1) }
+        if (entry.textBody == null) SelectionContainer { Text(entry.displayName, style = MaterialTheme.typography.subtitle1) }
         Text((if (entry.outgoing) flashCopy("Para ", "To ") else flashCopy("De ", "From ")) + entry.peerLabel + " · " + formatBytes(entry.totalBytes), style = MaterialTheme.typography.body2, color = qetaraMuted)
         entry.peer?.let { SelectionContainer { Text(it.endpoint(), style = MaterialTheme.typography.body2, color = qetaraMuted) } }
-        Text(entry.detail, style = MaterialTheme.typography.body2, color = if (entry.phase == DesktopFlashPhase.FAILED) MaterialTheme.colors.error else qetaraMuted)
+        Text(entry.detail, style = MaterialTheme.typography.body2, color = if (entry.phase.needsAttention) MaterialTheme.colors.error else qetaraMuted)
         entry.textBody?.let { body ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton({
@@ -830,7 +834,7 @@ internal fun DesktopFlashApprovalDialog(approval: FlashApproval, count: Int, now
     val filesScroll = key(approval.requestId) { rememberScrollState() }
     val fileCount = approval.files.size
     val isBatch = fileCount > 1
-    val isText = !isBatch && approval.files.singleOrNull()?.let { FlashText.isTextFileName(it.fileName) && it.totalBytes <= FLASH_TEXT_MAX_BYTES } == true
+    val isText = approval.files.singleOrNull()?.let { isFlashMessageOffer(it.fileName, it.totalBytes, approval.files.size) } == true
     val remaining = ((approval.expiresAtMs - now).coerceAtLeast(0) + 999) / 1000
     val largeText = LocalDensity.current.fontScale > 1.3f
     val approveAction = when {

@@ -502,6 +502,47 @@ class DesktopFlashControllerTest {
     }
 
     @Test
+    fun repeatedPastesRefreshFeedbackEvenWithTheSameStatus() {
+        val clipboard = RecordingClipboard("🙂")
+        Fixture(clipboard = clipboard).use { fixture ->
+            onEdt { fixture.controller.pasteText() }
+            val first = fixture.state()
+            onEdt { fixture.controller.pasteText() }
+            val second = fixture.state()
+            assertEquals("🙂🙂", second.textDraft)
+            assertEquals(first.statusText, second.statusText)
+            assertEquals(first.statusRevision + 1, second.statusRevision)
+            clipboard.text = null
+            onEdt { fixture.controller.pasteText() }
+            val empty = fixture.state()
+            assertEquals(second.textDraft, empty.textDraft)
+            assertEquals(second.statusRevision + 1, empty.statusRevision)
+            assertTrue(empty.statusText != second.statusText)
+            assertEquals(3, clipboard.reads)
+            assertTrue(fixture.transport.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun singleFileHintReflectsWhetherThereIsAlreadyAReceiver() {
+        Fixture(autoSelectPeer = false).use { fixture ->
+            val file = temporary.newFile("notes.txt")
+            onEdt { fixture.controller.chooseFile(file) }
+            val noReceiver = fixture.state().statusText
+            onEdt {
+                fixture.controller.removeFile(file)
+                fixture.controller.choosePeer(fixture.transport.peer)
+                fixture.controller.chooseFile(file)
+            }
+            val selected = fixture.state()
+            assertEquals(fixture.transport.peer, selected.selectedPeer)
+            assertTrue(noReceiver.spanish != selected.statusText.spanish)
+            assertTrue(noReceiver.english != selected.statusText.english)
+            assertTrue(fixture.transport.sent.isEmpty())
+        }
+    }
+
+    @Test
     fun textUsesOneOrdinaryTransferKeepsFilesAndClearsDraftOnlyAfterAcknowledgement() {
         val clipboard = RecordingClipboard()
         Fixture(clipboard = clipboard).use { fixture ->
@@ -738,6 +779,75 @@ class DesktopFlashControllerTest {
             assertEquals(firstCopy.statusRevision + 1, fixture.state().statusRevision)
             assertTrue(received.isFile)
             assertFalse(fixture.state().status.contains(body))
+        }
+    }
+
+    @Test
+    fun incomingTextOfferHasNoTechnicalFilenameOrCopyActionBeforeReceipt() {
+        val clipboard = RecordingClipboard()
+        Fixture(clipboard = clipboard).use { fixture ->
+            val message = FlashText.createFile(temporary.newFolder(), "Prueba")
+            fixture.transport.announce("offer", message, outgoing = false)
+            fixture.await { transfers.singleOrNull()?.busy == true }
+            val entry = fixture.state().transfers.single()
+            assertTrue(entry.isMessage)
+            assertNull(entry.textBody)
+            assertFalse(entry.displayName.contains("qetara-flash-text-v1"))
+            assertFalse(entry.copy(fileCount = 2).isMessage)
+            assertFalse(entry.copy(totalBytes = FLASH_TEXT_MAX_BYTES + 1L).isMessage)
+            assertFalse(entry.copy(totalBytes = -1L).isMessage)
+            assertFalse(entry.copy(fileName = "notes.txt").isMessage)
+            onEdt { fixture.controller.copyText(entry.id) }
+            fixture.transport.listener.onError(FlashError(entry.id, "rejected", ""))
+            fixture.transport.empty()
+            fixture.await { !busy && transfers.single().phase == DesktopFlashPhase.REJECTED }
+            val failed = fixture.state().transfers.single()
+            assertEquals(entry.displayName, failed.displayName)
+            assertTrue(flashConversation(listOf(failed), null, message.name).isEmpty())
+            assertTrue(clipboard.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun lostAckAndExpiredOrRejectedRequestsHaveDifferentOutcomesAndKeepTheDraft() {
+        val expected = mapOf("approval_expired" to DesktopFlashPhase.APPROVAL_EXPIRED,
+            "rejected" to DesktopFlashPhase.REJECTED, "unconfirmed" to DesktopFlashPhase.UNCONFIRMED)
+        val details = expected.map { (code, phase) ->
+            Fixture().use { fixture ->
+                fixture.sendText("¿Te llegó?")
+                fixture.await { !sendPending && transfers.singleOrNull()?.busy == true }
+                fixture.transport.listener.onError(FlashError("out-1", code, "ignore remote diagnostic"))
+                fixture.transport.empty()
+                fixture.await { !busy && transfers.single().phase == phase }
+                val after = fixture.state()
+                assertEquals("¿Te llegó?", after.textDraft)
+                assertEquals(1, fixture.transport.batches.size)
+                assertEquals(after.statusText, after.transfers.single().detailText)
+                assertEquals(code != "rejected", after.error)
+                assertFalse(after.status.contains("ignore remote diagnostic"))
+                after.statusText
+            }
+        }
+        assertEquals(3, details.map { it.spanish }.distinct().size)
+        assertEquals(3, details.map { it.english }.distinct().size)
+    }
+
+    @Test
+    fun invalidUtf8InAnOfferedMessageFallsBackToTheActualFileAfterReceipt() {
+        Fixture().use { fixture ->
+            val file = FlashText.createFile(temporary.newFolder(), "x").apply {
+                writeBytes(byteArrayOf(0xC3.toByte(), 0x28))
+            }
+            fixture.transport.announce("invalid", file, outgoing = false)
+            fixture.transport.listener.onReceived(FlashReceived("invalid", fixture.transport.peer, file))
+            fixture.transport.complete("invalid", file, outgoing = false)
+            fixture.transport.empty()
+            fixture.await { !busy && transfers.singleOrNull()?.phase == DesktopFlashPhase.COMPLETE }
+            val entry = fixture.state().transfers.single()
+            assertFalse(entry.isMessage)
+            assertNull(entry.textBody)
+            assertEquals(file.name, entry.displayName)
+            assertEquals(file, entry.file)
         }
     }
 

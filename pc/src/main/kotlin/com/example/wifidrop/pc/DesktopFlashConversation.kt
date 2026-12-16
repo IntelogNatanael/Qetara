@@ -33,7 +33,7 @@ internal fun flashConversation(
         !entry.busy && (peer == null || entry.peer?.sameFlashEndpoint(peer) == true) &&
             (key.isEmpty() || key in entry.peerLabel.searchKey() ||
                 key in entry.peer?.endpoint().orEmpty() ||
-                key in (entry.textBody ?: entry.fileName).searchKey())
+                key in (entry.textBody ?: entry.displayName).searchKey())
     }
 }
 

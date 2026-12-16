@@ -24,11 +24,23 @@ class DesktopFlashCopyTest {
     }
 
     @Test
+    fun receiverGuidanceDoesNotAskTheRecipientToSendOrResend() {
+        for (code in listOf("approval_expired", "connection_failed", "timeout")) {
+            val receiver = flashFailureText(code, message = true, incoming = true)
+            val sender = flashFailureText(code, message = true)
+            assertNotEquals(sender.spanish, receiver.spanish)
+            assertNotEquals(sender.english, receiver.english)
+            assertFalse(receiver.english.contains("Send again"))
+            assertFalse(receiver.spanish.contains("Vuelve a enviar"))
+        }
+    }
+
+    @Test
     fun allTransportFailuresHaveBothLanguagesWithoutUsingRemoteDiagnostics() {
         listOf("discovery_failed", "cancelled", "rejected", "expired", "approval_expired", "busy",
             "invalid_file", "invalid_batch", "batch_incompatible", "invalid_address", "peer_changed",
             "integrity_failed", "invalid_frame", "storage_unavailable", "incompatible", "connection_failed",
-            "unknown_code").forEach { code ->
+            "unconfirmed", "timeout", "unknown_code").forEach { code ->
             val text = flashFailureText(code)
             assertFalse(text.spanish.isBlank(), code)
             assertFalse(text.english.isBlank(), code)

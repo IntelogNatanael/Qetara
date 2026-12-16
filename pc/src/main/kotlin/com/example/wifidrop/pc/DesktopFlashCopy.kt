@@ -12,12 +12,14 @@ internal fun flashValidationText(code: String): DesktopText = when (code) {
 }
 
 /** Transport codes are stable; never expose the protocol's Spanish diagnostic or remote text as UI. */
-internal fun flashFailureText(code: String, message: Boolean = false): DesktopText = when (code) {
+internal fun flashFailureText(code: String, message: Boolean = false, incoming: Boolean = false): DesktopText = when (code) {
     "discovery_failed" -> flashText("No se pudo completar la búsqueda. Comprueba la red local, la IP y que Flash esté activo en el otro equipo.", "Search failed. Check the local network, the IP address and that Flash is on at the other device.")
     "cancelled" -> flashText("Transferencia cancelada.", "Transfer cancelled.")
     "rejected" -> flashText("La transferencia no fue aprobada en ambos equipos.", "The transfer was not approved on both devices.")
     "expired" -> flashText("Flash terminó. Actívalo de nuevo para compartir.", "Flash expired. Turn it on again to share.")
-    "approval_expired" -> flashText("La confirmación caducó. Vuelve a enviar y compara el código en ambos equipos.", "Approval expired. Send again and compare the code on both devices.")
+    "approval_expired" -> if (incoming)
+        flashText("La solicitud caducó. Pide otro envío y compara el nuevo código.", "The request expired. Ask the sender to try again and compare the new code.")
+        else flashText("La solicitud caducó. Vuelve a enviar y compara el nuevo código.", "The request expired. Send again and compare the new code.")
     "busy" -> flashText("Flash está ocupado. Termina o cancela la operación actual.", "Flash is busy. Finish or cancel the current operation.")
     "invalid_file" -> flashText("El archivo no está disponible o supera el tamaño permitido.", "The file is unavailable or exceeds the size limit.")
     "invalid_batch" -> flashText("El lote supera el límite de 128 archivos o el tamaño permitido para sus nombres y datos. Reduce la selección.", "The batch exceeds 128 files or the allowed size for names and data. Select fewer files.")
@@ -25,10 +27,13 @@ internal fun flashFailureText(code: String, message: Boolean = false): DesktopTe
     "invalid_address" -> flashText("Usa una dirección IPv4 de tu red local.", "Use an IPv4 address on your local network.")
     "peer_changed" -> flashText("La activación del otro equipo cambió. Vuelve a buscarlo.", "The other device's session changed. Search for it again.")
     "integrity_failed", "invalid_frame" -> if (message) flashText("El mensaje no superó la verificación.", "Message verification failed.") else flashText("El archivo no superó la verificación y no se guardó.", "The file failed verification and was not saved.")
-    "storage_unavailable" -> flashText("No se pudo guardar el archivo en la carpeta elegida.", "Could not save the file in the selected folder.")
+    "storage_unavailable" -> if (message) flashText("No se pudo guardar el mensaje. Revisa el espacio y la carpeta de recepción.", "Could not save the message. Check the free space and receiving folder.")
+        else flashText("No se pudo guardar el archivo en la carpeta elegida.", "Could not save the file in the selected folder.")
     "incompatible" -> flashText("El otro equipo no usa una versión compatible de Flash.", "The other device is using an incompatible Flash version.")
-    else -> if (message) flashText("Entrega sin confirmar. Pregunta si llegó el mensaje antes de repetirlo.", "Delivery unconfirmed. Check whether the message arrived before sending again.")
-        else flashText("La conexión se interrumpió. Comprueba en el receptor si llegó el archivo antes de volver a enviarlo.", "The connection was interrupted. Check whether the receiver got the file before sending again.")
+    "unconfirmed" -> if (message) flashText("Entrega sin confirmar. Pregunta si llegó el mensaje antes de repetirlo.", "Delivery unconfirmed. Check whether the message arrived before sending again.")
+        else flashText("Entrega sin confirmar. Comprueba si llegó el archivo antes de volver a enviarlo.", "Delivery unconfirmed. Check whether the file arrived before sending again.")
+    else -> if (incoming) flashText("La recepción se interrumpió. Comprueba la conexión con el otro equipo.", "Reception was interrupted. Check the connection to the other device.")
+        else flashText("No se pudo completar el envío. Comprueba la conexión y que Flash siga activo en el otro equipo.", "Could not finish sending. Check the connection and make sure Flash is still active on the other device.")
 }
 
 internal enum class DesktopFlashSendActions { NONE, MESSAGE, FILES, BOTH }

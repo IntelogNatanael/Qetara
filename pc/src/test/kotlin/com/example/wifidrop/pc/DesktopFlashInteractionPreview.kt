@@ -186,6 +186,30 @@ object DesktopFlashInteractionPreview {
             check(state().transfers.count { it.outgoing } == 1 && transport.sentTexts.single() == question)
             check(clipboard.reads == 0 && clipboard.writes.isEmpty())
         }
+        runCase("batch-completes-between-frames", initialDraft = "") {
+            // The approval and progress panel shrink the list. Two quick confirmations
+            // can grow it and insert two keyed rows together on the very next frame.
+            click("paste")
+            ctrlEnter()
+            await("first outgoing message") { transport.sentTexts.size == 1 && !state().sendPending }
+            transport.completeOutgoing()
+            await("first message confirmed") { !state().busy && state().textDraft.isEmpty() }
+            receiveText("Sí, seguimos aquí")
+            val files = listOf("Notas.txt", "Datos.csv").map { name ->
+                File(output, "fixtures/$name").apply { writeText("Archivo de prueba · $name") }
+            }
+            if (points.has("openChat")) click("openChat")
+            submitBatch(files)
+            check(state().selectedFiles == files)
+            transport.completeBatch()
+            await("both files confirmed") { !state().busy && state().selectedFiles.isEmpty() }
+            settle()
+            val entries = state().transfers
+            check(entries.size == 4 && entries.all { it.phase == DesktopFlashPhase.COMPLETE })
+            check(entries.takeLast(2).map { it.file } == files)
+            check(firstVisibleId() == entries.last().id) { "Last attachment not visible after batch confirmation" }
+            check(onEdt { !reading.list.canScrollBackward })
+        }
         runCase("follow-latest-and-preserve-reading") {
             if (points.has("openChat")) click("openChat")
             repeat(10) { receiveText("Mensaje ${it + 1} · Avísame cuando llegues.") }
@@ -466,6 +490,13 @@ object DesktopFlashInteractionPreview {
             val list = reading.list
             list.layoutInfo.visibleItemsInfo.first { it.index == list.firstVisibleItemIndex }.key
         }
+        fun submitBatch(files: List<File>) {
+            onEdt { controller.chooseFiles(files) }
+            settle()
+            onEdt { controller.send() }
+            await("visible batch in progress") { state().batchSending && !state().sendPending && state().transfers.any { it.busy } }
+            settle()
+        }
         fun receiveText(body: String = RECEIVED_TEXT) {
             transport.receive(FlashText.createFile(File(output, "fixtures"), body))
             await("received text") { state().transfers.any { it.textBody == body && !it.busy } }
@@ -518,7 +549,15 @@ object DesktopFlashInteractionPreview {
         }
         override fun approve(requestId: String, accepted: Boolean) = false
         override fun cancel(operationId: String) = false
+        @Volatile private var batch = emptyList<FlashOperation>()
         override fun sendBatch(files: List<File>, peer: FlashPeer): String {
+            if (files.size > 1) {
+                batch = files.mapIndexed { i, f ->
+                    FlashOperation("preview-item-$i", peer, f.name, f.length(), true, "preview-batch", i, files.size)
+                }
+                listener.onState(active.copy(operations = listOf(batch.first())))
+                return batch.first().batchId
+            }
             val file = files.single()
             val body = checkNotNull(FlashText.readReceived(file)) { "Expected a valid Flash text attachment" }
             sentTexts += body
@@ -527,6 +566,15 @@ object DesktopFlashInteractionPreview {
             listener.onState(active.copy(operations = listOf(operation)))
             listener.onProgress(FlashProgress(operation.id, operation.totalBytes / 2, operation.totalBytes, true))
             return operation.batchId
+        }
+        fun completeBatch() {
+            check(batch.size == 2)
+            batch.forEachIndexed { i, op ->
+                if (i > 0) listener.onState(active.copy(operations = listOf(op)))
+                listener.onCompleted(FlashCompleted(op.id, peer, op.fileName, true))
+            }
+            listener.onState(active)
+            batch = emptyList()
         }
         fun completeOutgoing() {
             val operation = checkNotNull(outgoing)

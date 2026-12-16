@@ -15,7 +15,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 
-internal enum class DesktopFlashPhase { WAITING, TRANSFERRING, COMPLETE, CANCELLED, FAILED }
+internal fun isFlashMessageOffer(fileName: String, size: Long, count: Int): Boolean =
+    count == 1 && size in 0L..FLASH_TEXT_MAX_BYTES.toLong() && FlashText.isTextFileName(fileName)
+
+internal enum class DesktopFlashPhase {
+    WAITING, TRANSFERRING, COMPLETE, CANCELLED, REJECTED, APPROVAL_EXPIRED, UNCONFIRMED, FAILED;
+
+    val needsAttention: Boolean get() = this == APPROVAL_EXPIRED || this == UNCONFIRMED || this == FAILED
+}
 
 internal data class DesktopFlashTransfer(
     val id: String,
@@ -31,8 +38,18 @@ internal data class DesktopFlashTransfer(
     val textBody: String? = null,
     val peer: FlashPeer? = null,
     val createdAtMs: Long = System.currentTimeMillis(),
-    val receiptUnconfirmed: Boolean = false
+    val receiptUnconfirmed: Boolean = false,
+    val fileCount: Int = 1
 ) {
+    // Until the bytes arrive, use the same label as the approval. A completed malformed
+    // attachment stays a file. Only a decoded body enables reading or copying a message.
+    val isMessage: Boolean get() = textBody != null || (!outgoing && phase != DesktopFlashPhase.COMPLETE &&
+        isFlashMessageOffer(fileName, totalBytes, fileCount))
+    val displayName: String get() = when {
+        isMessage -> flashCopy("Mensaje de Flash", "Flash message")
+        fileName.isBlank() -> flashCopy("Solicitud de Flash", "Flash request")
+        else -> fileName
+    }
     val detail: String get() = detailText.resolve()
     val busy: Boolean get() = phase == DesktopFlashPhase.WAITING || phase == DesktopFlashPhase.TRANSFERRING
 }
@@ -195,7 +212,8 @@ internal class DesktopFlashController(
             selectedFiles = selected,
             statusText = when {
                 ignored > 0 -> flashText("${selected.size} archivos preparados; se omitieron $ignored elementos no legibles.", "${selected.size} files ready; $ignored unreadable items were skipped.")
-                selected.size == 1 -> flashText("Archivo elegido. Selecciona el otro equipo.", "File attached. Choose the other device.")
+                selected.size == 1 && state.selectedPeer != null -> flashText("Archivo adjunto. Revisa el destinatario antes de enviar.", "File attached. Check the receiver before sending.")
+                selected.size == 1 -> flashText("Archivo adjunto. Elige un receptor.", "File attached. Choose a receiver.")
                 else -> flashText("${selected.size} archivos preparados. Se enviarán en un lote, uno después de otro.", "${selected.size} files ready. They will be sent in one batch, one after another.")
             },
             error = false
@@ -233,7 +251,7 @@ internal class DesktopFlashController(
 
     fun pasteText(selectionStart: Int = state.textDraft.length, selectionEnd: Int = selectionStart): Int? {
         if (!state.session.active) return null
-        return runCatching { clipboard.readText() }.fold(
+        val cursor = runCatching { clipboard.readText() }.fold(
             onSuccess = { text ->
                 if (text == null) {
                     state = state.copy(statusText = flashText("El portapapeles no contiene texto.", "The clipboard does not contain text."), error = false)
@@ -258,6 +276,9 @@ internal class DesktopFlashController(
                 null
             }
         )
+        // A second explicit paste can produce the same notice after the first one expired.
+        state = state.copy(statusRevision = state.statusRevision + 1)
+        return cursor
     }
 
     fun copyText(operationId: String) {
@@ -503,9 +524,9 @@ internal class DesktopFlashController(
             } else null
             val body = outgoingText?.takeIf { sourceFile != null && it.file == sourceFile }?.body
             if (previous == null) {
-                upsert(DesktopFlashTransfer(operation.id, operation.fileName, operation.peer?.label.orEmpty(), operation.totalBytes, operation.outgoing, file = sourceFile, textBody = body, peer = operation.peer))
+                upsert(DesktopFlashTransfer(operation.id, operation.fileName, operation.peer?.label.orEmpty(), operation.totalBytes, operation.outgoing, file = sourceFile, textBody = body, peer = operation.peer, fileCount = operation.fileCount))
             } else if (previous.busy) {
-                upsert(previous.copy(fileName = operation.fileName, peerLabel = operation.peer?.label ?: previous.peerLabel, peer = operation.peer ?: previous.peer, totalBytes = operation.totalBytes, outgoing = operation.outgoing, file = previous.file ?: sourceFile, textBody = previous.textBody ?: body))
+                upsert(previous.copy(fileName = operation.fileName, fileCount = operation.fileCount, peerLabel = operation.peer?.label ?: previous.peerLabel, peer = operation.peer ?: previous.peer, totalBytes = operation.totalBytes, outgoing = operation.outgoing, file = previous.file ?: sourceFile, textBody = previous.textBody ?: body))
             }
         }
         val justActivated = state.starting && latest.active
@@ -606,25 +627,37 @@ internal class DesktopFlashController(
         override fun onError(error: FlashError) {
             error.operationId?.let { knownOperations.remove(token to it) }
             dispatch(token) {
-            val received = state.transfers.firstOrNull { it.id == error.operationId && !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE && it.file != null }
-            if (received != null) upsert(received.copy(receiptUnconfirmed = true,
-                detailText = flashText("Recibido y verificado. No se pudo confirmar la entrega al emisor.", "Received and verified. Could not notify the sender.")))
-            error.operationId?.let { id ->
-                state.transfers.firstOrNull { it.id == id }?.let {
-                    if (it.phase != DesktopFlashPhase.COMPLETE) upsert(it.copy(
-                        phase = if (error.code == "cancelled") DesktopFlashPhase.CANCELLED else DesktopFlashPhase.FAILED,
-                        detailText = flashFailureText(error.code, it.textBody != null), cancelling = false
-                    ))
+                val entry = state.transfers.firstOrNull { it.id == error.operationId }
+                val received = entry?.takeIf { !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE && it.file != null }
+                // An acknowledgement can fail after a verified local save. Keep that
+                // receipt and never turn it into an invitation to send the data twice.
+                val notice = if (received != null) {
+                    upsert(received.copy(receiptUnconfirmed = true,
+                        detailText = flashText("Recibido y verificado. No se pudo confirmar la entrega al emisor.", "Received and verified. Could not notify the sender.")))
+                    flashText("${if (received.textBody != null) "El texto" else received.fileName} se recibió y verificó. No se pudo confirmar el resultado al emisor.",
+                        "${if (received.textBody != null) "The text" else received.fileName} was received and verified. The sender could not be notified.")
+                } else {
+                    val detail = flashFailureText(error.code, message = entry?.isMessage == true, incoming = entry?.outgoing == false)
+                    if (entry?.busy == true) {
+                        val phase = when (error.code) {
+                            "cancelled" -> DesktopFlashPhase.CANCELLED
+                            "rejected" -> DesktopFlashPhase.REJECTED
+                            "approval_expired" -> DesktopFlashPhase.APPROVAL_EXPIRED
+                            "unconfirmed" -> DesktopFlashPhase.UNCONFIRMED
+                            else -> DesktopFlashPhase.FAILED
+                        }
+                        upsert(entry.copy(phase = phase, detailText = detail, cancelling = false))
+                    }
+                    detail
                 }
-            }
-            val outgoingFailure = error.operationId != null && error.operationId == activeOutgoingOperationId
-            if (outgoingFailure) resetOutgoingBatch()
-            state = state.copy(
-                statusText = if (received != null) flashText("${if (received.textBody != null) "El texto" else received.fileName} se recibió y verificó. No se pudo confirmar el resultado al emisor.", "${if (received.textBody != null) "The text" else received.fileName} was received and verified. The sender could not be notified.") else flashFailureText(error.code, state.transfers.any { it.id == error.operationId && it.textBody != null }),
-                error = received == null && error.code != "cancelled" && error.code != "rejected",
-                sendPending = if (outgoingFailure) false else state.sendPending,
-                batchSending = if (outgoingFailure) false else state.batchSending
-            )
+                val outgoingFailure = error.operationId != null && error.operationId == activeOutgoingOperationId
+                if (outgoingFailure) resetOutgoingBatch()
+                state = state.copy(
+                    statusText = notice,
+                    error = received == null && error.code != "cancelled" && error.code != "rejected",
+                    sendPending = if (outgoingFailure) false else state.sendPending,
+                    batchSending = if (outgoingFailure) false else state.batchSending
+                )
             }
         }
     }

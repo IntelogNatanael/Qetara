@@ -28,7 +28,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // The compact workspace temporarily removes the conversation while the editor is open.
 // Own the scroll state one level above it, for the lifetime of this receiver and session.
@@ -71,16 +70,9 @@ internal fun FlashConversationPane(
     val visible = remember(recent, scope, query) { flashConversation(recent, scope, query) }
     val focus = remember { FocusRequester() }
     val list = reading.list
-    val coroutine = rememberCoroutineScope()
-    val atBottom = !list.canScrollBackward
     val newest = visible.firstOrNull()?.id
-    // Take the reading position before the keyed list remeasures. Follow the live end,
-    // but leave the first visible message anchored when the reader has scrolled up.
-    val follow = remember(reading, newest) { atBottom && !list.isScrollInProgress }
+    val atBottom = list.followNewestMessage(newest)
     LaunchedEffect(searchOpen) { if (searchOpen) focus.requestFocus() }
-    LaunchedEffect(reading, newest) {
-        if (follow && !list.isScrollInProgress && newest != null) list.scrollToItem(0)
-    }
     LaunchedEffect(reading, atBottom, newest) { if (atBottom) reading.lastRead = newest }
     Surface(modifier, color = qetaraCanvasElevated, contentColor = qetaraInk,
         shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine)) {
@@ -135,7 +127,7 @@ internal fun FlashConversationPane(
                     }
                 }
                 if (!atBottom) {
-                    TextButton({ coroutine.launch { list.scrollToItem(0) } }, Modifier.fillMaxWidth()) {
+                    TextButton({ list.requestScrollToItem(0) }, Modifier.fillMaxWidth()) {
                         Text(if (reading.lastRead != newest) flashCopy("Nuevos mensajes ↓", "New messages ↓")
                             else flashCopy("Ir al último ↓", "Go to latest ↓"),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -228,7 +220,11 @@ private fun FlashMessageBubble(
     val status = when {
         entry.receiptUnconfirmed -> flashCopy("Recibido · sin aviso al emisor", "Received · sender not notified")
         entry.phase == DesktopFlashPhase.CANCELLED -> flashCopy("Cancelado", "Cancelled")
-        entry.phase == DesktopFlashPhase.FAILED -> flashCopy("Sin confirmar", "Unconfirmed")
+        entry.phase == DesktopFlashPhase.REJECTED -> flashCopy("Solicitud rechazada", "Request declined")
+        entry.phase == DesktopFlashPhase.APPROVAL_EXPIRED -> flashCopy("Solicitud caducada", "Request expired")
+        entry.phase == DesktopFlashPhase.UNCONFIRMED -> flashCopy("Entrega sin confirmar", "Delivery unconfirmed")
+        entry.phase == DesktopFlashPhase.FAILED -> if (entry.outgoing) flashCopy("Error de envío", "Send failed")
+            else flashCopy("Error de recepción", "Receive failed")
         entry.outgoing -> flashCopy("Entrega confirmada", "Delivery confirmed")
         else -> flashCopy("Recibido", "Received")
     }
@@ -251,13 +247,13 @@ private fun FlashMessageBubble(
                     SelectionContainer { Text(body, style = MaterialTheme.typography.body1, maxLines = 5, overflow = TextOverflow.Ellipsis) }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        WorkspaceIcon(WorkspaceGlyph.FILE, Modifier.size(18.dp), qetaraMuted)
-                        Text(entry.fileName, Modifier.weight(1f), style = MaterialTheme.typography.body2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        WorkspaceIcon(if (entry.isMessage) WorkspaceGlyph.CHAT else WorkspaceGlyph.FILE, Modifier.size(18.dp), qetaraMuted)
+                        Text(entry.displayName, Modifier.weight(1f), style = MaterialTheme.typography.body2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(formatBytes(entry.totalBytes), style = MaterialTheme.typography.caption, color = qetaraMuted)
                     }
                 }
                 Text(if (inThread) "$time · $status" else status, style = MaterialTheme.typography.caption,
-                    color = if (entry.phase == DesktopFlashPhase.FAILED) MaterialTheme.colors.error else qetaraMuted)
+                    color = if (entry.phase.needsAttention) MaterialTheme.colors.error else qetaraMuted)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     TextButton(onOpen, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Text(if (body != null) flashCopy("Ver texto", "View text") else flashCopy("Detalles", "Details"))

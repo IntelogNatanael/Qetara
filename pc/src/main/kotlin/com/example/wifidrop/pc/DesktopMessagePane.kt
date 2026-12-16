@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.example.wifidrop.protocol.MAX_MESSAGE_CHARS
 import java.io.File
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun DesktopChatTabs(
@@ -212,17 +212,29 @@ internal fun DesktopChatScopeContent(
     }
 }
 
+// Chat, Channel and Flash use reverseLayout with stable item keys. Capture the reading
+// position before new rows are laid out. A synchronous scroll here would force a second
+// measure while Compose is still applying the pending rows of a completed batch.
+@Composable
+internal fun LazyListState.followNewestMessage(newest: Any?): Boolean {
+    val atBottom = !canScrollBackward
+    val follow = remember(this, newest) { atBottom && !isScrollInProgress }
+    LaunchedEffect(this, newest) {
+        if (follow && newest != null && !isScrollInProgress) requestScrollToItem(0)
+    }
+    return atBottom
+}
+
 @Composable
 private fun DesktopChatHistory(
     messages: List<DesktopChatEntry>, query: String, direct: Boolean, modifier: Modifier,
     row: @Composable (DesktopChatEntry) -> Unit
 ) {
     val list = rememberLazyListState()
-    val coroutine = rememberCoroutineScope()
-    val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     val newest = messages.firstOrNull()?.rowKey
+    val atBottom = list.followNewestMessage(newest)
     var seen by remember { mutableStateOf(newest) }
-    LaunchedEffect(query) { list.scrollToItem(0) }
+    LaunchedEffect(query) { list.requestScrollToItem(0) }
     LaunchedEffect(atBottom, newest) { if (atBottom) seen = newest }
     Surface(modifier = modifier.fillMaxWidth(), color = qetaraCanvas, shape = RoundedCornerShape(12.dp)) {
         Box(Modifier.fillMaxSize()) {
@@ -242,7 +254,7 @@ private fun DesktopChatHistory(
                 }
                 if (list.canScrollForward || list.canScrollBackward) VerticalScrollbar(rememberScrollbarAdapter(list),
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(), reverseLayout = true)
-                if (!atBottom) Button({ coroutine.launch { list.scrollToItem(0) } },
+                if (!atBottom) Button({ list.requestScrollToItem(0) },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(if (newest != seen) desktopCopy("Nuevos mensajes ↓", "New messages ↓") else desktopCopy("Ir al último ↓", "Go to latest ↓"), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
