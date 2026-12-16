@@ -128,7 +128,8 @@ internal fun P2pConnectTab(
     var showConnectionHelp by rememberSaveable { mutableStateOf(false) }
     var showRememberedPeers by rememberSaveable { mutableStateOf(false) }
     val manualPairing = isSessionSyncManualPairingRequired(state.tokenSyncStatus)
-    val sessionProblem = state.sessionExpired || manualPairing ||
+    val waitingForApproval = com.example.wifidrop.presentation.isSessionSyncApprovalRequired(state.tokenSyncStatus)
+    val sessionProblem = state.sessionExpired || manualPairing || waitingForApproval ||
         isSessionSyncFailure(state.tokenSyncStatus)
     val sessionSyncing = state.sessionSyncing
     val validCredentials = FileTransfer.isValidToken(state.authToken) && TransferSecurity.isValidPin(state.sessionPin)
@@ -270,7 +271,8 @@ internal fun P2pConnectTab(
                                 FilledTonalButton(onClick = { showCredentials = true; scope.launch { listState.animateScrollToItem(3) } }) { Text(stringResource(R.string.conn_enter_code_pin)) }
                             }
                             !state.sessionReady || sessionProblem || !validCredentials -> {
-                                Text(stringResource(R.string.conn_session_unconfirmed_hint), style = MaterialTheme.typography.bodyMedium)
+                                Text(if (waitingForApproval) state.tokenSyncStatus else stringResource(R.string.conn_session_unconfirmed_hint),
+                                    style = MaterialTheme.typography.bodyMedium)
                                 OutlinedButton(onClick = onSyncSession, enabled = canChoosePeer) { Text(stringResource(R.string.conn_retry_connection)) }
                                 TextButton(onClick = { showCredentials = true; scope.launch { listState.animateScrollToItem(3) } }) { Text(stringResource(R.string.conn_enter_code_pin)) }
                             }
@@ -370,8 +372,9 @@ internal fun P2pConnectTab(
                     if (state.sessionExpired) {
                         Text(stringResource(R.string.conn_session_ended_hint), color = MaterialTheme.colorScheme.error)
                         if (!ready) Button(onClick = onRenewSession, enabled = !state.transferBusy && !state.sessionSyncing) { Text(stringResource(R.string.conn_renew_session)) }
-                    } else if (!(manualPairing && showCredentials)) {
-                        // The open manual editor already explains which codes to enter.
+                    } else if (!(manualPairing && showCredentials) && !(ready && waitingForApproval) &&
+                        !(exchangeReady && com.example.wifidrop.presentation.isSessionSyncConfirmed(state.tokenSyncStatus))) {
+                        // The open editor or the selected device already shows the next step.
                         if (state.tokenSyncStatus.isNotBlank()) {
                             Text(state.tokenSyncStatus, style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

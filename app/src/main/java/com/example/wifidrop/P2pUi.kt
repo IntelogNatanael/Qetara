@@ -118,7 +118,7 @@ internal const val DEVELOPER_GITHUB_URL = "https://github.com/IntelogNatanael"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun P2pScreen(
+internal fun P2pScreen(
     screenState: P2pScreenState,
     onRequestPermission: () -> Unit,
     onOpenWifiSettings: () -> Unit,
@@ -184,7 +184,7 @@ fun P2pScreen(
     onRetryMessage: (String) -> Unit,
     onCancelQueuedMessage: (String) -> Unit,
     onDeleteMessage: (String) -> Unit,
-    onClearMessages: (ChatChannel) -> Unit,
+    onClearMessages: (ChatHistorySelection) -> Unit,
     onSaveSuggestedFavorite: (String) -> Unit,
     onSkipSuggestedFavorite: (String) -> Unit,
     onOpenDownloads: () -> Unit,
@@ -193,6 +193,7 @@ fun P2pScreen(
     onRejectCredentialShare: (PendingCredentialShareRequest) -> Unit,
     onOpenHistoryItem: (TransferHistoryEntry) -> Unit,
     modifier: Modifier = Modifier,
+    onVisibleTab: (P2pMainTab) -> Unit = {},
     snackbarHost: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -238,6 +239,7 @@ fun P2pScreen(
         FocusStage.CHAT -> P2pMainTab.MESSAGES
         FocusStage.OFF -> allTabs[selectedTabIndex]
     }
+    androidx.compose.runtime.SideEffect { onVisibleTab(selectedTab) }
     val selectionContext = when (selectedTab) {
         P2pMainTab.SEND -> com.example.wifidrop.presentation.P2pAttachmentContext.FILES
         P2pMainTab.MESSAGES -> com.example.wifidrop.presentation.P2pAttachmentContext.DIRECT_CHAT

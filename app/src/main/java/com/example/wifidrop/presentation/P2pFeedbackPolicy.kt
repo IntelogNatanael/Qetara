@@ -13,8 +13,7 @@ data class P2pFeedbackMessage(
 data class P2pUndoFeedbackPlan(
     val promptMessage: String,
     val actionLabel: String = appString(R.string.pr_undo),
-    val undoFeedback: P2pFeedbackMessage? = null,
-    val committedFeedback: P2pFeedbackMessage? = null
+    val undoFeedback: P2pFeedbackMessage? = null
 )
 
 class FeedbackDeduplicator {
@@ -52,8 +51,7 @@ fun isLikelyErrorMessage(message: String): Boolean {
 fun buildDeleteMessageUndoPlan(): P2pUndoFeedbackPlan {
     return P2pUndoFeedbackPlan(
         promptMessage = appString(R.string.pr_delete_prompt),
-        undoFeedback = P2pFeedbackMessage(appString(R.string.pr_delete_canceled)),
-        committedFeedback = P2pFeedbackMessage(appString(R.string.pr_message_deleted))
+        undoFeedback = P2pFeedbackMessage(appString(R.string.pr_delete_canceled))
     )
 }
 
@@ -62,14 +60,9 @@ fun buildClearMessagesUndoPlan(channel: ChatChannel): P2pUndoFeedbackPlan {
         ChatChannel.DIRECT -> appString(R.string.pr_direct_chat_scope)
         ChatChannel.GLOBAL -> appString(R.string.pr_channel_scope)
     }
-    val committed = when (channel) {
-        ChatChannel.DIRECT -> appString(R.string.pr_direct_chat_cleared)
-        ChatChannel.GLOBAL -> appString(R.string.pr_channel_cleared)
-    }
     return P2pUndoFeedbackPlan(
         promptMessage = appString(R.string.pr_clear_prompt, scopeLabel),
-        undoFeedback = P2pFeedbackMessage(appString(R.string.pr_clear_canceled)),
-        committedFeedback = P2pFeedbackMessage(committed)
+        undoFeedback = P2pFeedbackMessage(appString(R.string.pr_clear_canceled))
     )
 }
 

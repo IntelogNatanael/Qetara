@@ -307,7 +307,7 @@ object ChatMessageStore {
     private const val MAX_ITEMS = 300
 
     @Synchronized
-    fun list(context: Context, limit: Int = 120): List<ChatMessageEntry> {
+    fun list(context: Context, limit: Int = MAX_ITEMS): List<ChatMessageEntry> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_JSON, null).orEmpty()
         if (raw.isBlank()) return emptyList()
@@ -442,25 +442,13 @@ object ChatMessageStore {
     }
 
     @Synchronized
-    fun remove(context: Context, messageIdRaw: String) {
-        val messageId = messageIdRaw.trim()
-        if (messageId.isBlank()) return
-        val next = list(context, limit = MAX_ITEMS).filterNot { it.id == messageId }
-        persist(context, next)
-    }
-
-    @Synchronized
-    fun clear(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit {
-                remove(KEY_JSON)
-            }
-    }
-
-    @Synchronized
-    fun clearScope(context: Context, scope: ChatMessageScope) {
-        val next = list(context, limit = MAX_ITEMS).filterNot { it.scope == scope }
-        persist(context, next)
+    internal fun removeSelection(context: Context, scope: ChatMessageScope?, messageIds: Set<String>): Set<String> {
+        val current = list(context)
+        val ids = current.asSequence()
+            .filter { (scope == null || it.scope == scope) && it.id in messageIds }
+            .map { it.id }.toSet()
+        if (ids.isNotEmpty()) persist(context, current.filterNot { it.id in ids })
+        return ids
     }
 
     private fun persist(context: Context, items: List<ChatMessageEntry>) {

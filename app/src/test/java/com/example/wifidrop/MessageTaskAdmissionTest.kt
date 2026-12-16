@@ -10,6 +10,27 @@ import org.junit.Test
 class MessageTaskAdmissionTest {
     private data class Attempt(val message: String)
 
+    @Test fun clearingOrForgettingNeverCancelsAnUnrelatedWorker() {
+        fun task(id: String, message: String) = PendingMessageTask(
+            id, message, "192.0.2.2", "Equipo QA", ChatMessageScope.DIRECT, "Hola",
+            "TEST2026", "456789", "qa", "Android"
+        )
+        val current = task("active", "keep")
+        val pending = listOf(current, task("one", "remove"), task("two", "remove"))
+            .associateByTo(linkedMapOf()) { it.id }
+        val worker = kotlinx.coroutines.Job()
+        val (removed, unrelated) = pending.detachMessageTasks(current.id, worker) { it.chatMessageId == "remove" }
+        assertEquals(listOf("one", "two"), removed.map { it.id })
+        assertEquals(listOf(current), pending.values.toList())
+        assertNull(unrelated)
+        val (last, active) = pending.detachMessageTasks(current.id, worker) { it.targetIp == current.targetIp }
+        assertSame(worker, active)
+        assertTrue(worker.isActive)
+        assertEquals(listOf(current), last)
+        assertTrue(pending.isEmpty())
+        worker.complete()
+    }
+
     @Test fun cancellationWinsOverBothLateSuccessAndLateRetry() {
         for (retry in listOf(false, true)) {
             val lock = Any()

@@ -62,6 +62,8 @@ internal class MobileMessagesUiScenario(
     private var joinActions = 0
     private var lastSent = ""
     private var lastDeleted: String? = null
+    @Volatile private var lastCleared: ChatHistorySelection? = null
+    @Volatile private var selectedRecipient: String? = null
     private var renderGeneration = 0
     private var originalActivityConfiguration: Configuration? = null
     @Volatile private var currentFixture = "startup"
@@ -137,7 +139,7 @@ internal class MobileMessagesUiScenario(
                 checks += "disconnected_${scale}x_fixed_title_connect_visible_full_history_reachable"
 
                 render(host, scale, connected = true)
-                val connectedHeaderLabel = if (scale >= 1.5f) "Equipo QA" else appString(R.string.msg_lan_direct)
+                val connectedHeaderLabel = "Equipo QA"
                 val connectedHeaderBounds = ui.bounds(ui.assertInside(connectedHeaderLabel, viewport))
                 if (scale >= 1.5f) ui.assertFullyVisibleText(connectedHeaderLabel, viewport, recipientCharacterBounds)
                 ui.capture(host, directory, "connected-context-${scale}x")
@@ -193,10 +195,14 @@ internal class MobileMessagesUiScenario(
             for (scale in runScales) {
                 assertUnconfirmedRecipient(host, scale, directory, checks)
                 assertLatestMessageMenu(host, scale, directory, checks)
+                assertIncomingAndHistoryScope(host, scale, directory, checks)
+                assertRecipientMenu(host, scale, directory, checks)
                 assertLongComposer(host, scale, false, directory, checks)
                 assertLongComposer(host, scale, true, directory, checks)
                 assertMultilineDeletePreview(host, scale, directory, checks)
             }
+            assertLocalHistorySelection(context)
+            checks += "history_storage_exact_ids_preserve_same_timestamp_and_unrelated_queue"
             result.putString("result", "PASS")
         } catch (failure: Throwable) {
             result.putString("result", "FAIL")
@@ -305,7 +311,7 @@ internal class MobileMessagesUiScenario(
         }
         ui.scrollTo(appString(R.string.msg_confirm_receiver_session))
         check(ui.nodes().none { it.text?.toString() == appString(R.string.msg_ready) ||
-            it.text?.toString() == appString(R.string.msg_device_ready_hint, "Equipo QA") }) {
+            it.text?.toString() == appString(R.string.msg_device_ready_hint) }) {
             "An unconfirmed recipient was presented as ready to send"
         }
         fun sendActionEnabled(): Boolean? {
@@ -361,6 +367,113 @@ internal class MobileMessagesUiScenario(
         ui.await("empty-history menu dismissed") { ui.matching(appString(R.string.msg_clear_text)) == null }
         check(fixture.value.chatDraft == DRAFT_TEXT) { "Opening the empty-history menu changed the draft" }
         checks += "direct_${scale}x_route_without_confirmation_not_ready_ime_guidance_exact_draft_then_confirmed_send"
+    }
+
+    private fun assertRecipientMenu(
+        activity: FlashActivity, scale: Float, directory: File, checks: MutableList<String>
+    ) {
+        val beforeSend = sendActions
+        val secondIp = "192.0.2.21"
+        val ownIp = "192.0.2.22"
+        render(activity, scale, connected = true) { state ->
+            val first = state.knownServicePeers.single()
+            // Several newer announcements used to push both choices out of an eight-peer strip.
+            val newer = (31..42).map { index ->
+                first.copy(id = "qa-$index", ip = "192.0.2.$index", label = "Z $index",
+                    lastSeenAtMs = first.lastSeenAtMs + index)
+            }
+            state.copy(
+                chatDraft = DRAFT_TEXT, localLanAddresses = setOf(ownIp),
+                knownServicePeers = listOf(first, first.copy(id = "qa-second", ip = secondIp),
+                    first.copy(id = "qa-local", ip = ownIp)) + newer,
+                chatMessages = (0..12).map { state.chatMessages.single().copy(id = "qa-$it", text = "QA $it") }
+            )
+        }
+        val change = appString(R.string.conn_change_device)
+        ui.assertInside("192.0.2.20", viewport)
+        ui.assertInside(change, viewport)
+        ui.click(change)
+        ui.visible("192.0.2.20")
+        ui.visible(secondIp)
+        check(ui.matching(ownIp) == null) { "The device is listed as its own recipient" }
+        ui.capture(activity, directory, "direct-recipient-menu-${scale}x")
+        ui.click(secondIp)
+        ui.await("same-name recipient selected by address and menu dismissed") {
+            selectedRecipient == secondIp && ui.matching(change) != null && ui.matching(secondIp) == null
+        }
+        check(sendActions == beforeSend && fixture.value.chatDraft == DRAFT_TEXT)
+        checks += "direct_${scale}x_same_name_recipients_by_address_excludes_self_keeps_draft_no_send"
+    }
+
+    private fun assertIncomingAndHistoryScope(
+        activity: FlashActivity, scale: Float, directory: File, checks: MutableList<String>
+    ) {
+        val draft = "Borrador QA ñ"
+        val older = "Anterior QA"
+        render(activity, scale, connected = true) { state ->
+            val original = state.chatMessages.single()
+            state.copy(chatDraft = draft, chatMessages = (0..8).map { index ->
+                original.copy(id = "qa-turn-$index", text = if (index == 8) older else "Turno QA $index")
+            } + original.copy(scope = ChatMessageScope.GLOBAL_LAN, id = "another-scope"))
+        }
+        fun receive(id: String, text: String) = onMain {
+            val state = fixture.value
+            fixture.value = state.copy(
+                chatMessages = listOf(state.chatMessages.first().copy(id = id, text = text)) + state.chatMessages,
+                messageStatus = appString(R.string.rt_message_received_from, "Equipo QA")
+            )
+        }
+        fun atEnd(): Boolean {
+            var latest = false
+            onMain {
+                val state = checkNotNull(observedListState)
+                latest = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+            }
+            return latest
+        }
+        ui.visible("Turno QA 0")
+        val incoming = "Respuesta QA 👋"
+        receive("newest", incoming)
+        ui.await("recipient at the end automatically follows a reply") { atEnd() && ui.matching(incoming) != null }
+        ui.assertInside(incoming, viewport)
+        ui.scrollTo(older)
+        ui.await("reading an older bubble") { !atEnd() }
+        receive("arrived-a", "Nueva A")
+        receive("arrived-b", "Nueva B")
+        val count = appQuantityString(R.plurals.msg_new_messages_count, 2, 2)
+        ui.assertInside(count, viewport)
+        check(!atEnd()) { "Incoming messages moved the reader away from the older history" }
+        ui.capture(activity, directory, "reading-with-new-replies-${scale}x")
+        ui.click(count)
+        ui.await("jump shows the latest reply and dismisses the counter") {
+            atEnd() && ui.matching("Nueva B") != null && ui.matching(count) == null
+        }
+        ui.assertInside("Nueva B", viewport)
+        check(fixture.value.chatDraft == draft)
+        checks += "direct_${scale}x_follow_replies_at_end_preserve_reading_position_count_two_jump_with_draft"
+
+        val clearDirect = appString(R.string.msg_delete_direct_history)
+        val clearChannel = appString(R.string.msg_delete_channel_history)
+        val before = fixture.value.chatMessages.filter { it.scope == ChatMessageScope.DIRECT }.map { it.id }.toSet()
+        check(ui.matching(clearChannel) == null)
+        ui.click(clearDirect)
+        ui.visible(appString(R.string.msg_clear_direct_body))
+        receive("after-prompt", "Llegó durante la pregunta")
+        ui.click(appString(R.string.msg_clear))
+        ui.await("frozen direct history selection") { lastCleared != null }
+        check(lastCleared == ChatHistorySelection(ChatChannel.DIRECT, before))
+        check(fixture.value.chatDraft == draft)
+        render(activity, scale, connected = true, global = true) { state ->
+            state.copy(globalLanJoined = true, chatMessages = state.chatMessages.map { it.copy(text = "Canal QA") })
+        }
+        ui.visible(clearChannel)
+        check(ui.matching(clearDirect) == null)
+        ui.click(clearChannel)
+        ui.visible(appString(R.string.msg_clear_chat_body))
+        ui.click(appString(R.string.msg_cancel))
+        ui.await("channel clear dismissed") { ui.matching(appString(R.string.msg_cancel)) == null }
+        check(lastCleared == null)
+        checks += "history_${scale}x_direct_only_excludes_new_arrivals_and_channel_cancel_preserves_history"
     }
 
     private fun assertLatestMessageMenu(
@@ -587,6 +700,8 @@ internal class MobileMessagesUiScenario(
             recipientCharacterBounds = emptyList()
             lastSent = ""
             lastDeleted = null
+            lastCleared = null
+            selectedRecipient = null
             activity.setContent {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
@@ -677,11 +792,11 @@ internal class MobileMessagesUiScenario(
                                                 rejectedEdits++
                                             }
                                         },
-                                        onSelectChatDirectPeer = {}, onDownloadChannelFileOffer = {},
+                                        onSelectChatDirectPeer = { selectedRecipient = it }, onDownloadChannelFileOffer = {},
                                         onPickFile = {}, onClearSelectedFiles = {}, onReviewSelectedFiles = {},
                                         onSendMessage = { sendActions++; lastSent = fixture.value.chatDraft },
                                         onRetryMessage = {}, onCancelQueuedMessage = {}, onDeleteMessage = { lastDeleted = it },
-                                        onClearMessages = {}, onSyncToken = {},
+                                        onClearMessages = { lastCleared = it }, onSyncToken = {},
                                         listState = fixtureListState,
                                         modifier = Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
                                             val bounds = it.boundsInWindow()

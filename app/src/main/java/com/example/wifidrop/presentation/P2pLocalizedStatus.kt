@@ -120,8 +120,6 @@ private val sessionFailureCopy = intArrayOf(
     R.string.pr_error_direct_unconfirmed,
     R.string.pr_error_direct_changed,
     R.string.pr_error_direct_outside,
-    R.string.pr_error_manual_pairing,
-    R.string.pr_error_approval_required,
     R.string.pr_error_untrusted,
     R.string.pr_error_identity_changed,
     R.string.pr_error_credentials,
@@ -200,7 +198,14 @@ fun isMessageStatusFailure(status: String): Boolean = intArrayOf(
 ).any { matchesLocalizedStatus(status, it) }
 
 fun isMessageStatusSending(status: String): Boolean =
-    matchesLocalizedStatus(status, R.string.rt_sending_message_to)
+    matchesLocalizedStatus(status, R.string.rt_sending_message_to) ||
+        matchesLocalizedStatus(status, R.string.rt_message_queued_for)
+
+// The bubbles already show these updates. Errors, retries and cancellation still need feedback.
+internal fun isMessageTimelineStatus(status: String): Boolean =
+    isMessageStatusSending(status) || intArrayOf(
+        R.string.rt_message_sent_to, R.string.rt_message_received_from, R.string.rt_relayed_message_received_from
+    ).any { matchesLocalizedStatus(status, it) }
 
 internal fun isKnownPresentationFailure(status: String): Boolean =
     isSessionSyncFailure(status) || isIncompleteAttachmentRecovery(status) ||
@@ -211,11 +216,8 @@ private val presentationStatusCopy = intArrayOf(
     R.string.pr_undo,
     R.string.pr_delete_prompt,
     R.string.pr_delete_canceled,
-    R.string.pr_message_deleted,
     R.string.pr_direct_chat_scope,
     R.string.pr_channel_scope,
-    R.string.pr_direct_chat_cleared,
-    R.string.pr_channel_cleared,
     R.string.pr_clear_canceled,
     R.string.pr_favorite_removed,
     R.string.pr_favorite_restored,

@@ -56,7 +56,7 @@
     <string name="conn_renew_continue">Renew the session to continue.</string>
     <string name="conn_session_unconfirmed_hint">The session is not confirmed yet. Accept the request on the other Android device or enter the receiver’s credentials here.</string>
     <string name="conn_retry_connection">Retry connection</string>
-    <string name="conn_session_confirmed_hint">Session confirmed. You can now share.</string>
+    <string name="conn_session_confirmed_hint">Session set up on this device.</string>
     <string name="conn_send_files">Send files</string>
     <string name="conn_open_chat">Open chat</string>
     <string name="conn_disconnect_device">Disconnect device</string>

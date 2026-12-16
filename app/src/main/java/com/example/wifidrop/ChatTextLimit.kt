@@ -10,8 +10,11 @@ internal fun applyChatEdit(candidate: String, update: (String) -> Unit, onTooLon
 }
 
 /** Defensive bound for legacy data, intents and the outbound queue. Keep complete surrogate pairs. */
-internal fun String.limitedChatText(): String {
-    if (length <= CHAT_MAX_LENGTH) return this
-    val end = if (this[CHAT_MAX_LENGTH - 1].isHighSurrogate()) CHAT_MAX_LENGTH - 1 else CHAT_MAX_LENGTH
+internal fun String.limitedChatText(): String = limitedUtf16(CHAT_MAX_LENGTH)
+
+internal fun String.limitedUtf16(maxUnits: Int): String {
+    require(maxUnits >= 0)
+    if (length <= maxUnits) return this
+    val end = if (maxUnits > 0 && this[maxUnits - 1].isHighSurrogate()) maxUnits - 1 else maxUnits
     return substring(0, end)
 }

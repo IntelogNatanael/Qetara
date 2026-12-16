@@ -51,7 +51,7 @@
     <string name="rt_message_canceled">Message canceled.</string>
     <string name="rt_message_not_queued">The message was no longer queued.</string>
     <string name="rt_message_deleted">Message deleted.</string>
-    <string name="rt_direct_chat_cleared">Direct chat cleared.</string>
+    <string name="rt_direct_chat_cleared">Direct chats cleared on this device.</string>
     <string name="rt_global_lan_cleared">Wi-Fi channel history cleared.</string>
     <string name="rt_direct_channel_cleared">Wi‑Fi Direct channel cleared.</string>
     <string name="rt_messages_deleted">Messages deleted.</string>

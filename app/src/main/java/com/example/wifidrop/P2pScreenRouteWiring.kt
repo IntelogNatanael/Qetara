@@ -115,7 +115,7 @@ data class P2pScreenEventWiring(
     val onRetryMessage: (String) -> Unit,
     val onCancelQueuedMessage: (String) -> Unit,
     val onDeleteMessage: (String) -> Unit,
-    val onClearMessages: (ChatChannel) -> Unit,
+    val onClearMessages: (ChatHistorySelection) -> Unit,
     val onSaveSuggestedFavorite: (String) -> Unit,
     val onSkipSuggestedFavorite: (String) -> Unit,
     val onOpenDownloads: () -> Unit,
@@ -283,7 +283,7 @@ fun buildP2pScreenEventWiring(
         },
         onConfirmManualSession = {
             val feedback = sessionPresenter.confirmManualSession(connectionTarget, input.routeState.sessionNetworkKey)
-            input.pushFeedback(feedback.message, feedback.isError)
+            if (feedback.isError || connectionTarget == null) input.pushFeedback(feedback.message, feedback.isError)
             !feedback.isError
         },
         onDiscardSessionChanges = sessionPresenter::discardCredentialDraft,
@@ -482,15 +482,11 @@ fun buildP2pScreenEventWiring(
                 )
             }
         },
-        onClearMessages = { channel ->
+        onClearMessages = { selection ->
             input.scope.launch {
-                val messageScope = when (channel) {
-                    ChatChannel.DIRECT -> ChatMessageScope.DIRECT
-                    ChatChannel.GLOBAL -> ChatMessageScope.GLOBAL_LAN
-                }
                 input.runUndoPlan(
-                    com.example.wifidrop.presentation.buildClearMessagesUndoPlan(channel),
-                    { backend.clearChatMessages(messageScope) },
+                    com.example.wifidrop.presentation.buildClearMessagesUndoPlan(selection.channel),
+                    { backend.clearChatMessages(selection.scope, selection.messageIds) },
                     {}
                 )
             }
@@ -549,6 +545,7 @@ fun buildP2pScreenEventWiring(
         onConfirmManualSession = { sessionAllowed() && wiring.onConfirmManualSession() },
         onSyncFromPeerIp = { if (canReplaceSession()) wiring.onSyncFromPeerIp(it) },
         onTargetIpChange = { if (canReplaceSession()) wiring.onTargetIpChange(it) },
+        onSelectChatDirectPeer = { if (canReplaceSession()) wiring.onSelectChatDirectPeer(it) },
         onSendFile = guardAction(wiring.onSendFile),
         onSendToLastTarget = guardAction(wiring.onSendToLastTarget),
         onResumeTransfers = guardAction(wiring.onResumeTransfers),
@@ -560,10 +557,11 @@ fun buildP2pScreenEventWiring(
 }
 
 @Composable
-fun RenderP2pScreen(
+internal fun RenderP2pScreen(
     state: P2pScreenState,
     wiring: P2pScreenEventWiring,
     modifier: Modifier = Modifier,
+    onVisibleTab: (P2pMainTab) -> Unit = {},
     snackbarHost: @Composable () -> Unit = {}
 ) {
     P2pScreen(
@@ -640,6 +638,7 @@ fun RenderP2pScreen(
         onApproveCredentialShare = wiring.onApproveCredentialShare,
         onRejectCredentialShare = wiring.onRejectCredentialShare,
         onOpenHistoryItem = wiring.onOpenHistoryItem,
+        onVisibleTab = onVisibleTab,
         snackbarHost = snackbarHost,
         modifier = modifier
     )

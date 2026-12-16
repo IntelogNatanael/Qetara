@@ -265,7 +265,7 @@ class P2pOutboundPresenter(
         }
 
         return P2pOutboundOrchestrationResult(
-            feedback = P2pFeedbackMessage(plan.feedbackMessage),
+            feedback = if (plan.includeFiles || plan.targetIps.size > 1) P2pFeedbackMessage(plan.feedbackMessage) else null,
             clearChatDraft = plan.message != null
         )
     }

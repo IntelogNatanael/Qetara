@@ -180,7 +180,7 @@ fun BindP2pScreenRouteEffects(
 
     LaunchedEffect(input.transferState.messageStatus) {
         val feedback = input.presenters.uiEffectsPresenter
-            .relayMessageStatus(input.transferState.messageStatus)
+            .relayMessageStatus(input.transferState.messageStatus, input.transferState.chatMessages.firstOrNull()?.scope)
         if (feedback != null) {
             onShowFeedback(feedback)
         }

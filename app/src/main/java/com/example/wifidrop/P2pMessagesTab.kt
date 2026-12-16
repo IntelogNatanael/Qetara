@@ -7,6 +7,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.OutlinedTextField
@@ -19,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.contentDescription
@@ -46,7 +50,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
@@ -116,7 +121,7 @@ internal fun P2pMessagesTab(
     onRetryMessage: (String) -> Unit,
     onCancelQueuedMessage: (String) -> Unit,
     onDeleteMessage: (String) -> Unit,
-    onClearMessages: (ChatChannel) -> Unit,
+    onClearMessages: (ChatHistorySelection) -> Unit,
     onSyncToken: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
@@ -130,10 +135,13 @@ internal fun P2pMessagesTab(
     var messageQuery by rememberSaveable(activeChannel) { mutableStateOf("") }
     var channelOptionsExpanded by rememberSaveable(activeChannel) { mutableStateOf(false) }
     var newMessagesCount by remember(activeChannel) { mutableIntStateOf(0) }
-    var previousNewestMessageId by remember(activeChannel) { mutableStateOf<String?>(null) }
-    val atLatestMessage by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 } }
+    var knownMessageIds by remember(activeChannel) { mutableStateOf<Set<String>?>(null) }
+    val latestTolerance = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val atLatestMessage by remember(listState, latestTolerance) {
+        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= latestTolerance }
+    }
     var composerMoreExpanded by remember(activeChannel) { mutableStateOf(false) }
-    var confirmClearChat by rememberSaveable(activeChannel) { mutableStateOf(false) }
+    var clearSnapshot by rememberSaveable(activeChannel) { mutableStateOf<List<String>?>(null) }
     var pendingDeleteMessageId by rememberSaveable(activeChannel) { mutableStateOf<String?>(null) }
     val closeSearch = {
         focusManager.clearFocus()
@@ -157,16 +165,19 @@ internal fun P2pMessagesTab(
     }
     val globalLanJoined = state.globalLanJoined
     val globalDeviceCountLabel = deviceCountLabel(state.globalChatPeerCount)
-    val directLanPeers = state.knownServicePeers
-        .filter { it.ip.isNotBlank() }
-        .distinctBy { it.ip }
-        .sortedWith(compareByDescending<KnownPeerSnapshot> { it.trusted }.thenByDescending { it.lastSeenAtMs })
-        .take(8)
-    val directWifiPeers = state.chatDirectAvailablePeers
-        .filter { it.ip.isNotBlank() }
-        .distinctBy { it.ip }
-        .sortedWith(compareByDescending<KnownPeerSnapshot> { it.trusted }.thenByDescending { it.lastSeenAtMs })
-        .take(12)
+    // Keep choices in a stable order while announcements refresh lastSeenAtMs.
+    val directLanPeers = remember(state.knownServicePeers, state.lanLocalIp, state.localLanAddresses) {
+        state.knownServicePeers
+            .filter { isValidManualConnectionAddress(it.ip) && !state.isLocalAddress(it.ip) }
+            .distinctBy { it.ip }
+            .sortedWith(chatRecipientOrder)
+    }
+    val directWifiPeers = remember(state.chatDirectAvailablePeers) {
+        state.chatDirectAvailablePeers
+            .filter { it.ip.isNotBlank() }
+            .distinctBy { it.ip }
+            .sortedWith(chatRecipientOrder)
+    }
     val activeScope = when {
         isGlobalChat -> ChatMessageScope.GLOBAL_LAN
         else -> ChatMessageScope.DIRECT
@@ -193,6 +204,20 @@ internal fun P2pMessagesTab(
     val directChannelReady = when {
         directChatMode == ConnectionMode.WIFI_DIRECT -> state.chatDirectTargetIps.isNotEmpty()
         else -> !state.chatDirectTargetIp.isNullOrBlank()
+    }
+    val availablePeers = when {
+        isGlobalChat -> emptyList()
+        isDirectWifiMode -> directWifiPeers
+        else -> directLanPeers
+    }
+    val canPickRecipient = availablePeers.any { it.ip != state.chatDirectTargetIp } ||
+        (isDirectWifiMode && directTargetCount > 1 && availablePeers.isNotEmpty())
+    // On a LAN several peers can share a display name. Keep their addresses distinct
+    // both while choosing a recipient and while typing with the full header collapsed.
+    val distinguishingIp = state.chatDirectTargetIp?.takeIf { ip ->
+        directTargetCount <= 1 && !directTargetLabel.isNullOrBlank() && availablePeers.any {
+            it.ip != ip && it.label.trim().equals(directTargetLabel.trim(), ignoreCase = true)
+        }
     }
     val globalChannelReady = state.lanConnected && globalLanJoined
     val channelReady = when {
@@ -293,19 +318,11 @@ internal fun P2pMessagesTab(
         else -> null
     }
     val chatStarterTitle = when {
-        isGlobalChat -> channelTitle
-        isDirectWifiMode -> appString(R.string.msg_direct_chat)
-        else -> appString(R.string.msg_lan_direct)
+        state.sessionExpired -> appString(R.string.msg_session_expired)
+        directSessionUnconfirmed -> appString(R.string.msg_session_unconfirmed)
+        else -> appString(R.string.msg_ready)
     }
     val chatStarterBody = when {
-        isGlobalChat && !state.lanConnected ->
-            appString(R.string.msg_connect_device_wifi)
-        isGlobalChat && !globalLanJoined ->
-            appString(R.string.msg_tap_join)
-        isGlobalChat && state.globalChatPeerCount <= 0 ->
-            appString(R.string.msg_alone_channel)
-        isGlobalChat ->
-            globalDeviceCountLabel
         directSessionUnconfirmed -> when {
             !state.sessionEnabled -> appString(R.string.msg_enable_session_to_send)
             state.sessionExpired -> appString(R.string.msg_renew_to_send)
@@ -313,33 +330,24 @@ internal fun P2pMessagesTab(
         }
         directTargetCount > 1 ->
             appQuantityString(R.plurals.msg_devices_ready_hint, directTargetCount, directTargetCount)
-        directChannelReady ->
-            appString(R.string.msg_device_ready_hint, directTargetLabel ?: appString(R.string.msg_device))
-        else ->
-            appString(R.string.msg_no_device_ready)
+        else -> appString(R.string.msg_device_ready_hint)
     }
+    val directModeName = if (isDirectWifiMode) "Wi-Fi Direct" else "Wi-Fi LAN"
     val chatHeaderSummary = when {
         isGlobalChat && !state.lanConnected -> appString(R.string.msg_no_local_network)
         isGlobalChat && !globalLanJoined -> appString(R.string.msg_not_joined)
         isGlobalChat && state.globalChatPeerCount <= 0 -> appString(R.string.msg_alone_channel)
         isGlobalChat -> globalDeviceCountLabel
         directTargetCount > 1 -> appQuantityString(R.plurals.msg_direct_group_summary, directTargetCount, directTargetCount)
-        directChannelReady -> buildString {
-            append(appString(R.string.msg_one_to_one_prefix))
-            append(if (directChatMode == ConnectionMode.WIFI_DIRECT) "Wi-Fi Direct" else "Wi-Fi LAN")
-            directTargetLabel?.let {
-                append(" · ")
-                append(it)
-            }
-        }
-        else -> appString(R.string.msg_one_to_one_mode, if (directChatMode == ConnectionMode.WIFI_DIRECT) "Wi-Fi Direct" else "Wi-Fi LAN")
+        directChannelReady -> distinguishingIp ?: appString(R.string.msg_direct_mode, directModeName)
+        else -> appString(R.string.msg_one_to_one_mode, directModeName)
     }
     val chatHeaderTitle = when {
         isGlobalChat -> channelTitle
         isDirectWifiMode -> appString(R.string.msg_direct_chat)
         else -> appString(R.string.msg_lan_direct)
     }
-    val visibleChatHeaderTitle = if (largeText && !isGlobalChat && directChannelReady) {
+    val visibleChatHeaderTitle = if (!isGlobalChat && directChannelReady && directTargetCount <= 1) {
         directSelectionSummary ?: chatHeaderTitle
     } else chatHeaderTitle
     val channelHelperText = when {
@@ -358,20 +366,22 @@ internal fun P2pMessagesTab(
     }
     val baseOperationalNotice = when {
         composerNotice != null -> composerNotice
-        state.messageStatus.isNotBlank() -> state.messageStatus.take(120)
+        state.messageStatus.isNotBlank() &&
+            !com.example.wifidrop.presentation.isMessageTimelineStatus(state.messageStatus) -> state.messageStatus.limitedUtf16(120)
         else -> null
     }
     val operationalNotice = baseOperationalNotice?.takeIf {
-        it != chatStarterBody && it != channelHelperText
+        (hasMessages || isGlobalChat || it != chatStarterBody) && it != channelHelperText
     }
     val operationalNoticeIsError = operationalNotice != null && (
         state.sessionExpired ||
             (isGlobalChat && !state.lanConnected) ||
             com.example.wifidrop.presentation.isMessageStatusFailure(state.messageStatus)
         )
-    val tokenSyncNeedsManualAction =
-        com.example.wifidrop.presentation.isSessionSyncFailure(state.tokenSyncStatus)
-    val showSyncButton = !state.chatSessionReady && experience.showSyncAction && (!isGlobalChat || tokenSyncNeedsManualAction)
+    val approvalPending = com.example.wifidrop.presentation.isSessionSyncApprovalRequired(state.tokenSyncStatus)
+    val syncFailed = com.example.wifidrop.presentation.isSessionSyncFailure(state.tokenSyncStatus)
+    val showSyncButton = !state.chatSessionReady && state.sessionEnabled && !state.sessionExpired &&
+        !state.sessionSyncing && experience.showSyncAction && (syncFailed || approvalPending)
     val queueHeadline = when {
         queueRunningCount > 0 -> appString(R.string.msg_queue_active)
         queueFailedCount > 0 -> appString(R.string.msg_needs_attention)
@@ -389,21 +399,35 @@ internal fun P2pMessagesTab(
     )
     val quietPanelColor = MaterialTheme.colorScheme.surfaceContainerLow
 
-    LaunchedEffect(filteredMessages.firstOrNull()?.id) {
-        val newest = filteredMessages.firstOrNull()
-        if (newest != null && newest.id != previousNewestMessageId) {
-            if (messageQuery.isBlank() && (atLatestMessage || newest.direction == ChatMessageDirection.OUTGOING)) {
-                listState.scrollToItem(0)
-                newMessagesCount = 0
-            } else if (previousNewestMessageId != null && messageQuery.isBlank()) {
-                val added = filteredMessages.indexOfFirst { it.id == previousNewestMessageId }.coerceAtLeast(1)
-                newMessagesCount += added
+    // Read the position before LazyColumn preserves the old bubble's key on the next layout.
+    // Reading it inside the effect would make an insertion look like a user scrolling up.
+    val wasFollowing = atLatestMessage
+    LaunchedEffect(activeChannel, filteredMessages.firstOrNull()?.id) {
+        val previous = knownMessageIds
+        knownMessageIds = filteredMessages.mapTo(mutableSetOf()) { it.id }
+        if (filteredMessages.isEmpty()) newMessagesCount = 0
+        if (previous != null && channelReady && messageQuery.isBlank()) {
+            val added = filteredMessages.takeWhile { it.id !in previous }
+            if (added.isNotEmpty()) {
+                if (wasFollowing || added.any { it.direction == ChatMessageDirection.OUTGOING }) {
+                    listState.requestScrollToItem(0)
+                    newMessagesCount = 0
+                } else {
+                    newMessagesCount += added.size
+                }
             }
-            previousNewestMessageId = newest.id
         }
     }
     LaunchedEffect(atLatestMessage) { if (atLatestMessage) newMessagesCount = 0 }
-    LaunchedEffect(messageQuery, activeChannel, channelReady) { listState.scrollToItem(0) }
+    LaunchedEffect(messageQuery, activeChannel, channelReady) {
+        newMessagesCount = 0
+        listState.requestScrollToItem(0)
+    }
+    val goToLatest: () -> Unit = {
+        composerMoreExpanded = false
+        newMessagesCount = 0
+        chatCoroutineScope.launch { listState.animateScrollToItem(0) }
+    }
     LaunchedEffect(searchVisible) {
         if (searchVisible) searchFocusRequester.requestFocus()
     }
@@ -420,7 +444,6 @@ internal fun P2pMessagesTab(
             !channelReady && hasMessages -> appString(R.string.msg_saved_history)
             showChannelJoinPrompt -> null
             hasMessages -> if (messageQuery.isNotBlank()) appString(R.string.msg_saved_results) else if (isGlobalChat) appString(R.string.msg_messages) else appString(R.string.msg_direct_history)
-            !showDirectSetupCard -> if (isGlobalChat) null else appString(R.string.msg_start_here)
             else -> null
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -438,7 +461,7 @@ internal fun P2pMessagesTab(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
                             value = messageQuery,
-                            onValueChange = { messageQuery = it.take(160) },
+                            onValueChange = { messageQuery = it.limitedUtf16(160) },
                             modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
                             singleLine = true,
                             label = { Text(appString(R.string.msg_search_text_device)) },
@@ -473,7 +496,7 @@ internal fun P2pMessagesTab(
                                 visibleChatHeaderTitle,
                                 fontWeight = FontWeight.Bold,
                                 style = if (largeText) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                                maxLines = if (largeText) 1 else Int.MAX_VALUE,
+                                maxLines = if (largeText) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.semantics {
                                     heading()
@@ -497,6 +520,14 @@ internal fun P2pMessagesTab(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (directChannelReady && canPickRecipient) {
+                                ChatRecipientMenu(
+                                    peers = availablePeers,
+                                    selectedIps = if (isDirectWifiMode) state.chatDirectTargetIps else listOfNotNull(state.chatDirectTargetIp),
+                                    multiSelect = isDirectWifiMode,
+                                    onSelect = onSelectChatDirectPeer
+                                )
+                            }
                             if (filteredMessages.isNotEmpty()) {
                                 IconButton(onClick = { composerMoreExpanded = false; searchVisible = true }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Rounded.Search, contentDescription = appString(R.string.msg_search_saved_messages))
@@ -513,18 +544,21 @@ internal fun P2pMessagesTab(
                                 }
                             }
                             if (filteredMessages.isNotEmpty()) {
-                                IconButton(onClick = { confirmClearChat = true }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = appString(R.string.msg_delete_channel_history))
+                                IconButton(onClick = {
+                                    clearSnapshot = filteredMessages.map { it.id }
+                                }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = appString(
+                                        if (isGlobalChat) R.string.msg_delete_channel_history else R.string.msg_delete_direct_history
+                                    ))
                                 }
                             }
                         }
                     }
-
                 } else if (!compactImeViewport && !searchVisible) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (isGlobalChat) channelTitle else directTargetLabel ?: chatHeaderTitle,
+                            if (isGlobalChat) channelTitle else distinguishingIp ?: directSelectionSummary ?: chatHeaderTitle,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -540,30 +574,29 @@ internal fun P2pMessagesTab(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (!isGlobalChat) {
-                            val availablePeers = if (directChatMode == ConnectionMode.WIFI_DIRECT) directWifiPeers else directLanPeers
-                            if (availablePeers.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    availablePeers.forEach { peer ->
-                                        val selected = if (directChatMode == ConnectionMode.WIFI_DIRECT) state.chatDirectTargetIps.contains(peer.ip)
-                                            else state.chatDirectTargetIp == peer.ip
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { onSelectChatDirectPeer(peer.ip) },
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                            colors = qetaraFilterChipColors(),
-                                            label = { Text(peer.label.ifBlank { peer.ip }, maxLines = 1) }
-                                        )
-                                    }
+                        if (!directChannelReady && canPickRecipient) {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(availablePeers, key = { it.ip }) { peer ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { onSelectChatDirectPeer(peer.ip) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        colors = qetaraFilterChipColors(),
+                                        label = {
+                                            Column(Modifier.padding(vertical = 4.dp)) {
+                                                if (peer.label.isNotBlank() && peer.label != peer.ip) {
+                                                    Text(peer.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.widthIn(max = 224.dp))
+                                                }
+                                                Text(peer.ip, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    )
                                 }
                             }
-                        }
-
-                        if (!isGlobalChat && directChannelReady && !state.chatSessionReady) {
-                            TextButton(onClick = onOpenConnectTab, modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.msg_confirm_session_connect)) }
                         }
 
                         if (!channelReady && hasMessages) {
@@ -584,57 +617,20 @@ internal fun P2pMessagesTab(
                             )
                         } else {
                             if (!showChannelJoinPrompt) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(UiSpaceS),
-                                    verticalArrangement = Arrangement.spacedBy(UiSpaceS)
-                                ) {
-                                    if (!(isGlobalChat && channelReady)) {
-                                        StatusChip(
-                                            label = if (isGlobalChat) {
-                                                when {
-                                                    !state.lanConnected -> appString(R.string.msg_no_wifi)
-                                                    !globalLanJoined -> appString(R.string.msg_outside_channel)
-                                                    state.globalChatPeerCount <= 0 -> appString(R.string.msg_only_you)
-                                                    else -> globalDeviceCountLabel
-                                                }
-                                            } else if (channelReady) {
-                                                if (!state.chatSessionReady) appString(R.string.msg_session_unconfirmed) else if (directTargetCount > 1) appQuantityString(R.plurals.msg_devices_count, directTargetCount, directTargetCount) else appString(R.string.msg_device_ready)
-                                            } else {
-                                                appString(R.string.msg_no_device)
-                                            },
-                                            containerColor = if (channelReady) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                            },
-                                            contentColor = if (channelReady) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
-                                    }
-                                    if (state.sessionExpired || (!state.chatSessionReady && (experience.showSyncAction || state.tokenSyncStatus.isNotBlank()))) {
-                                        StatusChip(
-                                            label = when {
-                                                state.sessionExpired -> appString(R.string.msg_session_expired)
-                                                com.example.wifidrop.presentation.isSessionSyncApprovalRequired(state.tokenSyncStatus) -> appString(R.string.msg_pending)
-                                                com.example.wifidrop.presentation.isSessionSyncFailure(state.tokenSyncStatus) -> appString(R.string.msg_retry)
-                                                state.sessionSyncing -> appString(R.string.msg_syncing)
-                                                else -> appString(R.string.msg_session)
-                                            },
-                                            containerColor = if (state.sessionExpired) {
-                                                MaterialTheme.colorScheme.errorContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.tertiaryContainer
-                                            },
-                                            contentColor = if (state.sessionExpired) {
-                                                MaterialTheme.colorScheme.onErrorContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onTertiaryContainer
-                                            }
-                                        )
-                                    }
+                                val sessionNotice = when {
+                                    state.sessionExpired && (isGlobalChat || hasMessages) -> R.string.msg_session_expired
+                                    !isGlobalChat && directSessionUnconfirmed && state.sessionSyncing -> R.string.msg_syncing
+                                    !isGlobalChat && directSessionUnconfirmed && approvalPending -> R.string.msg_pending
+                                    else -> null
+                                }
+                                if (sessionNotice != null) {
+                                    StatusChip(
+                                        label = appString(sessionNotice),
+                                        containerColor = if (state.sessionExpired) MaterialTheme.colorScheme.errorContainer
+                                            else MaterialTheme.colorScheme.tertiaryContainer,
+                                        contentColor = if (state.sessionExpired) MaterialTheme.colorScheme.onErrorContainer
+                                            else MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
                                 }
 
                                 if (channelHelperText != null && !showDirectSetupCard) {
@@ -860,13 +856,7 @@ internal fun P2pMessagesTab(
                                             )
                                         }
                                         isGlobalChat -> WifiChannelEmptyCard()
-                                        else -> ChatStarterCard(
-                                            title = chatStarterTitle,
-                                            body = chatStarterBody,
-                                            isReady = channelReady && state.chatSessionReady,
-                                            notReadyLabel = appString(if (state.sessionExpired) R.string.msg_session_expired
-                                                else R.string.msg_session_unconfirmed)
-                                        )
+                                        else -> ChatStarterCard(chatStarterTitle, chatStarterBody)
                                     }
                                 }
                             }
@@ -877,7 +867,17 @@ internal fun P2pMessagesTab(
                     }
                 }
 
-                if (keyboardVisible && directSessionUnconfirmed && !searchVisible) {
+                if (newMessagesCount > 0 && !atLatestMessage && channelReady && hasMessages &&
+                    !compactImeViewport && !searchVisible && !directSessionUnconfirmed) {
+                    FilledTonalButton(onClick = goToLatest, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                        Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(appQuantityString(R.plurals.msg_new_messages_count, newMessagesCount, newMessagesCount),
+                            modifier = Modifier.padding(start = 8.dp).semantics {
+                                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                            })
+                    }
+                }
+                if (directSessionUnconfirmed && !searchVisible) {
                     TextButton(onClick = onOpenConnectTab,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(appString(R.string.msg_confirm_session_connect))
@@ -899,7 +899,7 @@ internal fun P2pMessagesTab(
                         selectedFilesCount = state.selectedFilesCount,
                         recoveryIncomplete = com.example.wifidrop.presentation.isIncompleteAttachmentRecovery(state.shareImportStatus),
                         placeholderText = composerPlaceholder,
-                        destinationDescription = if (isGlobalChat) channelTitle else directTargetLabel ?: chatHeaderTitle,
+                        destinationDescription = if (isGlobalChat) channelTitle else distinguishingIp ?: directSelectionSummary ?: chatHeaderTitle,
                         sendButtonLabel = sendButtonLabel,
                         composerEnabled = if (isGlobalChat) {
                             state.lanConnected && globalLanJoined && !state.sessionExpired
@@ -928,11 +928,7 @@ internal fun P2pMessagesTab(
                                     },
                                     leadingIcon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
                                     modifier = Modifier.heightIn(min = 48.dp),
-                                    onClick = {
-                                        composerMoreExpanded = false
-                                        newMessagesCount = 0
-                                        chatCoroutineScope.launch { listState.animateScrollToItem(0) }
-                                    }
+                                    onClick = goToLatest
                                 )
                             }
                             DropdownMenuItem(
@@ -997,10 +993,13 @@ internal fun P2pMessagesTab(
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text(appString(R.string.msg_delete_message)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(UiSpaceS)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(UiSpaceS)
+                ) {
                     Text(appString(R.string.msg_delete_message_body))
                     Text(
-                        pendingMessage?.text?.take(160).orEmpty().ifBlank { appString(R.string.msg_message_no_visible_content) },
+                        pendingMessage?.text?.limitedUtf16(160).orEmpty().ifBlank { appString(R.string.msg_message_no_visible_content) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 4,
@@ -1029,16 +1028,17 @@ internal fun P2pMessagesTab(
         )
     }
 
-    if (confirmClearChat) {
+    clearSnapshot?.let { selectedIds ->
         AlertDialog(
-            onDismissRequest = { confirmClearChat = false },
+            onDismissRequest = { clearSnapshot = null },
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text(appString(R.string.msg_clear_chat)) },
+            title = { Text(appString(if (isGlobalChat) R.string.msg_delete_channel_history else R.string.msg_delete_direct_history)) },
             text = {
                 Text(
-                    appString(R.string.msg_clear_chat_body)
+                    appString(if (isGlobalChat) R.string.msg_clear_chat_body else R.string.msg_clear_direct_body),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
             confirmButton = {
@@ -1046,19 +1046,71 @@ internal fun P2pMessagesTab(
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
-                        confirmClearChat = false
-                        onClearMessages(activeChannel)
+                        clearSnapshot = null
+                        onClearMessages(ChatHistorySelection(activeChannel, selectedIds.toSet()))
                     }
                 ) {
                     Text(appString(R.string.msg_clear))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearChat = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { clearSnapshot = null }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(appString(R.string.msg_cancel))
                 }
             }
         )
+    }
+}
+
+private val chatRecipientOrder = compareByDescending<KnownPeerSnapshot> { it.trusted }
+    .thenBy { it.label }.thenBy { it.ip }
+
+@Composable
+private fun ChatRecipientMenu(
+    peers: List<KnownPeerSnapshot>,
+    selectedIps: List<String>,
+    multiSelect: Boolean,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember(multiSelect) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Rounded.Devices, contentDescription = appString(R.string.conn_change_device))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            Text(
+                appString(if (multiSelect) R.string.msg_choose_devices else R.string.msg_choose_device),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            for (peer in peers) {
+                val chosen = peer.ip in selectedIps
+                DropdownMenuItem(
+                    modifier = Modifier.heightIn(min = 56.dp).semantics { selected = chosen },
+                    text = {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            Text(peer.label.ifBlank { peer.ip }, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+                            if (peer.label.isNotBlank() && peer.label != peer.ip) {
+                                Text(peer.ip, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    },
+                    trailingIcon = {
+                        if (multiSelect) Checkbox(checked = chosen, onCheckedChange = null)
+                        else if (chosen) Icon(Icons.Rounded.Check, contentDescription = null)
+                    },
+                    onClick = {
+                        if (!multiSelect) expanded = false
+                        if (multiSelect || !chosen) onSelect(peer.ip)
+                    }
+                )
+            }
+            if (multiSelect) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text(appString(R.string.shell_done)) }, onClick = { expanded = false })
+            }
+        }
     }
 }
 
@@ -1420,12 +1472,7 @@ private fun ChatComposerPanel(
 }
 
 @Composable
-private fun ChatStarterCard(
-    title: String,
-    body: String,
-    isReady: Boolean,
-    notReadyLabel: String
-) {
+private fun ChatStarterCard(title: String, body: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1440,28 +1487,6 @@ private fun ChatStarterCard(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ChatEmptyIcon(Icons.Rounded.ChatBubbleOutline)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(UiSpaceS),
-                verticalArrangement = Arrangement.spacedBy(UiSpaceS)
-            ) {
-                StatusChip(
-                    label = if (isReady) {
-                        appString(R.string.msg_ready)
-                    } else {
-                        notReadyLabel
-                    },
-                    containerColor = if (isReady) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
-                    contentColor = if (isReady) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,

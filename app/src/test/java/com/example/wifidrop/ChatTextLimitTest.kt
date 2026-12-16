@@ -18,6 +18,14 @@ class ChatTextLimitTest {
         assertEquals(1, errors)
     }
 
+    @Test fun previewsAndSearchKeepCompleteEmojiInsideTheLimit() {
+        val message = "x".repeat(159) + "👋" + "rest"
+        assertEquals("", message.limitedUtf16(0))
+        assertEquals("x".repeat(159), message.limitedUtf16(160))
+        assertEquals("x".repeat(159) + "👋", message.limitedUtf16(161))
+        assertEquals("mañana", "mañana".limitedUtf16(160))
+    }
+
     @Test fun restoredTextAndSendQueueDoNotSplitEmojiAtTheBoundary() {
         val before = "ñ".repeat(1_999)
         assertEquals(before, (before + "🚀").limitedChatText())

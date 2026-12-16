@@ -11,6 +11,14 @@ enum class ChatChannel(private val titleResource: Int) {
     val title: String get() = appString(titleResource)
 }
 
+/** Frozen when the user opens the dialog, before filtering by the search query. */
+data class ChatHistorySelection(val channel: ChatChannel, val messageIds: Set<String>) {
+    val scope: ChatMessageScope get() = when (channel) {
+        ChatChannel.DIRECT -> ChatMessageScope.DIRECT
+        ChatChannel.GLOBAL -> ChatMessageScope.GLOBAL_LAN
+    }
+}
+
 data class P2pScreenState(
     val permissionGranted: Boolean,
     val permissionName: String,

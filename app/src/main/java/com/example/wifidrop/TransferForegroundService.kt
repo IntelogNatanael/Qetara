@@ -1100,14 +1100,9 @@ class TransferForegroundService : Service() {
         val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID).orEmpty().trim()
         if (messageId.isBlank()) return
 
-        var workerToCancel: Job? = null
-        val removed = synchronized(messageLock) {
-            val tasks = pendingMessageTasks.values
-                .filter { it.chatMessageId == messageId }
-            val ids = tasks.map { it.id }
-            ids.forEach { pendingMessageTasks.remove(it) }
-            if (activeMessageTaskId in ids) {
-                workerToCancel = messageSenderJob
+        val (removed, workerToCancel) = synchronized(messageLock) {
+            val (tasks, worker) = pendingMessageTasks.detachMessageTasks(activeMessageTaskId, messageSenderJob) {
+                it.chatMessageId == messageId
             }
             tasks.forEach { completeChannelDelivery(it, ChannelDeliveryOutcome.CANCELED) }
             PendingMessageStore.removeByChatMessageId(applicationContext, messageId)
@@ -1120,7 +1115,7 @@ class TransferForegroundService : Service() {
                     errorCause = "cancelado por usuario"
                 )
             }
-            ids.isNotEmpty()
+            tasks.isNotEmpty() to worker
         }
         // Cancellation can synchronously run completion callbacks; keep both queue locks free.
         workerToCancel?.cancel(CancellationException("mensaje cancelado por usuario"))
@@ -1137,72 +1132,34 @@ class TransferForegroundService : Service() {
         val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID).orEmpty().trim()
         if (messageId.isBlank()) return
 
-        val hadPending = synchronized(messageLock) {
-            val ids = pendingMessageTasks.values
-                .filter { it.chatMessageId == messageId }
-                .map { it.id }
-            ids.forEach { pendingMessageTasks.remove(it) }
-            ids.isNotEmpty()
-        }
-
-        if (hadPending) {
-            messageSenderJob?.cancel(CancellationException("mensaje eliminado"))
-        }
-
-        PendingMessageStore.removeByChatMessageId(applicationContext, messageId)
-        GlobalLanOutboxStore.remove(applicationContext, messageId)
-        ChatMessageStore.remove(applicationContext, messageId)
-        refreshMessageState(getString(R.string.rt_message_deleted))
-        pumpMessageQueue()
-        syncWakeLockAndLifetime()
+        removeChatHistory(null, setOf(messageId), R.string.rt_message_deleted)
     }
 
     private fun clearChatMessages(intent: Intent) {
-        val scope = intent.getStringExtra(EXTRA_MESSAGE_SCOPE)
-            ?.trim()
-            ?.let {
-                when (it) {
-                    ChatMessageScope.GLOBAL_LAN.name -> ChatMessageScope.GLOBAL_LAN
-                    ChatMessageScope.DIRECT_CHANNEL.name -> ChatMessageScope.DIRECT_CHANNEL
-                    ChatMessageScope.DIRECT.name -> ChatMessageScope.DIRECT
-                    else -> null
-                }
-            }
+        val scope = when (intent.getStringExtra(EXTRA_MESSAGE_SCOPE)) {
+            ChatMessageScope.GLOBAL_LAN.name -> ChatMessageScope.GLOBAL_LAN
+            ChatMessageScope.DIRECT.name -> ChatMessageScope.DIRECT
+            else -> return
+        }
+        val ids = intent.getStringArrayListExtra(EXTRA_MESSAGE_IDS)?.toSet().orEmpty()
+        if (ids.isEmpty()) return
+        removeChatHistory(scope, ids, if (scope == ChatMessageScope.DIRECT) R.string.rt_direct_chat_cleared
+            else R.string.rt_global_lan_cleared)
+    }
 
-        val hadPending = synchronized(messageLock) {
-            if (scope == null) {
-                val had = pendingMessageTasks.isNotEmpty()
-                pendingMessageTasks.clear()
-                had
-            } else {
-                val hasMatching = pendingMessageTasks.values.any { it.scope == scope }
-                pendingMessageTasks.entries.removeAll { it.value.scope == scope }
-                hasMatching
-            }
+    private fun removeChatHistory(scope: ChatMessageScope?, requested: Set<String>, status: Int) {
+        val worker = synchronized(messageLock) {
+            // Messages may arrive while confirmation or Undo is open. Only remove the snapshot
+            // and stop the sender if its *active task* is part of that same selection.
+            val removed = ChatMessageStore.removeSelection(applicationContext, scope, requested)
+            PendingMessageStore.removeSelection(applicationContext, removed)
+            GlobalLanOutboxStore.removeSelection(applicationContext, removed)
+            pendingMessageTasks.detachMessageTasks(activeMessageTaskId, messageSenderJob) {
+                it.chatMessageId in removed
+            }.second
         }
-        if (hadPending) {
-            messageSenderJob?.cancel(CancellationException("chat limpiado por usuario"))
-        }
-
-        if (scope == null) {
-            PendingMessageStore.clear(applicationContext)
-            ChatMessageStore.clear(applicationContext)
-            GlobalLanOutboxStore.clear(applicationContext)
-        } else {
-            PendingMessageStore.clearScope(applicationContext, scope)
-            ChatMessageStore.clearScope(applicationContext, scope)
-            if (scope == ChatMessageScope.GLOBAL_LAN) {
-                GlobalLanOutboxStore.clear(applicationContext)
-            }
-        }
-        refreshMessageState(
-            when (scope) {
-                ChatMessageScope.DIRECT -> getString(R.string.rt_direct_chat_cleared)
-                ChatMessageScope.GLOBAL_LAN -> getString(R.string.rt_global_lan_cleared)
-                ChatMessageScope.DIRECT_CHANNEL -> getString(R.string.rt_direct_channel_cleared)
-                null -> getString(R.string.rt_messages_deleted)
-            }
-        )
+        worker?.cancel(CancellationException("mensaje eliminado"))
+        refreshMessageState(getString(status))
         pumpMessageQueue()
         syncWakeLockAndLifetime()
     }
@@ -1749,42 +1706,34 @@ class TransferForegroundService : Service() {
             .filterNot { it.dispatchedPeerIds.contains(peerId) }
         if (entries.isEmpty()) return
 
+        val clientId = LocalDeviceIdentity.getOrCreate(applicationContext)
         var queuedAny = false
-        entries.forEach { entry ->
-            val duplicate = synchronized(messageLock) {
-                pendingMessageTasks.values.any {
-                    !it.trackChatStatus &&
-                        it.scope == ChatMessageScope.GLOBAL_LAN &&
-                        it.chatMessageId == entry.chatMessageId &&
-                        it.targetIp == ip
+        entries.forEach { candidate ->
+            synchronized(messageLock) {
+                GlobalLanOutboxStore.dispatchIfPending(applicationContext, candidate.chatMessageId, peerId) { entry ->
+                    val duplicate = pendingMessageTasks.values.any {
+                        !it.trackChatStatus && it.scope == ChatMessageScope.GLOBAL_LAN &&
+                            it.chatMessageId == entry.chatMessageId && it.targetIp == ip
+                    }
+                    if (!duplicate) {
+                        val task = buildPendingMessageTask(
+                            chatMessageId = entry.chatMessageId,
+                            targetIp = ip,
+                            peerLabel = getString(R.string.rt_global_peer, peerDisplayLabel),
+                            scope = ChatMessageScope.GLOBAL_LAN,
+                            message = entry.text,
+                            token = currentToken,
+                            pin = currentPin,
+                            clientId = clientId,
+                            deviceLabel = "equipo",
+                            trackChatStatus = false,
+                            now = now
+                        ).copy(expectedPeerId = peerId)
+                        enqueuePendingMessageTask(task)
+                        queuedAny = true
+                    }
                 }
             }
-            if (!duplicate) {
-                val task = PendingMessageTask(
-                    id = UUID.randomUUID().toString(),
-                    chatMessageId = entry.chatMessageId,
-                    targetIp = ip,
-                    peerLabel = getString(R.string.rt_global_peer, peerDisplayLabel),
-                    scope = ChatMessageScope.GLOBAL_LAN,
-                    message = entry.text,
-                    token = currentToken,
-                    pin = currentPin,
-                    clientId = LocalDeviceIdentity.getOrCreate(applicationContext),
-                    deviceLabel = "equipo",
-                    trackChatStatus = false,
-                    retriesUsed = 0,
-                    maxRetries = MAX_MESSAGE_RETRIES,
-                    nextAttemptAtMs = now,
-                    createdAtMs = now,
-                    lastError = null
-                )
-                enqueuePendingMessageTask(task)
-                queuedAny = true
-            }
-            GlobalLanOutboxStore.upsert(
-                applicationContext,
-                entry.copy(dispatchedPeerIds = entry.dispatchedPeerIds + peerId)
-            )
         }
 
         if (queuedAny) {
@@ -2125,12 +2074,10 @@ class TransferForegroundService : Service() {
             markSendTaskCancelled(transferId, "equipo olvidado")
             synchronized(sendLock) { sendJobs[transferId] }?.cancel(CancellationException("equipo olvidado"))
         }
-        val canceledMessages = synchronized(messageLock) {
-            val affected = pendingMessageTasks.values.filter { it.targetIp in addresses }
-            affected.forEach { pendingMessageTasks.remove(it.id) }
-            if (affected.isNotEmpty()) messageSenderJob?.cancel(CancellationException("equipo olvidado"))
-            affected
+        val (canceledMessages, worker) = synchronized(messageLock) {
+            pendingMessageTasks.detachMessageTasks(activeMessageTaskId, messageSenderJob) { it.targetIp in addresses }
         }
+        worker?.cancel(CancellationException("equipo olvidado"))
         canceledMessages.forEach { task ->
             completeChannelDelivery(task, ChannelDeliveryOutcome.CANCELED)
             PendingMessageStore.remove(applicationContext, task.id)
@@ -2935,6 +2882,7 @@ class TransferForegroundService : Service() {
         private const val ACTION_RETRY_MESSAGE = "com.example.wifidrop.action.RETRY_MESSAGE"
         private const val ACTION_CANCEL_PENDING_MESSAGE = "com.example.wifidrop.action.CANCEL_PENDING_MESSAGE"
         private const val ACTION_DELETE_CHAT_MESSAGE = "com.example.wifidrop.action.DELETE_CHAT_MESSAGE"
+        private const val EXTRA_MESSAGE_IDS = "chat_message_ids"
         private const val ACTION_CLEAR_CHAT_MESSAGES = "com.example.wifidrop.action.CLEAR_CHAT_MESSAGES"
         private const val ACTION_PAUSE_TRANSFERS = "com.example.wifidrop.action.PAUSE_TRANSFERS"
         private const val ACTION_RESUME_TRANSFERS = "com.example.wifidrop.action.RESUME_TRANSFERS"
@@ -3177,15 +3125,12 @@ class TransferForegroundService : Service() {
             ContextCompat.startForegroundService(context, intent)
         }
 
-        fun clearChatMessages(
-            context: Context,
-            scope: ChatMessageScope? = null
-        ) {
+        fun clearChatMessages(context: Context, scope: ChatMessageScope, messageIds: Set<String>) {
+            if (messageIds.isEmpty()) return
             val intent = Intent(context, TransferForegroundService::class.java).apply {
                 action = ACTION_CLEAR_CHAT_MESSAGES
-                if (scope != null) {
-                    putExtra(EXTRA_MESSAGE_SCOPE, scope.name)
-                }
+                putExtra(EXTRA_MESSAGE_SCOPE, scope.name)
+                putStringArrayListExtra(EXTRA_MESSAGE_IDS, ArrayList(messageIds))
             }
             ContextCompat.startForegroundService(context, intent)
         }

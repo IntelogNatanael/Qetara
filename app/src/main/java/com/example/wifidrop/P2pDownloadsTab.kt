@@ -227,7 +227,7 @@ internal fun P2pDownloadsTab(
                     item("library-search") {
                         OutlinedTextField(
                             value = query,
-                            onValueChange = { query = it.take(160) },
+                            onValueChange = { query = it.limitedUtf16(160) },
                             modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused },
                             singleLine = true,
                             label = { Text(if (section == DownloadLibrarySection.FILES) appString(R.string.msg_search_file) else appString(R.string.msg_search_file_device)) },

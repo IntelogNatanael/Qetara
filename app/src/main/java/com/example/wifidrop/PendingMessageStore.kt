@@ -117,17 +117,10 @@ object PendingMessageStore {
     }
 
     @Synchronized
-    fun clear(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit {
-                remove(KEY_JSON)
-            }
-    }
-
-    @Synchronized
-    fun clearScope(context: Context, scope: ChatMessageScope) {
-        val next = list(context).filterNot { it.scope == scope }
-        persist(context, next)
+    internal fun removeSelection(context: Context, ids: Set<String>) {
+        val tasks = list(context)
+        val remaining = tasks.filterNot { it.chatMessageId in ids }
+        if (remaining.size != tasks.size) persist(context, remaining)
     }
 
     private fun persist(context: Context, tasks: List<PendingMessageTask>) {

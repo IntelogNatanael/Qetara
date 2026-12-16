@@ -124,7 +124,7 @@ interface P2pBackend {
     fun retryMessage(messageId: String, deviceLabel: String)
     fun cancelPendingMessage(messageId: String)
     fun deleteChatMessage(messageId: String)
-    fun clearChatMessages(scope: ChatMessageScope? = null)
+    fun clearChatMessages(scope: ChatMessageScope, messageIds: Set<String>)
     fun pauseTransfers()
     fun resumeTransfers()
     fun cancelActiveTransfer()
@@ -439,11 +439,8 @@ class AndroidP2pBackend(
         )
     }
 
-    override fun clearChatMessages(scope: ChatMessageScope?) {
-        TransferForegroundService.clearChatMessages(
-            context = appContext,
-            scope = scope
-        )
+    override fun clearChatMessages(scope: ChatMessageScope, messageIds: Set<String>) {
+        TransferForegroundService.clearChatMessages(appContext, scope, messageIds)
     }
 
     override fun pauseTransfers() {

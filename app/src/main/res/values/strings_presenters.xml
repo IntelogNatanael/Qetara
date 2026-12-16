@@ -3,12 +3,9 @@
     <string name="pr_undo">Undo</string>
     <string name="pr_delete_prompt">The message will be deleted.</string>
     <string name="pr_delete_canceled">Deletion canceled.</string>
-    <string name="pr_message_deleted">Message deleted.</string>
-    <string name="pr_direct_chat_scope">The direct chat</string>
-    <string name="pr_channel_scope">The channel</string>
-    <string name="pr_direct_chat_cleared">Direct chat cleared.</string>
-    <string name="pr_channel_cleared">Channel cleared.</string>
-    <string name="pr_clear_canceled">Clearing canceled.</string>
+    <string name="pr_direct_chat_scope">All direct chat history</string>
+    <string name="pr_channel_scope">Wi-Fi channel history</string>
+    <string name="pr_clear_canceled">History kept.</string>
     <string name="pr_favorite_removed">Favorite removed.</string>
     <string name="pr_favorite_restored">Favorite restored.</string>
     <string name="pr_alias_unchanged">Nickname unchanged.</string>
@@ -74,7 +71,7 @@
     <string name="pr_sync_success">Credentials synced automatically.</string>
     <string name="pr_sync_already_success">Credentials already synced; session renewed.</string>
     <string name="pr_session_review">Check the device, session code and PIN before continuing.</string>
-    <string name="pr_session_prepared">Session prepared with the details you confirmed.</string>
+    <string name="pr_session_prepared">Code and PIN applied on this device.</string>
     <string name="pr_session_code_label">Qetara session code</string>
     <string name="pr_session_code_copied">Session code copied.</string>
     <string name="pr_session_code_pasted">Session code pasted.</string>
@@ -139,7 +136,7 @@
     <string name="pr_expired_action">The session expired. Renew it before you %1$s.</string>
     <string name="pr_session_renewed">Session renewed for %1$d min.</string>
     <string name="pr_sync_retry">Retrying automatic sync (%1$d/%2$d)…</string>
-    <string name="pr_session_confirmed">Session details confirmed for %1$s.</string>
+    <string name="pr_session_confirmed">Code and PIN applied for %1$s.</string>
     <string name="pr_trust_share_rejected">You declined to share the session with %1$s.</string>
     <string name="pr_error_prefix">Error: %1$s</string>
     <string name="pr_version">Version %1$s</string>

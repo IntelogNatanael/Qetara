@@ -230,7 +230,8 @@ fun P2pScreenRoute(downloadsRequest: Long = 0L) {
         val result = snackbarHostState.showSnackbar(
             message = message,
             actionLabel = actionLabel,
-            withDismissAction = true
+            withDismissAction = true,
+            duration = androidx.compose.material3.SnackbarDuration.Long
         )
         return result == SnackbarResult.ActionPerformed
     }
@@ -261,7 +262,7 @@ fun P2pScreenRoute(downloadsRequest: Long = 0L) {
             return
         }
         onCommit()
-        plan.committedFeedback?.let { showFeedback(it.message, it.isError) }
+        // The service reports completion after applying the change to local history.
     }
 
     fun openWifiSettings() {
@@ -664,6 +665,7 @@ fun P2pScreenRoute(downloadsRequest: Long = 0L) {
         }
     ) { padding ->
         RenderP2pScreen(
+            onVisibleTab = presenters.uiEffectsPresenter::onTabVisible,
             state = routeState.uiState.copy(downloadsRequest = downloadsRequest),
             wiring = protectDirectDraft(
                 screenWiring, routeState.routing.targets.chatDirectTargets, routeState.effectiveChatChannel,
