@@ -44,6 +44,17 @@ import kotlinx.coroutines.launch
 internal fun FlashPeer.destinationAddress(): String = if (port == FLASH_PORT) address
     else stringResource(R.string.flash_different_port, address, port)
 
+// The number in "View all" counts all other results, not matches for this query.
+// Extending the search to other devices must remain an explicit action.
+internal fun flashScopeText(
+    target: FlashPeer, showAll: Boolean, query: String, others: Int, arrival: FlashPeer?
+): FlashText = when {
+    showAll -> flashText(R.string.flash_only_peer, target.label)
+    query.isNotBlank() -> flashText(R.string.flash_search_all_chats)
+    arrival != null -> flashText(R.string.flash_other_arrival, arrival.label)
+    else -> flashText(R.string.flash_other_results, others)
+}
+
 /** Results are stored newest first. In the reversed list the newest one sits just above the editor. */
 @Composable
 internal fun FlashConversation(
@@ -108,14 +119,11 @@ internal fun FlashConversation(
             )
             LaunchedEffect(searchFocus) { searchFocus.requestFocus() }
         }
-        if (target != null && others > 0) {
+        if (target != null && (others > 0 || showAll)) {
             val other = state.results.firstOrNull()?.takeIf { it.kind == FlashResultKind.RECEIVED && it !in thread }?.peer
             TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(when {
-                    showAll -> stringResource(R.string.flash_only_peer, target.label)
-                    other != null -> stringResource(R.string.flash_other_arrival, other.label)
-                    else -> stringResource(R.string.flash_other_results, others)
-                }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                Text(flashScopeText(target, showAll, query, others, other).localized(),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }

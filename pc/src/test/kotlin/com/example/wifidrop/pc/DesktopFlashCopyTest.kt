@@ -59,6 +59,15 @@ class DesktopFlashCopyTest {
     }
 
     @Test
+    fun expandingAQueryDoesNotCountHiddenResultsAsMatches() {
+        val label = flashScopeText(false, "plan", 7)
+        assertEquals("Buscar en todos", label.spanish)
+        assertEquals("Search all chats", label.english)
+        assertEquals("Ver todos (+7)", flashScopeText(false, " ", 7).spanish)
+        assertEquals("Receiver only", flashScopeText(true, "plan", 0).english)
+    }
+
+    @Test
     fun storageRecoveryRefersToTheActualIncomingContent() {
         val message = flashFailureText("storage_unavailable", message = true, incoming = true)
         val file = flashFailureText("storage_unavailable", message = false, incoming = true)

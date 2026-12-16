@@ -6,6 +6,12 @@ internal fun flashCopy(es: String, en: String): String = desktopCopy(es, en)
 internal fun flashFileCount(count: Int): String =
     if (count == 1) flashCopy("1 archivo", "1 file") else flashCopy("$count archivos", "$count files")
 
+internal fun flashScopeText(allDevices: Boolean, query: String, otherCount: Int): DesktopText = when {
+    allDevices -> flashText("Solo receptor", "Receiver only")
+    query.isNotBlank() -> flashText("Buscar en todos", "Search all chats")
+    else -> flashText("Ver todos (+$otherCount)", "All (+$otherCount)")
+}
+
 internal fun flashValidationText(code: String): DesktopText = when (code) {
     "text_too_large" -> flashText("El texto no puede superar 16 KiB (16 384 bytes).", "Text cannot exceed 16 KiB (16,384 bytes).")
     else -> flashText("El texto contiene caracteres Unicode no válidos.", "The text contains invalid Unicode characters.")

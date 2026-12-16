@@ -273,6 +273,7 @@
     <string name="flash_to_peer">Tú → %1$s</string>
     <string name="flash_reply">Responder</string>
     <string name="flash_other_results">Ver todos (+%1$d)</string>
+    <string name="flash_search_all_chats">Buscar en todos los chats</string>
     <string name="flash_only_peer">Solo %1$s</string>
     <string name="flash_latest">Ir al último</string>
     <string name="flash_new_session">Nueva sesión de Flash</string>

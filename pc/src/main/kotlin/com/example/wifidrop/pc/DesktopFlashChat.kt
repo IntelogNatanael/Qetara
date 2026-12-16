@@ -102,7 +102,7 @@ internal fun FlashConversationPane(
                     }
                     if (target != null && (otherCount > 0 || allDevices)) {
                         TextButton({ reading.allDevices = !allDevices }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text(if (allDevices) flashCopy("Solo receptor", "Receiver only") else flashCopy("Ver todos (+$otherCount)", "All (+$otherCount)"),
+                            Text(flashScopeText(allDevices, query, otherCount).resolve(),
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }
                     }

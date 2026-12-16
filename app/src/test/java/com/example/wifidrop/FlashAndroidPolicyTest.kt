@@ -22,6 +22,18 @@ class FlashAndroidPolicyTest : LocalizedResourcesTest() {
         assertEquals("", sent.editDraft("Hola").completeTextDraft(sent.textDraft, sent.draftRevision).textDraft)
     }
 
+    @Test fun expandingAQueryDoesNotAdvertiseOtherActivityAsMatches() {
+        val arrival = peer.copy(id = "another", label = "Equipo B")
+        for (language in listOf("es", "en")) {
+            useAppLocale(language)
+            val label = flashScopeText(peer, false, "plan", 7, arrival).resolve()
+            assertEquals(if (language == "es") "Buscar en todos los chats" else "Search all chats", label)
+            assertEquals(flashText(R.string.flash_only_peer, peer.label), flashScopeText(peer, true, "plan", 0, null))
+            assertEquals(flashText(R.string.flash_other_arrival, arrival.label), flashScopeText(peer, false, "", 7, arrival))
+            assertEquals(flashText(R.string.flash_other_results, 7), flashScopeText(peer, false, " ", 7, null))
+        }
+    }
+
     @Test fun flashSearchUsesOnlyThisConversationAndSkipsTransportFileNames() {
         val laptop = peer.copy(label = "Portátil")
         val text = FlashAndroidResult("m", "hidden-wire-name.txt", FlashResultKind.RECEIVED,

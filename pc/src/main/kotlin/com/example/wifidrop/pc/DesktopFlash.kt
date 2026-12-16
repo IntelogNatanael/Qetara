@@ -444,7 +444,7 @@ internal fun DesktopFlashPanel(
                             if (detail == null) {
                                 Spacer(Modifier.width(10.dp))
                                 Text(when {
-                                    preview.otherCount > 0 -> flashCopy("Otros equipos (${preview.otherCount})", "Other devices (${preview.otherCount})")
+                                    preview.otherCount > 0 -> flashCopy("+${preview.otherCount} en otros chats", "+${preview.otherCount} in other chats")
                                     preview.latest != null -> preview.latest.peerLabel + " · " + (preview.latest.textBody ?: preview.latest.displayName)
                                     else -> flashCopy("Abrir conversación", "Open conversation")
                                 }, Modifier.weight(1f), style = MaterialTheme.typography.caption, color = qetaraMuted,
