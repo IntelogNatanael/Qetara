@@ -79,6 +79,8 @@ internal data class FlashAndroidState(
     val sendingText: Boolean = false,
     val selectedFiles: List<File> = emptyList(),
     val selectedPeer: FlashPeer? = null,
+    // Kept only for reviewing an unsent draft across local deactivation. Never used for sending.
+    val retainedDestination: FlashPeer? = null,
     val progress: Map<String, FlashProgress> = emptyMap(),
     val results: List<FlashAndroidResult> = emptyList(),
     val localAddresses: List<String> = emptyList(),
@@ -88,6 +90,11 @@ internal data class FlashAndroidState(
     val status: String get() = statusText.resolve()
     val active: Boolean get() = phase == FlashAndroidPhase.ACTIVE && engine?.active == true
     val selectedFile: File? get() = selectedFiles.firstOrNull()
+    val draftDestination: FlashPeer? get() = if (textDraft.isNotEmpty() || selectedFiles.isNotEmpty()) {
+        selectedPeer ?: retainedDestination
+    } else null
+
+    fun releaseDestination() = copy(selectedPeer = null, retainedDestination = draftDestination)
 
     constructor(phase: FlashAndroidPhase = FlashAndroidPhase.OFF, engine: FlashState? = null,
                 status: String, importing: Boolean = false, textDraft: String = "", sendingText: Boolean = false,
@@ -143,18 +150,18 @@ internal fun List<FlashAndroidResult>.matchingFlashResults(query: String): List<
 }
 
 internal fun FlashAndroidState.needsDestinationConfirmation(next: FlashPeer): Boolean =
-    selectedPeer != null && !next.sameDestination(selectedPeer) &&
-        (textDraft.isNotEmpty() || selectedFiles.isNotEmpty())
+    draftDestination?.let { !next.sameDestination(it) } == true
 
 internal fun FlashAndroidState.selectFlashDestination(
-    peer: FlashPeer, nowMs: Long, confirmedChange: Boolean
+    peer: FlashPeer, nowMs: Long, confirmedFrom: FlashPeer? = null
 ): FlashAndroidState {
     val snapshot = engine ?: return this
     if (!active || sendingText || importing || snapshot.operations.isNotEmpty() || snapshot.approvals.isNotEmpty() ||
-        (needsDestinationConfirmation(peer) && !confirmedChange)) return this
+        (confirmedFrom != null && !confirmedFrom.sameDestination(draftDestination)) ||
+        (needsDestinationConfirmation(peer) && confirmedFrom == null)) return this
     val live = resolveSelectedFlashPeer(peer, snapshot.peers, nowMs)
         ?: return copy(statusText = flashText(R.string.flash_selected_device_unavailable))
-    return copy(selectedPeer = live, statusText = flashText(R.string.flash_active))
+    return copy(selectedPeer = live, retainedDestination = null, statusText = flashText(R.string.flash_active))
 }
 
 internal fun resolveSelectedFlashPeer(
@@ -173,7 +180,7 @@ internal fun canAnswerFlashApproval(
 internal fun recordFlashFailure(
     results: List<FlashAndroidResult>, operationId: String, fileName: String, message: FlashText, cancelled: Boolean,
     textBody: String? = null, isTextMessage: Boolean = textBody != null,
-    peer: FlashPeer? = null, outgoing: Boolean = textBody != null
+    peer: FlashPeer? = null, outgoing: Boolean = textBody != null, unconfirmed: Boolean = false
 ): List<FlashAndroidResult> {
     if (results.any { it.id == operationId && it.kind == FlashResultKind.DELIVERED }) return results
     val received = results.firstOrNull { it.id == operationId && it.kind == FlashResultKind.RECEIVED }
@@ -184,7 +191,8 @@ internal fun recordFlashFailure(
     }
     val result = FlashAndroidResult(operationId, fileName,
         if (cancelled) FlashResultKind.CANCELLED else FlashResultKind.FAILED, message,
-        textBody = textBody, isTextMessage = isTextMessage, peer = peer, outgoing = outgoing)
+        textBody = textBody, isTextMessage = isTextMessage, peer = peer, outgoing = outgoing,
+        confirmationIssue = outgoing && unconfirmed)
     return (listOf(result) + results.filterNot { it.id == operationId }).take(20)
 }
 
@@ -194,7 +202,8 @@ internal fun recordFlashFailure(
 ): List<FlashAndroidResult> = recordFlashFailure(results, operationId, fileName, FlashText(literal = message), cancelled, textBody, isTextMessage)
 
 internal fun FlashAndroidState.editDraft(text: String): FlashAndroidState =
-    if (textDraft == text) this else copy(textDraft = text, draftRevision = draftRevision + 1)
+    if (textDraft == text) this else copy(textDraft = text, draftRevision = draftRevision + 1,
+        retainedDestination = retainedDestination.takeIf { text.isNotEmpty() || selectedFiles.isNotEmpty() })
 
 /** A later edit can be byte-for-byte identical to the draft awaiting confirmation. */
 internal fun FlashAndroidState.completeTextDraft(sentBody: String, sentRevision: Long): FlashAndroidState {

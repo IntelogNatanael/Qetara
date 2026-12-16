@@ -43,6 +43,11 @@
     <string name="conn_enable_wifi">Activa Wi-Fi</string>
     <string name="conn_enable_wifi_hint">Abre los ajustes de Android, activa Wi-Fi y vuelve a Qetara. No hace falta tener internet.</string>
     <string name="conn_open_wifi_settings">Abrir ajustes Wi-Fi</string>
+    <string name="conn_previous_device">Selección anterior</string>
+    <string name="conn_last_search_no_reply">No respondió a la última búsqueda.</string>
+    <string name="conn_scan_no_reply">Este equipo no respondió. Comprueba que Qetara siga recibiendo en el otro equipo y vuelve a buscar.</string>
+    <string name="conn_check_other_device">Comprueba que ambos equipos estén en la misma red local.</string>
+    <string name="conn_search_again">Volver a buscar</string>
     <string name="conn_selected_device">Equipo seleccionado</string>
     <string name="conn_your_other_device">Tu otro equipo</string>
     <string name="conn_preparing_approval_hint">Preparando la sesión. Si el otro equipo es Android, acepta allí la solicitud de conexión.</string>

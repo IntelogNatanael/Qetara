@@ -43,6 +43,11 @@
     <string name="conn_enable_wifi">Turn on Wi-Fi</string>
     <string name="conn_enable_wifi_hint">Open Android settings, turn on Wi-Fi, and return to Qetara. No internet connection is needed.</string>
     <string name="conn_open_wifi_settings">Open Wi-Fi settings</string>
+    <string name="conn_previous_device">Previous selection</string>
+    <string name="conn_last_search_no_reply">No reply to the last search.</string>
+    <string name="conn_scan_no_reply">This device did not reply. Make sure Qetara is still receiving on the other device and search again.</string>
+    <string name="conn_check_other_device">Check that both devices are on the same local network.</string>
+    <string name="conn_search_again">Search again</string>
     <string name="conn_selected_device">Selected device</string>
     <string name="conn_your_other_device">Your other device</string>
     <string name="conn_preparing_approval_hint">Preparing the session. If the other device is Android, accept the connection request there.</string>

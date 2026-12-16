@@ -4,18 +4,21 @@ import java.io.*
 import java.net.*
 import java.util.UUID
 
+internal const val FLASH_QUERY_WINDOW_MS = 10_000L
+
 /** Small, nonce-correlated UDP discovery. Runs only for the lifetime of an explicit Flash activation. */
 internal class FlashDiscovery(
     private val port: Int, private val ownPeer: () -> FlashPeer,
-    private val onPeer: (FlashPeer) -> Unit, private val isActive: () -> Boolean,
+    private val onPeer: (FlashPeer, String) -> Unit, private val isActive: () -> Boolean,
     private val broadcastAddresses: () -> List<String> = ::defaultFlashBroadcastAddresses,
-    private val onFailure: () -> Unit = {}
+    bindAddress: InetAddress? = null,
+    private val onFailure: (String?) -> Unit = {}
 ) : Closeable {
     private val socket = DatagramSocket(null).apply {
         try {
             reuseAddress = false
             broadcast = true
-            bind(InetSocketAddress(this@FlashDiscovery.port))
+            bind(InetSocketAddress(bindAddress, this@FlashDiscovery.port))
         } catch (error: Exception) {
             close()
             throw error
@@ -26,24 +29,27 @@ internal class FlashDiscovery(
     private var lastResponse = 0L
     @Volatile private var closed = false
     fun start() { Thread(::receive, "qetara-flash-discovery").apply { isDaemon = true; start() } }
-    fun discover() {
-        if (closed || !isActive()) return
+    fun discover(): String? {
+        if (closed || !isActive()) return null
         val now = System.currentTimeMillis()
-        if (now < queryUntil - 9_000) return // At most one user-triggered broadcast per second.
-        nonce = UUID.randomUUID().toString(); queryUntil = now + 10_000
-        val bytes = packet { it.flashHeader(FLASH_DISCOVER); it.writeUTF(nonce) }
+        if (now < queryUntil - FLASH_QUERY_WINDOW_MS + 1_000) return null // At most once a second.
+        val query = UUID.randomUUID().toString()
+        nonce = query
+        queryUntil = now + FLASH_QUERY_WINDOW_MS
+        val bytes = packet { it.flashHeader(FLASH_DISCOVER); it.writeUTF(query) }
         Thread({
             sendFlashDiscoveryBroadcasts(broadcastAddresses, { !closed && isActive() }, { target ->
                 socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(target), port))
-            }, onFailure)
+            }, { onFailure(query) })
         }, "qetara-flash-broadcast").apply { isDaemon = true; start() }
+        return query
     }
     private fun receive() {
         val buffer = ByteArray(1024)
         while (!closed && isActive()) {
             val packet = DatagramPacket(buffer, buffer.size)
             try { socket.receive(packet) } catch (_: IOException) {
-                if (!closed && isActive()) onFailure()
+                if (!closed && isActive()) onFailure(null)
                 break
             }
             if (packet.length >= buffer.size || !isActive()) continue
@@ -54,6 +60,9 @@ internal class FlashDiscovery(
                     FLASH_DISCOVER -> {
                         val requestNonce = input.readUTF(); input.requireEnd()
                         require(UUID.fromString(requestNonce).toString() == requestNonce)
+                        // A broadcast may be echoed back to its sender. It must not consume the
+                        // reply budget when two devices start searching at the same time.
+                        if (requestNonce == nonce) return@runCatching
                         val now = System.currentTimeMillis()
                         if (now - lastResponse < 200) return@runCatching // Bound reflection/flood responses globally.
                         lastResponse = now
@@ -64,7 +73,7 @@ internal class FlashDiscovery(
                         val responseNonce = input.readUTF()
                         if (responseNonce != nonce || System.currentTimeMillis() > queryUntil) return@runCatching
                         val peer = readFlashPeer(input, address); input.requireEnd()
-                        if (isActive()) onPeer(peer)
+                        if (isActive()) onPeer(peer, responseNonce)
                     }
                 }
             }

@@ -130,9 +130,20 @@ class FlashTextEmulatorSocketTest {
                 await { android.state().let { !it.sending && it.results.any { item -> item.kind == "CANCELLED" || item.kind == "FAILED" } } }
                 assertEquals(REJECTED_TEXT, android.state().draft)
                 assertEquals(receivedBeforeRefusal, edt { controller.state.transfers.count { !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE } })
+                // The file prepared before the first message must survive all text operations.
+                android.command("SEND_FILE")
+                approve(android, controller, accepted = true, text = false)
+                await("file kept during text exchange") {
+                    android.state().results.any { it.kind == "DELIVERED" && it.body == null } &&
+                        edt { controller.state.transfers.any { !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE && it.textBody == null } }
+                }
+                val attachment = edt { controller.state.transfers.single { !it.outgoing && it.phase == DesktopFlashPhase.COMPLETE && it.textBody == null } }
+                assertEquals("Notas de campo.txt", attachment.fileName)
+                assertEquals("Confirmación desde Android 🙂\r\n", checkNotNull(attachment.file).readText())
+                assertEquals(REJECTED_TEXT, android.state().draft)
                 android.finish()
                 println("PASS production Android FlashForegroundService <-> DesktopFlashController over real Noise TCP")
-                println("PASS Unicode, CRLF, LF and spaces exact; bilateral verification on 4 attempts; ACK clears only sent draft; refusal retains draft; desktop copy exact")
+                println("PASS Unicode, CRLF, LF and spaces exact; bilateral verification on 4 text attempts and a prepared file; ACK clears only sent draft; refusal retains draft; desktop copy exact")
                 println(transportDescription)
             }
         } finally {
@@ -140,7 +151,7 @@ class FlashTextEmulatorSocketTest {
         }
     }
 
-    private fun approve(android: Remote, controller: DesktopFlashController, accepted: Boolean) {
+    private fun approve(android: Remote, controller: DesktopFlashController, accepted: Boolean, text: Boolean = true) {
         var local: FlashApproval? = null
         var remote: Approval? = null
         await {
@@ -153,7 +164,7 @@ class FlashTextEmulatorSocketTest {
         assertEquals(desktop.fileName, phone.fileName)
         assertEquals(desktop.verificationCode, phone.code)
         assertTrue(desktop.outgoing != phone.outgoing)
-        assertTrue(FlashText.isTextFileName(desktop.fileName))
+        assertEquals(text, FlashText.isTextFileName(desktop.fileName))
         android.command("APPROVE", phone.id, desktop.verificationCode, "true")
         edt { controller.decide(desktop, accepted) }
     }

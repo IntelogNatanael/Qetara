@@ -66,15 +66,45 @@ class FlashAndroidPolicyTest : LocalizedResourcesTest() {
         for (draft in listOf(base.copy(textDraft = "  hola\n"), base.copy(selectedFiles = listOf(File("notes.txt"))))) {
             assertFalse(draft.needsDestinationConfirmation(peer))
             assertTrue(draft.needsDestinationConfirmation(other))
-            assertSame(draft, draft.selectFlashDestination(other, 1_000, false))
-            val changed = draft.selectFlashDestination(other, 1_000, true)
+            assertSame(draft, draft.selectFlashDestination(other, 1_000))
+            val changed = draft.selectFlashDestination(other, 1_000, confirmedFrom = peer)
             assertEquals(other, changed.selectedPeer)
             assertEquals(draft.textDraft, changed.textDraft)
             assertEquals(draft.selectedFiles, changed.selectedFiles)
             assertFalse(changed.sendingText)
             assertTrue(changed.engine!!.operations.isEmpty())
         }
-        assertEquals(other, base.selectFlashDestination(other, 1_000, false).selectedPeer)
+        assertEquals(other, base.selectFlashDestination(other, 1_000).selectedPeer)
+    }
+
+    @Test fun restartRemembersWhoTheContentWasForButNeverSelectsOrSendsIt() {
+        val replacement = peer.copy(id = "new-session")
+        val base = FlashAndroidState(phase = FlashAndroidPhase.ACTIVE, selectedPeer = peer,
+            engine = FlashState(active = true, expiresAtMs = 10_000, peers = listOf(replacement)))
+        for (draft in listOf(base.editDraft(" Hola 🙂 "), base.copy(selectedFiles = listOf(File("notes.txt"))))) {
+            val stopped = draft.releaseDestination().releaseDestination()
+            assertNull(stopped.selectedPeer)
+            assertEquals(peer, stopped.draftDestination)
+            assertTrue(stopped.needsDestinationConfirmation(replacement))
+            assertSame(stopped, stopped.selectFlashDestination(replacement, 1_000))
+            assertSame(stopped, stopped.selectFlashDestination(replacement, 1_000, confirmedFrom = replacement))
+            val ready = stopped.selectFlashDestination(replacement, 1_000, confirmedFrom = peer)
+            assertNull(ready.retainedDestination)
+            assertEquals(replacement, ready.selectedPeer)
+            assertEquals(draft.textDraft, ready.textDraft)
+            assertEquals(draft.selectedFiles, ready.selectedFiles)
+            assertTrue(ready.engine!!.operations.isEmpty())
+            assertFalse(ready.sendingText)
+        }
+    }
+
+    @Test fun emptyingTheLastDraftForgetsTheOldRecipient() {
+        val stopped = FlashAndroidState(selectedPeer = peer).editDraft("hola").releaseDestination()
+        val empty = stopped.editDraft("")
+        assertNull(empty.retainedDestination)
+        assertNull(empty.editDraft("nuevo").draftDestination)
+        assertNull(FlashAndroidState(selectedPeer = peer).releaseDestination().editDraft("nuevo").draftDestination)
+        assertEquals(peer, stopped.copy(selectedFiles = listOf(File("notes.txt"))).editDraft("").draftDestination)
     }
 
     @Test fun aStaleReplyOrAnActiveApprovalCannotRetargetAnOutgoingDraft() {
@@ -82,11 +112,11 @@ class FlashAndroidPolicyTest : LocalizedResourcesTest() {
         val snapshot = FlashState(active = true, expiresAtMs = 10_000, peers = listOf(peer, other))
         val state = FlashAndroidState(phase = FlashAndroidPhase.ACTIVE, selectedPeer = peer,
             engine = snapshot, textDraft = "Hola")
-        assertEquals(peer, state.selectFlashDestination(other, 5_000, true).selectedPeer)
-        assertEquals(peer, state.selectFlashDestination(other.copy(port = 1234), 1_000, true).selectedPeer)
+        assertEquals(peer, state.selectFlashDestination(other, 5_000, confirmedFrom = peer).selectedPeer)
+        assertEquals(peer, state.selectFlashDestination(other.copy(port = 1234), 1_000, confirmedFrom = peer).selectedPeer)
         assertEquals(peer, state.copy(engine = snapshot.copy(approvals = listOf(request)))
-            .selectFlashDestination(other, 1_000, true).selectedPeer)
-        assertEquals(peer, state.copy(sendingText = true).selectFlashDestination(other, 1_000, true).selectedPeer)
+            .selectFlashDestination(other, 1_000, confirmedFrom = peer).selectedPeer)
+        assertEquals(peer, state.copy(sendingText = true).selectFlashDestination(other, 1_000, confirmedFrom = peer).selectedPeer)
     }
 
     @Test fun stoppedSessionRejectsCallbacksAndDoesNotRestoreApprovalOnNextActivation() {
@@ -125,6 +155,18 @@ class FlashAndroidPolicyTest : LocalizedResourcesTest() {
         assertFalse(discovery.contains("transferencia") || discovery.contains("archivo"))
         val unconfirmed = flashErrorCopy("unconfirmed")
         assertTrue(unconfirmed.contains("Comprueba en el otro equipo si el archivo llegó antes de volver a enviarlo"))
+    }
+
+    @Test fun aMissingFinalConfirmationPreservesTheOutgoingMessageAndWarnsBeforeRetry() {
+        val body = "Revisa si llegó antes de repetir 🙂"
+        val copy = flashTextErrorText("unconfirmed")
+        val result = recordFlashFailure(emptyList(), "pending", "message.txt", copy, false,
+            textBody = body, peer = peer, outgoing = true, unconfirmed = true).single()
+        assertEquals(body, result.textBody)
+        assertEquals(peer, result.peer)
+        assertTrue(result.confirmationIssue && result.outgoing)
+        assertEquals(FlashResultKind.FAILED, result.kind)
+        assertEquals(R.string.flash_text_error_unconfirmed, result.detailText.resourceId)
     }
 
     @Test fun retainedSessionAndReceiptUseTheCurrentLanguage() {

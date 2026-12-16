@@ -38,7 +38,8 @@ data class P2pLanDiscoveryState(
     val scanStatus: String = "",
     val scanning: Boolean = false,
     val localIpv4Addresses: Set<String> = emptySet(),
-    val vpnActive: Boolean = false
+    val vpnActive: Boolean = false,
+    val lastScan: LanScanResult? = null
 )
 
 class P2pLanDiscoveryPresenter(
@@ -53,7 +54,7 @@ class P2pLanDiscoveryPresenter(
     val state: StateFlow<P2pLanDiscoveryState> = _state.asStateFlow()
 
     private val scanCoordinator = P2pLanScanCoordinator()
-    private var lastLanScannedPrefix: String? = null
+    private var lastScannedNetwork: WifiLanSnapshot? = null
     // Effect restarts can overlap while the previous coroutine finishes cancellation.
     // Unregister its callback before starting the replacement, without locking manual scans.
     private val refreshLoopMutex = Mutex()
@@ -70,22 +71,21 @@ class P2pLanDiscoveryPresenter(
         try {
             while (currentCoroutineContext().isActive) {
                 val snapshot = refreshSnapshot()
-                val prefix = snapshot.ipv4?.substringBeforeLast(".", "")
 
                 if (!snapshot.connected) {
-                    lastLanScannedPrefix = null
+                    lastScannedNetwork = null
                 }
 
                 val shouldAutoScan = snapshot.connected &&
                     autoScanEnabled &&
-                    !prefix.isNullOrBlank() &&
-                    prefix != lastLanScannedPrefix &&
+                    !snapshot.ipv4.isNullOrBlank() &&
+                    snapshot != lastScannedNetwork &&
                     FileTransfer.isValidToken(sessionToken) &&
                     TransferSecurity.isValidPin(sessionPin) &&
                     !sessionExpired
 
                 if (shouldAutoScan) {
-                    lastLanScannedPrefix = prefix
+                    lastScannedNetwork = snapshot
                     launchScan(
                         scope = CoroutineScope(currentCoroutineContext()),
                         manual = false,
@@ -182,6 +182,7 @@ class P2pLanDiscoveryPresenter(
         val sanitizedLabel = deviceLabel.ifBlank { appString(R.string.pr_client) }
         val foundIps = mutableListOf<String>()
         val foundLock = Any()
+        val startedAt = System.currentTimeMillis()
         val found = coroutineScope {
             candidates.map { ip ->
                 async(Dispatchers.IO) {
@@ -191,7 +192,9 @@ class P2pLanDiscoveryPresenter(
                             clientId = localDeviceId,
                             deviceLabel = sanitizedLabel
                         )
-                        result.getOrNull()?.takeIf { it.peerId != localDeviceId }?.let { payload ->
+                        // Keep incremental discovery, but don't register a reply from a previous
+                    // Wi-Fi or VPN configuration while the remaining probes are still running.
+                    result.getOrNull()?.takeIf { it.peerId != localDeviceId && readSnapshot().matchesScan(snapshot) }?.let { payload ->
                             val published = scanCoordinator.publish(attempt) {
                                 backend.reportDiscoveredPeer(
                                     peerId = payload.peerId,
@@ -209,9 +212,12 @@ class P2pLanDiscoveryPresenter(
             }.awaitAll().sum()
         }
 
+        val finished = refreshSnapshot(attempt)
+        val result = completedLanScan(startedAt, snapshot, finished, candidates, foundIps) ?: return 0
         scanCoordinator.publish(attempt) {
             _state.update {
                 it.copy(
+                    lastScan = result,
                     scanStatus = if (found > 0) {
                         appQuantityString(R.plurals.pr_devices_found, found, found)
                     } else {
@@ -237,7 +243,11 @@ class P2pLanDiscoveryPresenter(
         }
         val publishSnapshot = {
             _state.update { current ->
+                val changed = current.connected != snapshot.connected || current.localIp != snapshot.ipv4 ||
+                    current.vpnActive != snapshot.vpnActive
                 current.copy(
+                    lastScan = current.lastScan.takeUnless { changed },
+                    scanStatus = if (changed) "" else current.scanStatus,
                     connected = snapshot.connected,
                     localIp = snapshot.ipv4,
                     vpnActive = snapshot.vpnActive,

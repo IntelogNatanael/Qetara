@@ -17,10 +17,27 @@ data class FlashApproval(
     val totalBytes: Long, val outgoing: Boolean, val verificationCode: String, val expiresAtMs: Long,
     val files: List<FlashOfferedFile> = listOf(FlashOfferedFile(fileName, totalBytes))
 )
+enum class FlashSearchPhase { SEARCHING, FOUND, NO_REPLY, FAILED }
+
+/** A response is a hint for the picker. It never authorizes a transfer or retargets a draft. */
+data class FlashSearch(
+    val address: String? = null,
+    val port: Int = FLASH_PORT,
+    val phase: FlashSearchPhase = FlashSearchPhase.SEARCHING,
+    val peerId: String? = null
+) {
+    val checkingAddress get() = address != null && phase == FlashSearchPhase.SEARCHING
+
+    fun result(peers: List<FlashPeer>): FlashPeer? =
+        if (address == null || phase != FlashSearchPhase.FOUND) null
+        else peers.firstOrNull { it.id == peerId && it.address == address && it.port == port }
+}
+
 data class FlashState(
     val active: Boolean = false, val expiresAtMs: Long = 0, val localId: String = "", val port: Int = FLASH_PORT,
     val peers: List<FlashPeer> = emptyList(), val approvals: List<FlashApproval> = emptyList(),
-    val operations: List<FlashOperation> = emptyList()
+    val operations: List<FlashOperation> = emptyList(),
+    val search: FlashSearch? = null
 )
 data class FlashProgress(val operationId: String, val transferredBytes: Long, val totalBytes: Long, val outgoing: Boolean)
 data class FlashReceived(val operationId: String, val peer: FlashPeer, val file: File)
@@ -48,6 +65,7 @@ data class FlashConfig(
     val maxFileBytes: Long = 16L * 1024 * 1024 * 1024,
     val maxOperations: Int = 1,
     val discoveryEnabled: Boolean = true,
+    /** Optional local listener address for both TCP and UDP. Leave unset for normal network discovery. */
     val bindAddress: String? = null,
     /** Platform-selected local broadcast destinations. Does not bind or bypass routing. */
     val discoveryBroadcastAddresses: (() -> List<String>)? = null,

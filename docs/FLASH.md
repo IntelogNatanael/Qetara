@@ -2,23 +2,30 @@
 
 Flash permite compartir texto y archivos puntuales por la red local sin preparar credenciales. Es una función que activas cuando la necesitas y está apagada al iniciar Qetara. No requiere cuenta ni internet. Ambos dispositivos deben usar una versión de Qetara compatible con la función que vas a utilizar.
 
-## En la versión en desarrollo para Android
+## Flash en la versión en desarrollo
 
-Al activar Flash, puedes elegir uno de los primeros equipos cercanos o abrir **Elegir receptor** para ver la lista completa. **Detalles** muestra el tiempo restante, tu dirección local, las opciones de avisos y **Apagar Flash**.
+En Android puedes elegir uno de los primeros equipos cercanos o abrir **Elegir receptor** para ver la lista completa. **Detalles** muestra el tiempo restante y las direcciones locales. En el escritorio, la conversación aparece junto al editor. Si la ventana es estrecha, pulsa **Chat** para pasar de un panel al otro. **Volver** permite seguir trabajando en otra pantalla sin apagar Flash.
 
-El mensaje más reciente queda junto al editor. La dirección del destinatario aparece bajo el nombre. **Ver todos** reúne la actividad de otros equipos e identifica cada interlocutor. **Responder** selecciona el equipo del mensaje, siempre que esa misma sesión siga disponible. Si ya tenías algo preparado para otro destino, puedes cancelar el cambio o trasladar el borrador y sus adjuntos. Cambiar de equipo nunca inicia un envío.
+El mensaje más reciente queda junto al editor en Android y al final de la conversación en el escritorio. **Ver todos** reúne la actividad de los demás equipos. **Responder** selecciona el equipo del mensaje si esa misma sesión sigue disponible. Si ya tenías algo preparado para otro destino, puedes cancelar el cambio o trasladar el borrador y sus adjuntos. Elegir un equipo nunca inicia el envío.
 
-La vista conserva hasta 20 resultados en total durante el uso de Flash. **Buscar en Flash** filtra por texto, nombre del archivo, equipo o dirección en la conversación visible. Si buscas algo de otro equipo, abre **Ver todos**. Puedes copiar el contenido exacto de un mensaje y abrir los textos largos completos. Si llega otro mensaje mientras lees, toca **Nuevo mensaje** para ir al final. Para conservar un archivo fuera de Qetara, usa **Guardar una copia**. Cada envío mantiene su propia comparación del código en ambos equipos. Después de confirmar aquí, la pantalla indica si todavía falta la respuesta del otro equipo. Para conversaciones con historial guardado, usa **Chat**.
+Si el otro equipo reinicia Flash en la misma dirección, verás **Nueva sesión de Flash** antes de trasladar un borrador. Comprueba el nombre y la dirección. **Usar nueva sesión** deja el texto y los adjuntos preparados. **Cancelar** los mantiene para el destino anterior. También puedes apagar y volver a activar Flash sin cerrar Qetara. Se conserva el contenido pendiente y debes elegir de nuevo el destinatario.
 
-Si no ves el otro equipo, comprueba que ambos estén en la misma red, activa Flash en los dos y pulsa **Volver a buscar**. Si usas una VPN, revisa si permite acceder a la red local. Puedes probar **Buscar por dirección IP** con la dirección de **Detalles** del otro equipo. La búsqueda manual puede ayudar si la red bloquea los anuncios de descubrimiento. Tanto la conexión automática como la manual dependen de las reglas de la VPN y del router.
+La vista conserva hasta 20 resultados en total durante el uso de Flash. La lupa filtra por texto, nombre de archivo, equipo o dirección en la conversación visible. También puedes usar **Ctrl + F** en el escritorio. Si buscas algo de otro equipo, abre **Ver todos**. Puedes leer los textos largos completos y copiar el contenido exacto. Si llega un mensaje mientras lees, la vista conserva tu posición y te ofrece ir al final. En Android, **Guardar una copia** permite elegir un destino para el archivo recibido.
 
-La [revisión de diciembre](FLASH_UX-2026-12-16.md) distingue estos cambios de la versión 1.4.5 publicada.
+### Si el otro equipo no aparece
+
+1. Abre **Detalles** en el otro equipo y comprueba que Flash siga activo. Los dos deben compartir una red local que permita la comunicación entre dispositivos.
+2. Pulsa **Volver a buscar** en Android o **Buscar** en el selector del escritorio. Si la búsqueda termina sin respuesta, prueba **Buscar por dirección IP** en Android o **Buscar por IP** en el escritorio. Escribe la dirección del otro equipo. En escritorio puedes indicar también el puerto que muestra. Pulsa **Intro** o **Buscar esta dirección**. En Android también puedes usar la lupa del teclado.
+3. Espera la respuesta y elige el equipo que corresponda. Al reiniciar Flash cambia su identidad, aunque la dirección sea la misma. Los borradores preparados para la sesión anterior requieren confirmación antes de enviarse a la nueva.
+4. Si usas una VPN, comprueba si permite el acceso a la red local. Escribir la dirección puede ayudar si se bloquean los anuncios automáticos. Si se bloquea también la conexión al equipo, la búsqueda por IP tampoco podrá alcanzarlo. Qetara respeta la ruta del sistema.
+
+La [revisión de diciembre](EXPERIENCE-2026-12-16.md) explica los cambios locales respecto a [la versión 1.4.5 publicada](FLASH_UX-2026-12-16.md).
 
 ## Un envío completo
 
 1. Conecta ambos equipos a la misma red local. Abre **Flash** en Qetara y actívalo en los dos.
-2. En el equipo que envía, elige uno o varios archivos. Puedes volver a **Agregar archivos** para acumular otra selección; elegirlos todavía no comparte su contenido.
-3. Al activar Flash, Qetara busca automáticamente otros equipos con Flash activo, tanto en Android como en PC. Selecciona el receptor de la lista. Puedes pulsar **Buscar** (Android) o **Buscar equipos** (PC) otra vez para actualizarla, por ejemplo si el otro equipo acaba de activar Flash. Si no aparece, usa su dirección IP local. En redes con aislamiento de clientes, ni la búsqueda ni la dirección manual pueden atravesar ese aislamiento.
+2. En el equipo que envía, pulsa **Adjuntar** o **Agregar archivos**. Puedes añadir más archivos y revisar la selección antes de enviarla.
+3. Elige el equipo receptor. Puedes cambiarlo antes del envío. Si no aparece, sigue los pasos de [búsqueda por dirección](#si-el-otro-equipo-no-aparece).
 4. Inicia el envío. La solicitud muestra el equipo, el número de archivos, el tamaño total y la lista completa con sus tamaños. Desplázate por la lista si es larga. Revisa la selección y compara los cuatro grupos del código en ambas pantallas: deben coincidir exactamente. Acepta una vez en cada equipo para todo ese lote, únicamente después de compararlos; si no coinciden, rechaza. Qetara procesa los archivos en orden sin volver a pedir el código entre ellos.
 5. Sigue el progreso del lote. El resultado de cada operación confirma si el receptor terminó de guardar y verificar ese archivo. Puedes cancelar durante la espera o la transferencia y abrir los archivos recibidos cuando terminen.
 6. Desactiva Flash para dejar de estar disponible. También termina automáticamente al cumplirse 30 minutos desde la activación.
@@ -29,9 +36,9 @@ El envío requiere una decisión expresa en ambos dispositivos. La aprobación c
 
 Para intercambiar mensajes de Flash, usa Qetara 1.4.5 o posterior en ambos equipos. Elige el receptor, escribe o usa **Pegar** y pulsa **Enviar texto** o **Enviar mensaje**, según la versión. Compara la verificación y acepta en ambos equipos, igual que con los archivos. **Copiar** permite recuperar el contenido exacto de un resultado de texto enviado o recibido.
 
-El mensaje y los archivos adjuntos se envían por separado: enviar un lote no envía el borrador. Si el texto se rechaza o falla, permanece en el editor. La confirmación de entrega limpia el borrador enviado, pero conserva los cambios que hayas escrito después. El límite es de 16 KiB de texto UTF-8; los saltos de línea y los espacios forman parte del mensaje.
+El mensaje y los archivos se envían por separado. En Android, al preparar adjuntos se reserva una copia privada de cada archivo. Si falta espacio, quita los adjuntos que ya no necesites o elige menos archivos. Al desactivar y reactivar Flash durante el mismo proceso puedes volver a usar la selección pendiente. [Cómo se retiran las copias](PRIVACY.md#flash-activación-y-consentimiento). Si el texto se rechaza o falla, permanece en el editor. La confirmación de entrega limpia el borrador enviado y conserva los cambios que hayas escrito después. El límite es de 16 KiB de texto UTF-8. Los saltos de línea y los espacios forman parte del mensaje. En escritorio usa **Intro** para añadir una línea y **Ctrl + Intro** para enviar el mensaje.
 
-El texto recibido aparece en la actividad de Flash con la acción **Copiar**. Los nuevos mensajes recibidos por Flash no se ofrecen como documentos en Descargas. Usa Chat para mantener una conversación con historial guardado.
+El texto recibido aparece en la conversación de Flash con la acción **Copiar**. Los mensajes de texto nuevos de Flash no aparecen como documentos en Descargas. Para conservar el historial en Android, usa **Chat**.
 
 ## Qué permanece y qué termina
 
@@ -39,7 +46,7 @@ La activación y su identidad son temporales y no se restauran después de cerra
 
 En Android, la notificación permite reconocer y detener la sesión activa mientras consultas otras pantallas. En PC, la sesión permanece activa al volver a otro espacio de Qetara. La recepción habitual y Flash se controlan por separado: cerrar uno no debe confundirse con cerrar el otro.
 
-Flash muestra el resultado de la operación dentro de su pantalla. En Android se pueden abrir desde allí; en PC, **Ver en carpeta** abre su ubicación para que elijas qué hacer con el archivo. En Android se publican en Descargas cuando el sistema lo permite; en PC se guardan en la carpeta indicada en Flash.
+En Android, los archivos recibidos se guardan en Qetara y se publican en Descargas cuando el sistema lo permite. Puedes abrirlos o guardar otra copia. En el escritorio, **Carpeta** abre la ubicación indicada en Flash.
 
 ## Privacidad y límites
 

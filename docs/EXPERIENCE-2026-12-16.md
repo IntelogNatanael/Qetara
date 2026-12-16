@@ -49,9 +49,8 @@ Sustituye el número por el emulador que hayas reservado. El [script](../scripts
 
 ### Evidencia móvil
 
-- Pasaron 371 pruebas unitarias de Android en modo debug. Lint terminó sin errores, con las mismas dos advertencias en debug y en release. Android solo usa el selector de idioma propio de la aplicación desde API 33. Para recibir archivos se cuenta el espacio disponible sin suponer que el sistema liberará cachés de otras aplicaciones.
-- El primer bloque reunió 182 comprobaciones en 16 recorridos. En cada idioma pasaron 24 de Chat y Canal, 6 de conexión, 10 de selección de archivos, 36 de confirmaciones y errores de Flash, 5 de idioma y 10 de apertura de archivos.
-- El segundo bloque aportó 106 comprobaciones adicionales de Flash. En cada idioma pasaron 14 de conversación y edición, 30 de texto y 9 de adjuntos. **El total de ambos bloques es 288** sin sumar los recorridos de Chat al 200 % repetidos durante la corrección. Los bloques corresponden a compilaciones sucesivas, no a 288 pruebas independientes de red.
+- Pasaron 379 pruebas unitarias de Android en modo debug. Se incluyeron pruebas de búsquedas que terminan sin respuesta, de selección de destino y de borradores después de reactivar Flash.
+- **Una compilación previa al último ajuste del aviso de destinatario superó 292 comprobaciones en 22 recorridos**. En cada idioma pasaron 24 de Chat y Canal en tres tamaños de texto, 7 de conexión, 10 de selección de archivos, 36 de confirmaciones y errores de Flash, 15 de conversación y edición en Flash, 30 de texto, 9 de adjuntos, 5 de idioma y 10 de apertura de archivos. Son 146 por idioma, sin sumar otro ensayo ni las pruebas de red.
 - Se probó un Pixel 8 virtual con Android 16, API 36. Las pruebas de Chat y Canal limitaron el espacio a 360 × 740 dp. Para el texto de 2.000 unidades se compararon los píxeles de la última línea con esa misma línea escrita sola y con la misma fuente. Se repitió la comparación después de rechazar una edición demasiado larga.
 - En la actividad real se escribió la IP del propio emulador con el teclado numérico. Se vieron tanto el error como el botón desactivado. Se abrió la biblioteca mediante la acción que lleva el aviso, con la aplicación cerrada y ya abierta. Se comprobó la ruta de esa acción directamente, sin pulsar una notificación del sistema.
 - Se preparó un texto de 51 bytes con acentos y un emoji en la biblioteca de prueba. Tras elegir Guardar una copia en Descargas del sistema, el archivo inicial, el recibido y la copia tenían el mismo SHA-256, `bb5b58b6f8b17f3bf2b76e5e8ffdc3488562fd93cc69ef099b7828762003aa39`. Al cancelar otra copia y volver a abrir el selector, ambos archivos conservaron su contenido.
@@ -82,4 +81,63 @@ Revisamos las pantallas de [Flash en español](https://www.figma.com/design/KRV4
 .\gradlew.bat -PqetaraDesktopOnly=true "-PpreviewScenario=interactions" "-PpreviewOutput=.local/desktop-ux" :protocol:test :pc:test :pc:designPreview
 ```
 
-Se superaron 178 pruebas de escritorio y 76 de protocolo. Se habilitan por separado dos pruebas con emulador y una de descubrimiento UDP en una LAN física. Los 21 recorridos de interfaz incluyen cinco de navegación, Chat, Canal, archivos y aprobación, además de ocho de Flash por cada tamaño. Los recorridos envían eventos de puntero y teclado a escenas de Compose fuera de pantalla. Así se reprodujo y corrigió un fallo al pulsar Responder con el editor oculto en modo compacto. Las escenas no prueban la integración con el gestor de ventanas del sistema ni la entrega por red.
+Se superaron 179 pruebas de escritorio y 83 de protocolo. Se habilitan por separado tres pruebas con emulador y una de descubrimiento UDP en una LAN física. Los 29 recorridos de interfaz incluyen cinco de navegación, Chat, Canal, archivos y aprobación, además de doce de Flash por cada tamaño. Los recorridos envían eventos de puntero y teclado a escenas de Compose fuera de pantalla. Así se reprodujo y corrigió un fallo al pulsar Responder con el editor oculto en modo compacto. Las escenas no prueban la integración con el gestor de ventanas del sistema ni la entrega por red.
+
+## Entre Android y escritorio
+
+### Cuando cambia la red
+
+La primera pregunta al buscar un equipo es si sigue accesible desde la red actual. Una búsqueda anterior puede haber dejado un nombre y una IP. Si una búsqueda completa no obtiene respuesta, Conectar conserva la selección anterior, explica qué comprobar y ofrece volver a buscar. Cancelar la búsqueda o cambiar de red mientras se realiza no basta para declarar ausente a un equipo. Una comunicación posterior con él actualiza su estado.
+
+En Flash se puede buscar por IP aunque la red no entregue los avisos automáticos. La respuesta se presenta como una opción. Para empezar a compartir sigue haciendo falta elegir el equipo y comparar el código en ambos lados. Si la IP vuelve a pertenecer a otra activación de Flash, el borrador conserva su destinatario anterior hasta confirmar el cambio. Un nuevo intento fallido por IP retira la referencia antigua de esa dirección y puerto, salvo que haya llegado una respuesta más reciente o que la propia aplicación esté ocupada.
+
+La prueba se hizo en Windows y un Pixel 8 virtual con Android 16. En Windows se iniciaron el receptor de sesión y el motor de Flash en la interfaz de bucle local. El emulador puede alcanzar esa interfaz mediante [la dirección especial 10.0.2.2](https://developer.android.com/studio/run/emulator-networking-address). Esta dirección solo corresponde al laboratorio. En una red doméstica se usa la IP que muestra el otro equipo.
+
+Una aplicación de prueba separada creó una [VPN limitada a Qetara de depuración](https://developer.android.com/reference/android/net/VpnService.Builder#addAllowedApplication(java.lang.String)) en el emulador. La primera ruta de prueba dirigió al túnel el tráfico para el receptor, sin reenviarlo. En la segunda solo entraba al túnel una dirección de documentación y el receptor volvió a ser accesible. Se comprobó en Android qué ruta estaba activa. La utilidad no forma parte de Qetara.
+
+| Flujo | VPN con el acceso al PC bloqueado | VPN con el acceso al PC permitido |
+| --- | --- | --- |
+| Conectar | ![Selección anterior, ayuda de VPN y opción Volver a buscar](images/interop-lan-sin-respuesta-es.png) | ![Android vuelve a encontrar Qetara Windows y permite introducir el código y el PIN](images/interop-lan-restablecida-es.png) |
+| Flash | ![La búsqueda por IP indica que el PC no respondió y permite reintentar](images/interop-flash-sin-respuesta-es.png) | ![El usuario puede elegir la activación que acaba de responder](images/interop-flash-restablecido-es.png) |
+
+Las tres comprobaciones consecutivas con una VPN de laboratorio dieron estos resultados. El envío de descubrimiento UDP se dirigió a la dirección del PC. La consulta por IP usó TCP.
+
+| Política de la VPN | UDP | IP por TCP |
+| --- | --- | --- |
+| Permite el acceso al PC | Encontrado | Mismo identificador y puerto |
+| Descarta la ruta al PC | Sin respuesta | Fallo, sin equipo seleccionable |
+| Permite de nuevo el acceso al PC | Encontrado | Mismo identificador y puerto |
+
+Las capturas proceden de la aplicación durante el ensayo de red. La VPN estaba activa en los dos casos. No se cambió la configuración de VPN del ordenador ni se forzó una ruta en Qetara. Siguen pendientes las pruebas en dos equipos físicos con un router Wi-Fi, con aislamiento entre clientes y con proveedores de VPN concretos.
+
+### Buscar, leer y contestar
+
+Al introducir una IP en Flash se puede pulsar Intro. La búsqueda termina con un resultado que se puede elegir o con ayuda para reintentar. Al volver al formulario en la misma activación se conserva la dirección. En el chat, los mensajes del mismo equipo se agrupan bajo un encabezado común. En escritorio, las columnas del editor y la conversación se alternan en ventanas pequeñas. Al cambiar entre ellas se mantiene el punto de lectura.
+
+![Conversación de texto y archivos en una ventana amplia de Windows](images/pc-flash-intercambio-es.png)
+
+| Elegir después de buscar | Volver al final del chat |
+| --- | --- |
+| ![Nombre, IP y puerto del equipo que respondió](images/pc-flash-ip-es.png) | ![Hay mensajes más recientes y se conserva la lectura anterior](images/pc-flash-volver-es.png) |
+
+### Un intercambio real y un acuse perdido
+
+Con la aplicación Android abierta se buscó la IP de Windows y se eligió el equipo. Se envió «Hola desde Android» y se recibió «¡Recibido en Windows! Gracias 🙂». Se compararon los códigos y se aprobaron las solicitudes en ambos extremos. En Windows se utilizó el controlador de escritorio con una interfaz de prueba. Las capturas corresponden al teléfono emulado.
+
+| Mensaje y respuesta | Entrega sin confirmar |
+| --- | --- |
+| ![Intercambio de texto con Windows](images/interop-flash-respuesta-es.png) | ![Android conserva el texto y recomienda comprobar si llegó antes de repetir](images/interop-flash-acuse-es.png) |
+
+En la segunda prueba se interrumpió la sesión del receptor tras guardar el contenido, antes de que el emisor pudiera confirmar la entrega. Este caso explica por qué no conviene volver a enviar automáticamente el texto. El receptor ya lo había recibido.
+
+En este laboratorio, la redirección de retorno de ADB presentaba la dirección `127.0.0.1` y la salida usaba `10.0.2.2`. Para ver ambas direcciones juntas se utilizó **Ver todos**. En una red con varias interfaces, dos entradas con el mismo nombre no demuestran por sí solas que se trate del mismo equipo. Qetara mantiene separadas las combinaciones de sesión, dirección y puerto.
+
+El [recorrido de interoperabilidad](FLASH_SOCKET_QA.md#recorrido-con-un-emulador-desechable) comprueba la búsqueda, la sesión normal, los lotes y el servicio Android de Flash. Pasó tres veces seguidas durante la revisión. Además se compiló el escritorio y el protocolo de la etiqueta `v1.4.5` por separado y se conectaron con el Android en desarrollo. Los lotes de dos archivos por dirección pasaron. Con esta configuración mixta se observaron pérdidas intermitentes de la respuesta a la búsqueda o del último acuse. En una serie de tres recorridos de texto con el escritorio publicado, dos terminaron completos. En el restante, Android solo pudo confirmar uno de sus dos envíos. Estos resultados no permiten estimar la frecuencia de ese problema en una red Wi-Fi física.
+
+### Fiabilidad de las entregas
+
+- Al buscar un receptor con la sesión habitual, cerrar la escritura del socket antes de leer la respuesta podía terminar la conexión demasiado pronto. Ahora ambos clientes esperan la respuesta del protocolo. Se reprodujo el fallo al conectar Windows con el receptor Android.
+- Si el emisor pierde la conexión después de guardar el archivo en Windows, el receptor conserva la copia y registra la recepción una sola vez. La prueba de reintento comprueba el contenido y el número de avisos. La pérdida del acuse no implica que el emisor conozca el resultado.
+- En Flash, el eco de una búsqueda propia podía ocupar el intervalo de respuesta cuando los dos equipos iniciaban la búsqueda a la vez. Se probó el orden de los dos mensajes con sockets UDP en bucle local. Se mantiene el límite de respuestas.
+- Con poco espacio en el emulador, el registro de Android mostró que el sistema retiró un archivo de prueba de la caché entre la oferta y el envío. Flash ahora prepara mensajes y adjuntos en una carpeta privada excluida de las copias de seguridad. Se comprobó la limpieza al enviar, quitar y volver a adjuntar el mismo archivo. En un arranque en frío se comprobó también que desaparecieron un texto temporal y una copia preparada. El original permaneció en su lugar.
+- La recepción de un mensaje y la recepción de su confirmación son dos hechos distintos. En las pruebas mixtas el escritorio 1.4.5 guardó un mensaje de 35 bytes que Android no pudo confirmar. El nuevo emisor muestra **Entrega sin confirmar** y mantiene el texto escrito después. Nunca repite el contenido automáticamente. El nuevo receptor deja que el cliente lea la respuesta antes de cerrar, con un límite de medio segundo. Las búsquedas por IP pueden repetir una vez la consulta si se interrumpe la lectura de la respuesta.

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wifidrop.protocol.flash.FlashApproval
 import com.example.wifidrop.protocol.flash.FlashPeer
+import com.example.wifidrop.protocol.flash.FlashSearchPhase
 import com.example.wifidrop.protocol.flash.FlashText
 import com.example.wifidrop.protocol.flash.FLASH_TEXT_MAX_BYTES
 import com.example.wifidrop.protocol.flash.FLASH_MAX_BATCH_FILES
@@ -71,7 +72,8 @@ internal fun DesktopFlashPanel(
     onChooseDirectory: () -> Unit,
     modifier: Modifier = Modifier,
     isFileDragActive: Boolean = false,
-    interfaceLabels: Map<String, String> = emptyMap()
+    interfaceLabels: Map<String, String> = emptyMap(),
+    reading: FlashReadingPosition = rememberFlashReadingPosition(controller.state)
 ) {
     val state = controller.state
     val now = flashClock(state.session.active)
@@ -83,11 +85,14 @@ internal fun DesktopFlashPanel(
     val editorFocus = remember { FocusRequester() }
     var editorFocusRequest by remember { mutableIntStateOf(0) }
     var selectingReceiver by remember { mutableStateOf(false) }
+    var receiverForm by remember(controller, state.session.localId) { mutableStateOf(FlashReceiverForm()) }
     var sessionDetails by remember { mutableStateOf(false) }
     var reviewingFiles by remember { mutableStateOf(false) }
     var chatVisible by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
+    var searchFromEditor by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    LaunchedEffect(reading, reading.allDevices, query) { reading.list.requestScrollToItem(0) }
     var movingTo by remember { mutableStateOf<Pair<FlashPeer, FlashPeer>?>(null) }
     var openedEntryId by remember { mutableStateOf<String?>(null) }
     var confirmStop by remember { mutableStateOf(false) }
@@ -142,18 +147,20 @@ internal fun DesktopFlashPanel(
         }
     }
     LaunchedEffect(state.statusText, state.statusRevision) {
-        statusFeedback = state.statusText
+        // Errors are shown directly while active. Never replay one as success feedback after a retry.
+        statusFeedback = state.statusText.takeUnless { state.error }
         delay(6_000)
         statusFeedback = null
     }
 
-    fun closeSearch() { searchOpen = false; query = "" }
+    fun closeSearch() { searchOpen = false; searchFromEditor = false; query = "" }
     fun editMessage() {
         chatVisible = false
         closeSearch()
         editorFocusRequest++
     }
     fun findReceiver() {
+        receiverForm = receiverForm.copy(manual = false)
         selectingReceiver = true
         controller.discover()
     }
@@ -166,6 +173,10 @@ internal fun DesktopFlashPanel(
             editMessage()
         } else findReceiver()
     }
+    LaunchedEffect(state.draftDestination, movingTo) {
+        val from = movingTo?.first ?: return@LaunchedEffect
+        if (state.draftDestination?.sameFlashEndpoint(from) != true) movingTo = null
+    }
     LaunchedEffect(state.session.active) {
         if (!state.session.active) {
             selectingReceiver = false
@@ -177,14 +188,15 @@ internal fun DesktopFlashPanel(
     BoxWithConstraints(modifier.fillMaxSize().onPreviewKeyEvent { event ->
         when {
             event.key == Key.F && event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed -> {
-                if (event.type == KeyEventType.KeyDown) {
+                if (event.type == KeyEventType.KeyDown && !searchOpen) {
+                    searchFromEditor = editorFocused
                     searchOpen = true
                 }
                 true
             }
             event.key == Key.Escape && (searchOpen || chatVisible) -> {
                 if (event.type == KeyEventType.KeyDown) {
-                    if (searchOpen) closeSearch() else editMessage()
+                    if (searchOpen && !searchFromEditor) closeSearch() else editMessage()
                 }
                 true
             }
@@ -407,20 +419,21 @@ internal fun DesktopFlashPanel(
                     }
                 }
                 if (wide || chatVisible) FlashConversationPane(
-                    controller, recent, peers, searchOpen, query, { query = it },
+                    controller, reading, recent, peers, searchOpen, query, { query = it },
                     { if (searchOpen) closeSearch() else searchOpen = true }, ::chooseReceiver, ::findReceiver,
                     { openedEntryId = it.id }, if (wide) Modifier.width(conversationWidth).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
     }
-    if (selectingReceiver && movingTo == null) FlashReceiverDialog(controller, peers, localAddresses, ::chooseReceiver) {
+    if (selectingReceiver && movingTo == null) FlashReceiverDialog(controller, peers, localAddresses,
+        receiverForm, { receiverForm = it }, ::chooseReceiver) {
         selectingReceiver = false
         if (!chatVisible) editorFocusRequest++
     }
     movingTo?.let { (from, to) ->
         val available = peers.liveMatch(to, now)
-        FlashChangeReceiverDialog(from, to, available != null && state.session.active && !state.busy, onCancel = { movingTo = null }) {
+        FlashChangeReceiverDialog(from, available ?: to, available != null && state.session.active && !state.busy, onCancel = { movingTo = null }) {
             if (controller.choosePeer(to, from)) {
                 movingTo = null
                 selectingReceiver = false
@@ -535,30 +548,45 @@ private fun flashEntryTitle(entry: DesktopFlashTransfer): String = if (entry.tex
 
 @Composable
 private fun FlashChangeReceiverDialog(from: FlashPeer, to: FlashPeer, available: Boolean, onCancel: () -> Unit, onMove: () -> Unit) {
+    val newSession = from.address == to.address && from.port == to.port && from.id != to.id
     AlertDialog(onDismissRequest = onCancel, modifier = Modifier.widthIn(max = 520.dp),
         shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
-        title = { Text(flashCopy("¿Cambiar el destinatario?", "Change receiver?"), fontWeight = FontWeight.SemiBold) },
+        title = {
+            Text(if (newSession) flashCopy("Nueva sesión de Flash", "New Flash session")
+                else flashCopy("¿Cambiar el destinatario?", "Change receiver?"), fontWeight = FontWeight.SemiBold)
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(flashCopy("Lo que preparaste para ${from.displayName()} (${from.endpoint()}) quedará listo para este equipo.",
-                    "What you prepared for ${from.displayName()} (${from.endpoint()}) will be ready for this device."))
-                Text("${to.displayName()} · ${to.endpoint()}", style = MaterialTheme.typography.subtitle1, color = qetaraTeal)
-                if (from.endpoint() == to.endpoint() && from.id != to.id) {
-                    Text(flashCopy("La dirección coincide, pero la sesión cambió.", "The address matches, but the session has changed."))
+                if (newSession) {
+                    Text(flashCopy("Cambió la sesión de Flash. Comprueba que este sea el equipo correcto.",
+                        "The Flash session changed. Check that this is the right device."))
+                } else {
+                    Text(flashCopy("Preparado para ${from.displayName()} · ${from.endpoint()}",
+                        "Prepared for ${from.displayName()} · ${from.endpoint()}"))
                 }
-                Text(if (available) flashCopy("Revisa el contenido antes de enviarlo. Cambiar no envía nada.", "Review before sending. Changing the receiver sends nothing.")
+                Text(flashCopy("Para ${to.displayName()} · ${to.endpoint()}", "To ${to.displayName()} · ${to.endpoint()}"),
+                    style = MaterialTheme.typography.subtitle1, color = qetaraTeal)
+                Text(if (available) flashCopy("El borrador y los adjuntos quedarán listos sin enviarse.", "Your draft and attachments will be ready. Nothing will be sent yet.")
                     else flashCopy("El equipo ya no está disponible. Vuelve a buscarlo.", "Device unavailable. Search for it again."),
                     style = MaterialTheme.typography.body2, color = if (available) qetaraMuted else MaterialTheme.colors.error)
             }
         },
         dismissButton = { TextButton(onCancel) { Text(flashCopy("Cancelar", "Cancel")) } },
-        confirmButton = { Button(onMove, enabled = available, shape = RoundedCornerShape(8.dp)) { Text(flashCopy("Cambiar equipo", "Change device")) } }
+        confirmButton = {
+            Button(onMove, enabled = available, shape = RoundedCornerShape(8.dp)) {
+                Text(if (newSession) flashCopy("Usar nueva sesión", "Use new session")
+                    else flashCopy("Cambiar equipo", "Change device"))
+            }
+        }
     )
 }
 
 @Composable
-private fun FlashModal(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
+private fun FlashModal(
+    title: String, onDismiss: () -> Unit, secondaryAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scroll = key(title) { rememberScrollState() }
     AlertDialog(
         onDismissRequest = onDismiss, modifier = Modifier.widthIn(max = 620.dp),
         shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
@@ -569,65 +597,118 @@ private fun FlashModal(title: String, onDismiss: () -> Unit, content: @Composabl
                 if (scroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
         },
+        dismissButton = secondaryAction,
         confirmButton = { TextButton(onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text(flashCopy("Cerrar", "Close")) } }
     )
 }
 
+// Keep a partial address through Escape and the draft confirmation, scoped to this activation.
+private data class FlashReceiverForm(val manual: Boolean = false, val address: String = "", val port: String = "8989")
+
 @Composable
 private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<FlashPeer>, localAddresses: List<String>,
+    form: FlashReceiverForm, onChange: (FlashReceiverForm) -> Unit,
     onChoose: (FlashPeer) -> Unit, onDismiss: () -> Unit) {
     val state = controller.state
-    var manual by remember { mutableStateOf(false) }
-    var address by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("8989") }
+    val (manual, address, port) = form
     val target = desktopFlashManualTarget(address, port, localAddresses)
     val canonical = desktopFlashAddress(address)
     val self = canonical != null && (canonical.startsWith("127.") || localAddresses.any { canonical == desktopFlashAddress(it) })
-    var searched by remember { mutableStateOf(false) }
-    FlashModal(flashCopy("Elegir equipo receptor", "Choose a receiver"), onDismiss) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(flashCopy("Activa Flash en el otro equipo y conéctalo a la misma red local.", "Turn on Flash on the other device and connect it to the same local network."), Modifier.weight(1f), style = MaterialTheme.typography.body2, color = qetaraMuted)
-            OutlinedButton(controller::discover, enabled = state.session.active, shape = RoundedCornerShape(8.dp)) { Text(flashCopy("Buscar", "Search")) }
+    val search = state.session.search
+    val checkingAddress = search?.checkingAddress == true
+    val title = if (manual) flashCopy("Buscar por IP", "Search by IP")
+        else flashCopy("Elegir equipo receptor", "Choose a receiver")
+    FlashModal(title, onDismiss, secondaryAction = {
+        TextButton({ onChange(form.copy(manual = !manual)) }, enabled = !state.busy, modifier = Modifier.heightIn(min = 44.dp)) {
+            Text(if (manual) flashCopy("Ver equipos", "View devices") else flashCopy("Buscar por IP", "Search by IP"))
         }
-        if (peers.isEmpty()) {
-            Surface(color = qetaraCanvas, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, qetaraLine)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(flashCopy("No hay equipos disponibles", "No devices available"), style = MaterialTheme.typography.subtitle2)
-                    Text(flashCopy("Si usas una VPN, comprueba si permite el acceso a la red local. También puedes buscar por IP.",
-                        "If you use a VPN, check whether it allows local network access. You can also search by IP."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+    }) {
+        if (!manual) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(flashCopy("Activa Flash en el otro equipo y conéctalo a la misma red local.", "Turn on Flash on the other device and connect it to the same local network."), Modifier.weight(1f), style = MaterialTheme.typography.body2, color = qetaraMuted)
+                OutlinedButton(controller::discover, enabled = state.session.active && !checkingAddress && !state.busy,
+                    shape = RoundedCornerShape(8.dp)) { Text(flashCopy("Buscar", "Search")) }
+            }
+            if (search != null && search.address == null) {
+                val feedback = when (search.phase) {
+                    FlashSearchPhase.SEARCHING -> flashCopy("Buscando equipos con Flash…", "Looking for devices with Flash…")
+                    FlashSearchPhase.NO_REPLY -> flashCopy("Ningún equipo respondió a esta búsqueda. Prueba con la IP del otro equipo.",
+                        "No device replied to this search. Try the other device’s IP address.")
+                    else -> null
+                }
+                if (feedback != null) Text(feedback, style = MaterialTheme.typography.body2,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            if (peers.isEmpty()) {
+                Surface(color = qetaraCanvas, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, qetaraLine)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(flashCopy("No hay equipos disponibles", "No devices available"), style = MaterialTheme.typography.subtitle2)
+                        Text(flashCopy("Si usas una VPN, comprueba si permite el acceso a la red local. También puedes buscar por IP.",
+                            "If you use a VPN, check whether it allows local network access. You can also search by IP."), style = MaterialTheme.typography.body2, color = qetaraMuted)
+                    }
                 }
             }
-        }
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            peers.forEach { peer ->
-                val selected = peer == state.selectedPeer
-                Surface(
-                    modifier = Modifier.fillMaxWidth().selectable(selected = selected, enabled = state.session.active && !state.busy, role = Role.RadioButton,
-                        onClick = { onChoose(peer) }),
-                    color = if (selected) qetaraMist else qetaraCanvasElevated, shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (selected) qetaraTeal else qetaraLine)
-                ) {
-                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected, onClick = null)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(peer.label.ifBlank { flashCopy("Equipo Flash", "Flash device") }, style = MaterialTheme.typography.subtitle2)
-                            Text("${peer.address}:${peer.port}", style = MaterialTheme.typography.caption, color = qetaraMuted)
-                            Text(flashCopy("Identidad por verificar", "Identity not yet verified"), style = MaterialTheme.typography.caption, color = qetaraMuted)
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                peers.forEach { peer ->
+                    val selected = peer == state.selectedPeer
+                    val rechecking = checkingAddress && search?.address == peer.address && search.port == peer.port
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().selectable(selected = selected, enabled = state.session.active && !state.busy && !rechecking, role = Role.RadioButton,
+                            onClick = { onChoose(peer) }),
+                        color = if (selected) qetaraMist else qetaraCanvasElevated, shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (selected) qetaraTeal else qetaraLine)
+                    ) {
+                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected, onClick = null)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(peer.label.ifBlank { flashCopy("Equipo Flash", "Flash device") }, style = MaterialTheme.typography.subtitle2)
+                                Text("${peer.address}:${peer.port}", style = MaterialTheme.typography.caption, color = qetaraMuted)
+                                Text(flashCopy("Identidad por verificar", "Identity not yet verified"), style = MaterialTheme.typography.caption, color = qetaraMuted)
+                            }
                         }
                     }
                 }
             }
-        }
-        Text(flashCopy("Elegir un equipo no verifica su identidad. Compararás el código antes de cada envío.", "Choosing a device does not verify its identity. Compare the code before each transfer."), style = MaterialTheme.typography.caption, color = qetaraMuted)
-        Divider(color = qetaraLine)
-        TextButton({ manual = !manual }) { Text(if (manual) flashCopy("Ocultar búsqueda por IP", "Hide IP search") else flashCopy("No aparece mi equipo · buscar por IP", "Device missing? Search by IP")) }
-        if (manual) {
-            Text(flashCopy("La IP y el puerto están en Detalles de sesión del otro equipo. La búsqueda no envía texto ni archivos.", "Find the IP and port in the other device’s session details. Searching does not send text or files."), style = MaterialTheme.typography.body2, color = qetaraMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(address, { address = it; searched = false }, label = { Text(flashCopy("IP local", "Local IP")) }, placeholder = { Text("192.168.1.25") },
-                    enabled = state.session.active, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp))
-                OutlinedTextField(port, { port = it; searched = false }, label = { Text(flashCopy("Puerto", "Port")) },
-                    enabled = state.session.active, singleLine = true, modifier = Modifier.width(112.dp), shape = RoundedCornerShape(8.dp))
+            Text(flashCopy("Elegir un equipo no verifica su identidad. Compararás el código antes de cada envío.", "Choosing a device does not verify its identity. Compare the code before each transfer."), style = MaterialTheme.typography.caption, color = qetaraMuted)
+            if (state.error) Text(state.status, color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        } else {
+            val focus = remember { FocusRequester() }
+            val canSearch = state.session.active && target != null && !state.busy && !checkingAddress
+            fun lookup() {
+                if (canSearch) controller.discoverAt(target.address, target.port.toString())
+            }
+            // A key released after moving here from the editor must never trigger a lookup.
+            var armedEnter by remember(target, canSearch) { mutableStateOf<Key?>(null) }
+            val fieldFocus = Modifier.onFocusChanged { if (!it.isFocused) armedEnter = null }
+            val fieldColors = TextFieldDefaults.outlinedTextFieldColors(
+                textColor = qetaraInk, unfocusedLabelColor = qetaraMuted, placeholderColor = qetaraMuted
+            )
+            val portWidth = (112 + 32 * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)).dp
+            Row(Modifier.onPreviewKeyEvent { event ->
+                if (event.key != Key.Enter && event.key != Key.NumPadEnter) false
+                else {
+                    val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed
+                    if (event.type == KeyEventType.KeyDown) {
+                        armedEnter = event.key.takeIf { plain && canSearch }
+                    } else if (event.type == KeyEventType.KeyUp) {
+                        val submit = plain && armedEnter == event.key
+                        armedEnter = null
+                        if (submit) lookup()
+                    }
+                    true
+                }
+            }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(address, { onChange(form.copy(address = it)) },
+                    label = { Text(flashCopy("IP del otro equipo", "Other device’s IP")) }, placeholder = { Text("192.168.1.25") },
+                    colors = fieldColors, enabled = state.session.active && !checkingAddress, singleLine = true,
+                    modifier = fieldFocus.weight(1f).focusRequester(focus), shape = RoundedCornerShape(8.dp))
+                OutlinedTextField(port, { onChange(form.copy(port = it)) }, label = { Text(flashCopy("Puerto", "Port")) },
+                    colors = fieldColors, enabled = state.session.active && !checkingAddress, singleLine = true,
+                    modifier = fieldFocus.width(portWidth), shape = RoundedCornerShape(8.dp))
+            }
+            LaunchedEffect(Unit) {
+                if (!checkingAddress) focus.requestFocus()
             }
             if (target == null && (address.isNotBlank() || port.isBlank())) {
                 Text(when {
@@ -636,24 +717,29 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
                     else -> flashCopy("Escribe un puerto entre 1 y 65535.", "Enter a port from 1 to 65535.")
                 }, color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2)
             }
-            OutlinedButton({
-                target?.let {
-                    controller.discoverAt(it.address, it.port.toString())
-                    searched = true
-                }
-            }, enabled = state.session.active && target != null && !state.busy, shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 44.dp)) { Text(flashCopy("Buscar esta dirección", "Search this address")) }
-            if (searched && !state.error && target != null) {
-                val found = peers.firstOrNull { it.address == target.address && it.port == target.port }
-                if (found == null) Text(state.status, style = MaterialTheme.typography.body2,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                else TextButton({ onChoose(found) }, enabled = !state.busy) {
+            val found = search?.result(peers)?.takeIf { it.address == target?.address && it.port == target.port }
+            if (found != null) {
+                Button({ onChoose(found) }, enabled = !state.busy,
+                    shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp)) {
                     Text(flashCopy("Elegir ${found.displayName()} · ${found.endpoint()}", "Choose ${found.displayName()} · ${found.endpoint()}"))
                 }
             }
+            if (search?.phase == FlashSearchPhase.FAILED && target != null &&
+                search.address == target.address && search.port == target.port) {
+                Text(if (state.error) state.status else flashCopy(
+                    "El equipo no respondió. Comprueba la IP y que Flash siga activo allí.",
+                    "The device did not reply. Check the IP and make sure Flash is still on there."),
+                    color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            OutlinedButton({ lookup() }, enabled = canSearch,
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 44.dp)) {
+                Text(if (checkingAddress) flashCopy("Comprobando la dirección…", "Checking the address…")
+                    else flashCopy("Buscar esta dirección", "Search this address"),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            Text(flashCopy("La IP y el puerto están en Detalles de sesión del otro equipo. La búsqueda no envía texto ni archivos.", "Find the IP and port in the other device’s session details. Searching does not send text or files."), style = MaterialTheme.typography.body2, color = qetaraMuted)
         }
-        if (state.error) Text(state.status, color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

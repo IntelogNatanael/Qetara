@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.core.content.FileProvider
 import com.example.wifidrop.protocol.flash.FLASH_PORT
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -33,8 +34,26 @@ internal class FlashTextServiceSocketScenario(
         var activated = false
         val createdFiles = mutableSetOf<File>()
         val context = instrumentation.targetContext
+        val fixture = File(context.filesDir, "flash-source-${java.util.UUID.randomUUID()}")
+        val originalFile = File(fixture, "Notas de campo.txt")
+        val bytesToSend = "Confirmación desde Android 🙂\r\n".toByteArray()
+        val prepared = mutableListOf<File>()
+        var sentAttachment = false
         try {
             check(original.phase == FlashAndroidPhase.OFF && !original.importing) { "Close Flash first" }
+            check(original.selectedFiles.isEmpty() && original.textDraft.isEmpty())
+            check(fixture.mkdir())
+            originalFile.writeBytes(bytesToSend)
+            val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", originalFile)
+            fun attach(): File {
+                onMain { FlashForegroundService.chooseFiles(listOf(sourceUri, sourceUri)) }
+                await("file import") { !FlashAndroidRuntime.state.value.importing }
+                val file = FlashAndroidRuntime.state.value.selectedFiles.single()
+                check(file.canonicalFile.startsWith(context.noBackupFilesDir.canonicalFile))
+                check(file.readBytes().contentEquals(bytesToSend))
+                prepared.add(file)
+                return file
+            }
             activity = instrumentation.startActivitySync(Intent(context, FlashActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             instrumentation.runOnMainSync {
@@ -42,6 +61,7 @@ internal class FlashTextServiceSocketScenario(
                 activated = true
             }
             await("production service active") { FlashAndroidRuntime.state.value.active }
+            val firstAttachment = attach()
             ServerSocket(39891, 1, InetAddress.getByName("127.0.0.1")).use { server ->
                 server.soTimeout = 120_000
                 server.accept().use { socket ->
@@ -68,6 +88,11 @@ internal class FlashTextServiceSocketScenario(
                                         FlashForegroundService.sendText()
                                     }
                                     "UPDATE_TEXT" -> FlashForegroundService.updateTextDraft(args[0])
+                                    "SEND_FILE" -> {
+                                        check(!sentAttachment && FlashAndroidRuntime.state.value.selectedFiles.single() == firstAttachment)
+                                        FlashForegroundService.send()
+                                        sentAttachment = true
+                                    }
                                     "APPROVE" -> {
                                         val approval = checkNotNull(FlashAndroidRuntime.state.value.engine).approvals.single { it.requestId == args[0] }
                                         check(approval.verificationCode == args[1]) { "Bilateral verification codes differ" }
@@ -127,8 +152,16 @@ internal class FlashTextServiceSocketScenario(
                     }
                 }
             }
+            val staging = (context.applicationContext as QetaraApplication).flashStaging
+            await("outgoing text cleanup") { staging.texts.listFiles()?.isEmpty() == true }
+            val retained = if (sentAttachment) {
+                await("confirmed file cleanup") { !firstAttachment.exists() && FlashAndroidRuntime.state.value.selectedFiles.isEmpty() }
+                result.putBoolean("attachment_confirmed_and_cleaned", true)
+                attach()
+            } else firstAttachment
             // Restart immediately after the real transfers, while accepted sockets may
             // still be in TIME_WAIT. A fresh identity must not inherit any conversation.
+            val intended = checkNotNull(FlashAndroidRuntime.state.value.selectedPeer)
             val previousId = checkNotNull(FlashAndroidRuntime.state.value.engine).localId
             onMain { FlashForegroundService.deactivate() }
             await("service stopped after exchange") { FlashAndroidRuntime.state.value.phase == FlashAndroidPhase.OFF }
@@ -139,6 +172,16 @@ internal class FlashTextServiceSocketScenario(
             check(session.port == FLASH_PORT && session.localId.isNotBlank() && session.localId != previousId)
             check(session.approvals.isEmpty() && restarted.confirmedOperationId == null && restarted.selectedPeer == null)
             check(restarted.results.none { it.isTextMessage })
+            check(restarted.selectedFiles.single() == retained && retained.readBytes().contentEquals(bytesToSend))
+            check(intended.sameDestination(restarted.draftDestination))
+            onMain { FlashForegroundService.removeFile(retained) }
+            await("removed attachment cleanup") { !retained.exists() && FlashAndroidRuntime.state.value.selectedFiles.isEmpty() }
+            val reattached = attach()
+            check(reattached != retained)
+            onMain { FlashForegroundService.clearFiles() }
+            await("cleared attachment cleanup") { !reattached.exists() && FlashAndroidRuntime.state.value.selectedFiles.isEmpty() }
+            check(originalFile.readBytes().contentEquals(bytesToSend))
+            result.putBoolean("prepared_selection_preserved_and_cleaned", true)
             // Reopening a closed port must never allow a second live listener.
             ServerSocket().use { other ->
                 other.reuseAddress = true
@@ -159,6 +202,10 @@ internal class FlashTextServiceSocketScenario(
                     .onFailure { result.putString("result", "FAIL"); result.putString("cleanup_failure", it.toString()) }
             }
             FlashAndroidRuntime.state.value.results.mapNotNullTo(createdFiles) { it.file }
+            prepared.forEach { file ->
+                if (file.exists()) (context.applicationContext as QetaraApplication).flashStaging.discard(file)
+            }
+            if (!fixture.deleteRecursively()) result.putString("result", "FAIL")
             val receivedRoot = File(context.getExternalFilesDir(null) ?: context.filesDir, "WifiDropReceived").canonicalFile
             val cleaned = createdFiles.filter { it.canonicalPath !in originalFiles }.all { file ->
                 val safe = file.canonicalFile.parentFile == receivedRoot

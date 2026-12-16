@@ -9,7 +9,7 @@
     <string name="flash_active">Flash is on. Share text or files with another device.</string>
     <string name="flash_active_title">Flash is on</string>
     <string name="flash_add_files">Add files</string>
-    <string name="flash_address_requested">Address requested. Wait for the device to appear or check its connection.</string>
+    <string name="flash_address_requested">Checking the address…</string>
     <string name="flash_allow_notifications">Allow notifications</string>
     <string name="flash_android_stopped">Android stopped Flash. You can turn it on again whenever you need it.</string>
     <string name="flash_available_duration">Available for 30 minutes</string>
@@ -21,7 +21,7 @@
     <string name="flash_channel_description">Status and requests for the Flash session you turn on.</string>
     <string name="flash_channel_name">Temporary Flash session</string>
     <string name="flash_check_address">Check the other device’s address and try again.</string>
-    <string name="flash_check_same_wifi">Check that both devices are on the same Wi-Fi and tap “Search again”.</string>
+    <string name="flash_check_same_wifi">Check that both devices are on the same local network and tap “Search again”.</string>
     <string name="flash_choose_available_device">Choose an available device and at least one file again.</string>
     <string name="flash_choose_receiver">Choose receiver</string>
     <string name="flash_closing_session">Closing this session’s connections.</string>
@@ -32,12 +32,15 @@
     <string name="flash_delivery_confirmed">Delivery confirmed by the other device.</string>
     <string name="flash_delivery_confirmed_detail">The other device confirmed that the file was received and verified.</string>
     <string name="flash_device_label">Device: %1$s</string>
-    <string name="flash_discovery_description">Devices with Flash active on your Wi-Fi appear here when you start the session.</string>
-    <string name="flash_discovery_requested">Search requested. Turn on Flash on the other device if it does not appear.</string>
+    <string name="flash_discovery_description">Turn on Flash on the other device and connect it to the same local network.</string>
+    <string name="flash_discovery_requested">Looking for devices with Flash…</string>
+    <string name="flash_search_no_reply">No device replied to this search. Try the other device’s IP address.</string>
+    <string name="flash_choose_address_result">Choose %1$s · %2$s</string>
     <string name="flash_error_approval_expired">The confirmation expired. Request the transfer again from the sending device and compare the new code on both devices.</string>
     <string name="flash_error_batch_incompatible">The other device does not support one confirmation per batch. Update Qetara on both devices.</string>
     <string name="flash_error_busy">The other device is already handling a transfer. Wait and try again.</string>
     <string name="flash_error_cancelled">Transfer cancelled. You can try again whenever you like.</string>
+    <string name="flash_address_no_reply">The device did not reply. Check the IP and make sure Flash is still on there.</string>
     <string name="flash_error_discovery">Could not search the local network. Check the connection, the address and that Flash is active on the other device.</string>
     <string name="flash_error_expired">The request or session expired. Turn on Flash and try again.</string>
     <string name="flash_error_generic">Could not complete the transfer. Check Flash and the other device’s connection.</string>
@@ -56,7 +59,7 @@
     <string name="flash_file_prepared">File prepared. Choose the receiving device and send the request.</string>
     <string name="flash_file_with_size">%1$s · %2$s</string>
     <string name="flash_got_it">Got it</string>
-    <string name="flash_hide_manual_address">Hide manual address</string>
+    <string name="flash_hide_manual_address">View devices</string>
     <string name="flash_intro_description">Send and receive text and files with another device on the same Wi-Fi.</string>
     <string name="flash_intro_step_activate">Turn on Flash on both devices</string>
     <string name="flash_intro_step_choose">Choose the device and write text or add files</string>
@@ -184,7 +187,7 @@
         <item quantity="one">Batch of %1$d file: compare the verification on both devices.</item>
         <item quantity="other">Batch of %1$d files: compare the verification on both devices.</item>
     </plurals>
-    <string name="flash_text_to_device">To: %1$s</string>
+    <string name="flash_text_to_device">To %1$s</string>
     <string name="flash_change_short">Change</string>
     <string name="flash_text_placeholder">Write or paste a message</string>
     <string name="flash_cancel">Cancel</string>
@@ -240,7 +243,7 @@
         <item quantity="one">Send %1$d file</item>
         <item quantity="other">Send %1$d files</item>
     </plurals>
-    <string name="lan_vpn_help">VPN detected. If devices are missing, check whether your VPN allows local network access. Both devices need to be on the same Wi-Fi.</string>
+    <string name="lan_vpn_help">VPN active. If a device is missing, check whether your VPN allows local network access.</string>
     <string name="flash_waiting_other">Confirmed here. Waiting for the other device…</string>
     <string name="flash_nearby">Nearby devices</string>
     <string name="flash_empty_chat">Send a message or attach a file. Compare the code on both devices for each send.</string>
@@ -250,12 +253,16 @@
     <string name="flash_other_results">View all (+%1$d)</string>
     <string name="flash_only_peer">Only %1$s</string>
     <string name="flash_latest">Jump to latest</string>
-    <string name="flash_confirm_destination">Switch to %1$s?</string>
-    <string name="flash_move_prepared">Your draft and any attachments for %1$s will be ready to send to %2$s. Nothing will be sent yet.</string>
+    <string name="flash_new_session">New Flash session</string>
+    <string name="flash_move_to_new_session">The Flash session changed. Check that this is the right device.</string>
+    <string name="flash_use_new_session">Use new session</string>
+    <string name="flash_confirm_destination">Change receiver?</string>
+    <string name="flash_prepared_for">Prepared for %1$s</string>
+    <string name="flash_move_prepared">Your draft and attachments will be ready. Nothing will be sent yet.</string>
     <string name="flash_confirm_change">Switch recipient</string>
     <string name="flash_short_delivered">Delivered</string>
     <string name="flash_short_received">Received</string>
-    <string name="flash_not_delivered">Not confirmed</string>
+    <string name="flash_not_delivered">Delivery unconfirmed</string>
     <string name="flash_session_time">Flash · %1$s</string>
     <string name="flash_other_arrival">From %1$s · View all</string>
     <string name="flash_picker_offline">This device is no longer available. Find it again and check its address.</string>

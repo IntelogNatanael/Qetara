@@ -5,7 +5,7 @@ import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -30,9 +30,25 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// The compact workspace temporarily removes the conversation while the editor is open.
+// Own the scroll state one level above it, for the lifetime of this receiver and session.
+@Stable
+internal class FlashReadingPosition {
+    val list = LazyListState()
+    var allDevices by mutableStateOf(false)
+    var lastRead by mutableStateOf<String?>(null)
+}
+
+@Composable
+internal fun rememberFlashReadingPosition(state: DesktopFlashUiState): FlashReadingPosition {
+    val receiver = state.receiverSelection
+    return remember(state.session.localId, receiver?.id, receiver?.address, receiver?.port) { FlashReadingPosition() }
+}
+
 @Composable
 internal fun FlashConversationPane(
     controller: DesktopFlashController,
+    reading: FlashReadingPosition,
     recent: List<DesktopFlashTransfer>,
     peers: List<FlashPeer>,
     searchOpen: Boolean,
@@ -47,21 +63,25 @@ internal fun FlashConversationPane(
     val state = controller.state
     // Losing a beacon does not switch to somebody else's conversation.
     val target = state.receiverSelection
-    var allDevices by remember(target?.id, target?.address, target?.port) { mutableStateOf(false) }
+    val allDevices = reading.allDevices
     val scope = target?.takeUnless { allDevices }
     val otherCount = remember(recent, target) {
         if (target == null) 0 else recent.count { it.peer?.sameFlashEndpoint(target) != true }
     }
     val visible = remember(recent, scope, query) { flashConversation(recent, scope, query) }
     val focus = remember { FocusRequester() }
-    val list = rememberLazyListState()
+    val list = reading.list
     val coroutine = rememberCoroutineScope()
-    val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    val atBottom = !list.canScrollBackward
     val newest = visible.firstOrNull()?.id
-    var seen by remember { mutableStateOf(newest) }
+    // Take the reading position before the keyed list remeasures. Follow the live end,
+    // but leave the first visible message anchored when the reader has scrolled up.
+    val follow = remember(reading, newest) { atBottom && !list.isScrollInProgress }
     LaunchedEffect(searchOpen) { if (searchOpen) focus.requestFocus() }
-    LaunchedEffect(scope?.id, scope?.address, scope?.port, query) { list.scrollToItem(0) }
-    LaunchedEffect(atBottom, newest) { if (atBottom) seen = newest }
+    LaunchedEffect(reading, newest) {
+        if (follow && !list.isScrollInProgress && newest != null) list.scrollToItem(0)
+    }
+    LaunchedEffect(reading, atBottom, newest) { if (atBottom) reading.lastRead = newest }
     Surface(modifier, color = qetaraCanvasElevated, contentColor = qetaraInk,
         shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -83,10 +103,13 @@ internal fun FlashConversationPane(
             if (recent.isNotEmpty() || searchOpen) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
                     val title = scope?.displayName() ?: flashCopy("Todos los equipos", "All devices")
-                    Text("$title · ${visible.size}", modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.caption, color = qetaraMuted)
+                    Column(Modifier.weight(1f)) {
+                        Text("$title · ${visible.size}", style = MaterialTheme.typography.caption, color = qetaraMuted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (scope != null) Text(scope.endpoint(), style = MaterialTheme.typography.caption, color = qetaraMuted)
+                    }
                     if (target != null && (otherCount > 0 || allDevices)) {
-                        TextButton({ allDevices = !allDevices }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        TextButton({ reading.allDevices = !allDevices }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                             Text(if (allDevices) flashCopy("Solo receptor", "Receiver only") else flashCopy("Ver todos (+$otherCount)", "All (+$otherCount)"),
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }
@@ -103,7 +126,7 @@ internal fun FlashConversationPane(
                         contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top)) {
                         items(visible, key = { it.id }) { entry ->
                             val recipient = entry.peer?.let { peer -> peers.firstOrNull { it.sameFlashEndpoint(peer) } }
-                            FlashMessageBubble(entry, controller, recipient, onChoose, onFind) { onOpen(entry) }
+                            FlashMessageBubble(entry, controller, recipient, scope != null, onChoose, onFind) { onOpen(entry) }
                         }
                     }
                     if (list.canScrollForward || list.canScrollBackward) {
@@ -113,7 +136,7 @@ internal fun FlashConversationPane(
                 }
                 if (!atBottom) {
                     TextButton({ coroutine.launch { list.scrollToItem(0) } }, Modifier.fillMaxWidth()) {
-                        Text(if (seen != newest) flashCopy("Nuevos mensajes ↓", "New messages ↓")
+                        Text(if (reading.lastRead != newest) flashCopy("Nuevos mensajes ↓", "New messages ↓")
                             else flashCopy("Ir al último ↓", "Go to latest ↓"),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
@@ -181,11 +204,13 @@ private fun FlashEmptyConversation(
 
 private val flashClockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FlashMessageBubble(
     entry: DesktopFlashTransfer,
     controller: DesktopFlashController,
     recipient: FlashPeer?,
+    inThread: Boolean,
     onChoose: (FlashPeer) -> Unit,
     onFind: () -> Unit,
     onOpen: () -> Unit
@@ -211,17 +236,19 @@ private fun FlashMessageBubble(
         else RoundedCornerShape(14.dp, 14.dp, 14.dp, 3.dp)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (entry.outgoing) Alignment.End else Alignment.Start) {
         Surface(color = if (entry.outgoing) qetaraMist else qetaraCanvas, shape = bubble, contentColor = qetaraInk,
-            modifier = Modifier.fillMaxWidth(0.96f)) {
+            modifier = Modifier.fillMaxWidth(if (inThread) 0.9f else 0.96f)) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.subtitle2, color = qetaraTeal,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(time, style = MaterialTheme.typography.caption, color = qetaraMuted)
+                if (!inThread) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.subtitle2, color = qetaraTeal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(time, style = MaterialTheme.typography.caption, color = qetaraMuted)
+                    }
+                    entry.peer?.let { Text(it.endpoint(), style = MaterialTheme.typography.caption, color = qetaraMuted) }
                 }
-                entry.peer?.let { Text(it.endpoint(), style = MaterialTheme.typography.caption, color = qetaraMuted) }
                 if (body != null) {
-                    SelectionContainer { Text(body, style = MaterialTheme.typography.body2, maxLines = 5, overflow = TextOverflow.Ellipsis) }
+                    SelectionContainer { Text(body, style = MaterialTheme.typography.body1, maxLines = 5, overflow = TextOverflow.Ellipsis) }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         WorkspaceIcon(WorkspaceGlyph.FILE, Modifier.size(18.dp), qetaraMuted)
@@ -229,9 +256,9 @@ private fun FlashMessageBubble(
                         Text(formatBytes(entry.totalBytes), style = MaterialTheme.typography.caption, color = qetaraMuted)
                     }
                 }
-                Text(status, style = MaterialTheme.typography.caption,
+                Text(if (inThread) "$time · $status" else status, style = MaterialTheme.typography.caption,
                     color = if (entry.phase == DesktopFlashPhase.FAILED) MaterialTheme.colors.error else qetaraMuted)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     TextButton(onOpen, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Text(if (body != null) flashCopy("Ver texto", "View text") else flashCopy("Detalles", "Details"))
                     }

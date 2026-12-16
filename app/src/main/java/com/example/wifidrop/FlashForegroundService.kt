@@ -28,7 +28,6 @@ import com.example.wifidrop.protocol.flash.FlashText as FlashTextAttachment
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.InputStream
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,6 +40,7 @@ class FlashForegroundService : Service() {
     private var startupJob: Job? = null
     private val pendingEngine = AtomicReference<FlashEngine?>()
     private var ticket = 0L
+    private val app get() = application as QetaraApplication
     private var importJob: Job? = null
     private val importStream = AtomicReference<InputStream?>()
     private val exportJobs = mutableListOf<Job>()
@@ -99,8 +99,8 @@ class FlashForegroundService : Service() {
         ticket = fence.activate()
         val activation = ticket
         FlashAndroidRuntime.update {
-            it.copy(phase = FlashAndroidPhase.STARTING, statusText = flashText(R.string.flash_activating), engine = null,
-                selectedPeer = null, progress = emptyMap(), sendingText = false,
+            it.releaseDestination().copy(phase = FlashAndroidPhase.STARTING, statusText = flashText(R.string.flash_activating), engine = null,
+                progress = emptyMap(), sendingText = false,
                 results = it.results.filterNot { result -> result.isTextMessage }.map { result -> result.copy(peer = null) },
                 confirmedOperationId = null,
                 deviceLabel = sanitizePeerLabel(rawLabel.ifBlank { Build.MODEL }).take(60))
@@ -169,9 +169,11 @@ class FlashForegroundService : Service() {
                 state.operations.forEach(outgoingBatch::observe)
                 FlashAndroidRuntime.update { old ->
                     old.copy(engine = state,
-                        statusText = if (old.statusText.resourceId in setOf(R.string.flash_discovery_requested,
-                                R.string.flash_address_requested) && state.peers.any { it !in old.engine?.peers.orEmpty() })
-                            flashText(R.string.flash_active) else old.statusText,
+                        statusText = if (state.search != old.engine?.search &&
+                            state.search?.phase == FlashSearchPhase.SEARCHING &&
+                            old.statusText.resourceId in setOf(R.string.flash_error_discovery, R.string.flash_check_address,
+                                R.string.flash_error_invalid_address, R.string.flash_error_incompatible)
+                        ) flashText(R.string.flash_active) else old.statusText,
                         confirmedOperationId = old.confirmedOperationId?.takeIf { id -> state.operations.any { it.id == id } },
                         progress = old.progress.filterKeys { id -> state.operations.any { it.id == id } })
                 }
@@ -265,7 +267,7 @@ class FlashForegroundService : Service() {
                     },
                     selectedFiles = old.selectedFiles.filterNot { it == sentFile }
                 ) }
-                sentFile?.let { file -> scope.launch(Dispatchers.IO) { file.delete(); file.parentFile?.delete() } }
+                sentFile?.let { app.discardFlashImports(listOf(it)) }
             }
             operationDetails.remove(completed.operationId)
             refreshNotification()
@@ -286,7 +288,8 @@ class FlashForegroundService : Service() {
                     FlashAndroidRuntime.update { it.copy(results = recordFlashFailure(it.results, id, operation?.fileName.orEmpty(), copy,
                         error.code == "cancelled", textBody = text?.body,
                         isTextMessage = text != null || isIncomingFlashTextOffer(operation),
-                        peer = operation?.peer, outgoing = operation?.outgoing ?: (text != null))) }
+                        peer = operation?.peer, outgoing = operation?.outgoing ?: (text != null),
+                        unconfirmed = error.code == "unconfirmed")) }
                     outgoingBatch.fail(id)
                 }
                 if (text != null) {
@@ -310,12 +313,11 @@ class FlashForegroundService : Service() {
 
     private fun discover(host: String? = null) {
         val currentEngine = engine ?: return
-        if (!FlashAndroidRuntime.state.value.active) return
+        if (!FlashAndroidRuntime.state.value.active || currentEngine.snapshot().search?.checkingAddress == true) return
         val activation = ticket
         scope.launch {
             refreshNetworkSnapshot(activation)
             if (!fence.accepts(activation) || engine !== currentEngine) return@launch
-            FlashAndroidRuntime.update { it.copy(statusText = if (host == null) flashText(R.string.flash_discovery_requested) else flashText(R.string.flash_address_requested)) }
             runCatching {
                 if (host == null) currentEngine.discover() else currentEngine.discoverAt(host.trim())
             }.onFailure { FlashAndroidRuntime.update { it.copy(statusText = flashText(R.string.flash_check_address)) } }
@@ -358,9 +360,9 @@ class FlashForegroundService : Service() {
                                 if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) knownSize = cursor.getLong(sizeIndex)
                             }
                         }
-                        val available = StatFs(cacheDir.absolutePath).availableBytes - 16L * 1024 * 1024
+                        val available = StatFs(noBackupFilesDir.absolutePath).availableBytes - 16L * 1024 * 1024
                         require(knownSize == null || knownSize!! in 0..minOf(MAX_FILE_BYTES, available))
-                        val folder = File(cacheDir, "flash-outgoing/${UUID.randomUUID()}").apply { mkdirs() }
+                        val folder = app.flashStaging.newImportDirectory()
                         val file = File(folder, sanitizeFileName(name))
                         try {
                             val input = contentResolver.openInputStream(uri) ?: error("Input stream unavailable")
@@ -405,9 +407,7 @@ class FlashForegroundService : Service() {
                     }
                     committed = true
                     val replaced = previousSelection.toSet() - selected.toSet()
-                    if (replaced.isNotEmpty()) scope.launch(Dispatchers.IO) {
-                        replaced.forEach { file -> file.delete(); file.parentFile?.delete() }
-                    }
+                    app.discardFlashImports(replaced.toList())
                 }
             } catch (_: CancellationException) {
                 if (fence.accepts(activation)) FlashAndroidRuntime.update { it.copy(importing = false, statusText = flashText(R.string.flash_selection_cancelled)) }
@@ -416,7 +416,7 @@ class FlashForegroundService : Service() {
                     statusText = flashText(R.string.flash_file_preparation_failed)) }
             } finally {
                 if (!committed) withContext(NonCancellable + Dispatchers.IO) {
-                    staged.forEach { file -> file.delete(); file.parentFile?.delete() }
+                    staged.forEach { file -> app.flashStaging.discard(file) }
                 }
             }
         }
@@ -489,7 +489,7 @@ class FlashForegroundService : Service() {
             var queued = false
             try {
                 withContext(Dispatchers.IO) {
-                    staged = FlashTextAttachment.createFile(File(cacheDir, "flash-text-outgoing"), body)
+                    staged = FlashTextAttachment.createFile(app.flashStaging.texts, body)
                 }
                 ensureActive()
                 check(fence.accepts(activation))
@@ -545,8 +545,8 @@ class FlashForegroundService : Service() {
         val textFile = pendingText?.file
         resetOutgoingBatch()
         exportJobs.forEach { it.cancel() }
-        FlashAndroidRuntime.update { it.copy(phase = FlashAndroidPhase.STOPPING, engine = null,
-            importing = false, sendingText = false, progress = emptyMap(), selectedPeer = null, statusText = message,
+        FlashAndroidRuntime.update { it.releaseDestination().copy(phase = FlashAndroidPhase.STOPPING, engine = null,
+            importing = false, sendingText = false, progress = emptyMap(), statusText = message,
             confirmedOperationId = null, vpnActive = false) }
         scope.launch {
             startupJob?.cancelAndJoin()
@@ -578,8 +578,8 @@ class FlashForegroundService : Service() {
         scope.cancel()
         if (current === this) {
             current = null
-            FlashAndroidRuntime.update { it.copy(phase = FlashAndroidPhase.OFF, engine = null,
-                importing = false, sendingText = false, progress = emptyMap(), selectedPeer = null, localAddresses = emptyList(),
+            FlashAndroidRuntime.update { it.releaseDestination().copy(phase = FlashAndroidPhase.OFF, engine = null,
+                importing = false, sendingText = false, progress = emptyMap(), localAddresses = emptyList(),
                 confirmedOperationId = null, vpnActive = false) }
         }
         super.onDestroy()
@@ -688,19 +688,18 @@ class FlashForegroundService : Service() {
             service.importJob?.cancel()
             service.importStream.getAndSet(null)?.let { input -> service.scope.launch(Dispatchers.IO) { runCatching { input.close() } } }
         }
-        internal fun selectPeer(peer: FlashPeer, confirmedChange: Boolean = false) {
+        internal fun selectPeer(peer: FlashPeer, confirmedFrom: FlashPeer? = null) {
             if (current?.outgoingBatch?.active == true) return
-            FlashAndroidRuntime.update { it.selectFlashDestination(peer, System.currentTimeMillis(), confirmedChange) }
+            FlashAndroidRuntime.update { it.selectFlashDestination(peer, System.currentTimeMillis(), confirmedFrom) }
         }
         internal fun clearFiles() {
             val state = FlashAndroidRuntime.state.value
             if (current?.outgoingBatch?.active == true || state.sendingText || state.engine?.operations?.isNotEmpty() == true || state.importing) return
             importSources.clear()
             FlashAndroidRuntime.update { it.copy(selectedFiles = emptyList(),
+                retainedDestination = if (it.textDraft.isEmpty()) null else it.retainedDestination,
                 statusText = flashText(R.string.flash_selection_empty)) }
-            current?.scope?.launch(Dispatchers.IO) {
-                state.selectedFiles.forEach { file -> file.delete(); file.parentFile?.delete() }
-            }
+            current?.app?.discardFlashImports(state.selectedFiles)
         }
         internal fun removeFile(file: File) {
             val state = FlashAndroidRuntime.state.value
@@ -709,13 +708,12 @@ class FlashForegroundService : Service() {
                 file !in state.selectedFiles) return
             val remaining = state.selectedFiles.filterNot { it == file }
             FlashAndroidRuntime.update { it.copy(selectedFiles = remaining,
+                retainedDestination = if (remaining.isEmpty() && it.textDraft.isEmpty()) null else it.retainedDestination,
                 statusText = if (remaining.isEmpty()) flashText(R.string.flash_selection_empty)
                     else flashPlural(R.plurals.flash_files_ready_to_send, remaining.size, remaining.size)) }
             // pending() releases only this removed URI on the next selection. Each import gets
             // a new UUID directory, so delayed deletion cannot touch a reattached copy.
-            current?.let { service -> service.scope.launch(Dispatchers.IO) {
-                deletePreparedFlashFile(file, service.cacheDir)
-            } }
+            current?.app?.discardFlashImports(listOf(file))
         }
     }
 }

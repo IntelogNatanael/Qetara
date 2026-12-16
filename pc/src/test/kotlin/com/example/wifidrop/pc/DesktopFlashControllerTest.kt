@@ -257,7 +257,8 @@ class DesktopFlashControllerTest {
 
                 onEdt {
                     assertFalse(fixture.controller.choosePeer(changed))
-                    assertTrue(fixture.controller.choosePeer(changed, old))
+                    assertFalse(fixture.controller.choosePeer(changed, changed))
+                    assertTrue(fixture.controller.choosePeer(changed, old.copy(expiresAtMs = old.expiresAtMs - 10)))
                 }
                 assertEquals(changed, fixture.state().selectedPeer)
                 fixture.assertPreparedContent(file)
@@ -633,6 +634,7 @@ class DesktopFlashControllerTest {
                 fixture.controller.clearFiles()
                 assertFalse(fixture.controller.choosePeer(other))
                 fixture.controller.updateTextDraft("")
+                assertFalse(fixture.controller.choosePeer(other, old))
                 assertTrue(fixture.controller.choosePeer(other))
             }
             assertTrue(fixture.transport.batches.isEmpty())

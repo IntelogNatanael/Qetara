@@ -417,6 +417,130 @@ class FlashEngineTest {
             assertTrue(b.engine.snapshot().operations.isEmpty() && b.approvals.isEmpty())
         } }
     }
+    @Test fun manualLookupRequiresAFreshAnswerAndReplacesOnlyTheOldActivationAtThatEndpoint() {
+        Fixture().use { fixture ->
+            val host = "127.0.0.1"
+            ServerSocket(0, 1, InetAddress.getByName(host)).use { server ->
+                server.soTimeout = 3_000
+                val first = UUID.randomUUID().toString()
+                val second = UUID.randomUUID().toString()
+                fun lookup(id: String) {
+                    fixture.engine.discoverAt(host, server.localPort)
+                    server.accept().use { socket ->
+                        socket.soTimeout = 3_000
+                        assertEquals(FLASH_PROBE, DataInputStream(socket.getInputStream()).flashKind())
+                        val pending = fixture.engine.snapshot()
+                        assertTrue(pending.search!!.checkingAddress)
+                        assertNull(pending.search!!.result(pending.peers))
+                        // A second click during this query cannot change the requested endpoint.
+                        fixture.engine.discoverAt(host, fixture.state.port)
+                        assertEquals(pending.search, fixture.engine.snapshot().search)
+                        DataOutputStream(socket.getOutputStream()).apply {
+                            flashHeader(FLASH_ANNOUNCE)
+                            writeFlashPeer(this, FlashPeer(id, "Móvil", host, FLASH_PORT,
+                                System.currentTimeMillis() + 60_000))
+                            flush()
+                        }
+                    }
+                    waitUntil { fixture.engine.snapshot().search?.phase == FlashSearchPhase.FOUND }
+                    val snapshot = fixture.engine.snapshot()
+                    assertEquals(id, snapshot.peers.single().id)
+                    assertEquals(server.localPort, snapshot.peers.single().port)
+                    assertEquals(snapshot.peers.single(), snapshot.search!!.result(snapshot.peers))
+                }
+                lookup(first)
+                lookup(first)
+                val initial = fixture.engine.snapshot().search!!
+                lookup(second)
+                assertNull(initial.result(fixture.engine.snapshot().peers))
+                assertTrue(fixture.errors.isEmpty() && fixture.approvals.isEmpty())
+                fixture.engine.discoverAt(host, server.localPort)
+                repeat(2) {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 3_000
+                        assertEquals(FLASH_PROBE, DataInputStream(socket.getInputStream()).flashKind())
+                    }
+                }
+                assertEquals("discovery_failed", fixture.errors.poll(5, TimeUnit.SECONDS)?.code)
+                assertTrue(fixture.engine.snapshot().peers.isEmpty())
+                lookup(second)
+            }
+        }
+    }
+
+    @Test fun truncatedAddressReplyIsRetriedOnceWithoutAnOfferOrDuplicatePeer() {
+        Fixture().use { fixture ->
+            val host = "127.0.0.1"
+            val id = UUID.randomUUID().toString()
+            ServerSocket(0, 1, InetAddress.getByName(host)).use { server ->
+                server.soTimeout = 3_000
+                fixture.engine.discoverAt(host, server.localPort)
+                repeat(2) { index ->
+                    server.accept().use { client ->
+                        client.soTimeout = 3_000
+                        assertEquals(FLASH_PROBE, DataInputStream(client.getInputStream()).flashKind())
+                        DataOutputStream(client.getOutputStream()).apply {
+                            flashHeader(FLASH_ANNOUNCE)
+                            if (index == 1) writeFlashPeer(this, FlashPeer(id, "PC", host, FLASH_PORT,
+                                System.currentTimeMillis() + 60_000))
+                            flush()
+                        }
+                    }
+                }
+                waitUntil { fixture.engine.snapshot().search?.phase == FlashSearchPhase.FOUND }
+                val snapshot = fixture.engine.snapshot()
+                assertEquals(id, snapshot.peers.single().id)
+                assertEquals(server.localPort, snapshot.peers.single().port)
+                assertTrue(snapshot.operations.isEmpty() && fixture.approvals.isEmpty() && fixture.errors.isEmpty())
+            }
+        }
+    }
+
+    @Test fun closingTheClientIsOptionalAndNeverHoldsAnOperationSlot() {
+        Fixture().use { fixture ->
+            Socket("127.0.0.1", fixture.state.port).use { client ->
+                client.soTimeout = 3_000
+                DataOutputStream(client.getOutputStream()).apply { flashHeader(FLASH_PROBE); flush() }
+                val input = DataInputStream(client.getInputStream())
+                assertEquals(FLASH_ANNOUNCE, input.flashKind())
+                assertEquals(fixture.state.localId, readFlashPeer(input, "127.0.0.1").id)
+                assertTrue(fixture.engine.snapshot().operations.isEmpty())
+                // A client that keeps its end open cannot hold the responder indefinitely.
+                assertEquals(-1, input.read())
+                assertTrue(fixture.errors.isEmpty())
+            }
+        }
+    }
+
+    @Test fun lookupOfOwnFlashActivationEndsWithAUsefulFailureAndNoSelectablePeer() {
+        Fixture().use { fixture ->
+            fixture.engine.discoverAt("127.0.0.1", fixture.state.port)
+            assertEquals("invalid_address", fixture.errors.poll(5, TimeUnit.SECONDS)?.code)
+            val snapshot = fixture.engine.snapshot()
+            assertEquals(FlashSearchPhase.FAILED, snapshot.search?.phase)
+            assertTrue(snapshot.peers.isEmpty())
+            assertTrue(snapshot.active)
+        }
+    }
+
+    @Test fun closingDuringLookupCannotPublishItsAnswerInTheNextSession() {
+        Fixture().use { fixture -> ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 3_000
+            fixture.engine.discoverAt("127.0.0.1", server.localPort)
+            server.accept().use { socket ->
+                socket.soTimeout = 3_000
+                assertEquals(FLASH_PROBE, DataInputStream(socket.getInputStream()).flashKind())
+                fixture.engine.stop()
+                val restarted = fixture.engine.start()
+                assertNotEquals(fixture.state.localId, restarted.localId)
+                assertNull(restarted.search)
+                assertEquals(-1, socket.getInputStream().read())
+                assertNull(fixture.engine.snapshot().search)
+                assertTrue(fixture.errors.isEmpty() && fixture.engine.snapshot().peers.isEmpty())
+            }
+        } }
+    }
+
     @Test fun failedManualDiscoveryCannotClaimAFileTransferForClosedTimedOutOrMalformedReplies() {
         listOf("closed", "timeout", "invalid_peer").forEach { reply ->
             Fixture().use { fixture -> ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -439,6 +563,7 @@ class FlashEngineTest {
                     val error = assertNotNull(fixture.errors.poll(6, TimeUnit.SECONDS), "missing discovery error: $reply")
                     assertNull(error.operationId)
                     assertEquals("discovery_failed", error.code, reply)
+                    assertEquals(FlashSearchPhase.FAILED, fixture.engine.snapshot().search?.phase)
                     assertContains(error.message, "buscar esa dirección")
                     assertFalse(error.message.contains("archivo"), error.message)
                     assertTrue(fixture.engine.snapshot().active)
@@ -463,7 +588,7 @@ class FlashEngineTest {
             val saved = assertNotNull(b.received.poll(5, TimeUnit.SECONDS)).file
             val error = assertNotNull(a.errors.poll(5, TimeUnit.SECONDS))
             assertEquals(operationId, error.operationId)
-            assertEquals("connection_failed", error.code)
+            assertEquals("unconfirmed", error.code)
             assertContains(error.message, "Comprueba en el receptor si llegó el archivo antes de volver a enviarlo")
             assertContentEquals(source.readBytes(), saved.readBytes())
             assertTrue(a.completed.isEmpty(), "the sender must not claim delivery without the ACK")

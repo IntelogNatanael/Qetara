@@ -301,15 +301,16 @@ internal class DesktopFlashController(
         if (!state.session.active || state.busy) return false
         val available = state.session.peers.firstOrNull { it.sameFlashEndpoint(peer) && it.expiresAtMs > System.currentTimeMillis() }
             ?: return false
-        if (state.requiresConfirmation(available) && state.draftDestination != confirmedFrom) return false
+        if (confirmedFrom != null && state.draftDestination?.sameFlashEndpoint(confirmedFrom) != true) return false
+        if (state.requiresConfirmation(available) && confirmedFrom == null) return false
         state = state.copy(receiverSelection = available, retainedDestination = null, error = false,
             statusText = flashText("Compara el código en ambos equipos en cada envío.", "Compare the code on both devices for each transfer."))
         return true
     }
 
     fun discover() {
-        if (!state.session.active) return
-        state = state.copy(statusText = flashText("Búsqueda solicitada. Los equipos con Flash activo aparecerán aquí.", "Searching. Devices with Flash active will appear here."), error = false)
+        if (!state.session.active || state.session.search?.checkingAddress == true) return
+        state = state.copy(error = false)
         command(flashText("No se pudo buscar. Comprueba la red e inténtalo de nuevo.", "Could not search. Check the network and try again.")) { it.discover() }
     }
 
@@ -319,8 +320,8 @@ internal class DesktopFlashController(
             state = state.copy(statusText = flashText("El puerto debe estar entre 1 y 65535.", "The port must be between 1 and 65535."), error = true)
             return
         }
-        if (!state.session.active) return
-        state = state.copy(statusText = flashText("Búsqueda solicitada para esa dirección. Selecciona el equipo cuando aparezca.", "Searching that address. Choose the device when it appears."), error = false)
+        if (!state.session.active || state.session.search?.checkingAddress == true) return
+        state = state.copy(error = false)
         command(flashText("No se pudo buscar esa dirección. Usa una IP local y comprueba que Flash esté activo allí.", "Could not search that address. Use a local IP and check that Flash is active there.")) {
             it.discoverAt(address.trim(), number)
         }

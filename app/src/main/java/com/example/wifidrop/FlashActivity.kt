@@ -32,7 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.style.TextAlign
 import com.example.wifidrop.protocol.flash.FlashPeer
+import com.example.wifidrop.protocol.flash.FlashSearchPhase
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.example.wifidrop.protocol.flash.FlashApproval
@@ -99,7 +102,9 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var label by rememberSaveable { mutableStateOf(Build.MODEL.take(60)) }
-    var manualAddress by rememberSaveable { mutableStateOf("") }
+    var manualAddress by rememberSaveable(state.engine?.localId) {
+        mutableStateOf(state.engine?.search?.address.orEmpty())
+    }
     var manualExpanded by rememberSaveable { mutableStateOf(false) }
     var historyExpanded by rememberSaveable { mutableStateOf(false) }
     var reviewingFiles by rememberSaveable { mutableStateOf(false) }
@@ -159,7 +164,13 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     val confirmBeforeStopping = busy || approval != null || state.selectedFiles.isNotEmpty() || state.textDraft.isNotBlank()
     LaunchedEffect(state.active, approval?.requestId) {
         if (!state.active || approval != null) showStopConfirmation = false
-        if (!state.active) { choosingPeer = false; reviewingFiles = false; showSessionDetails = false }
+        if (!state.active) {
+            choosingPeer = false
+            manualExpanded = false
+            manualAddress = ""
+            reviewingFiles = false
+            showSessionDetails = false
+        }
     }
     if (showStopConfirmation && state.active && approval == null) {
         AlertDialog(
@@ -188,7 +199,10 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
 
     val livePeers = state.engine?.peers.orEmpty().filter { it.expiresAtMs > now }
     LaunchedEffect(choosingPeer) { if (!choosingPeer) missingReply = null }
-    var pendingDestination by remember(state.engine?.localId) { mutableStateOf<FlashPeer?>(null) }
+    val draftTarget = state.draftDestination
+    var pendingDestination by remember(state.engine?.localId, draftTarget?.id, draftTarget?.address, draftTarget?.port) {
+        mutableStateOf<FlashPeer?>(null)
+    }
     LaunchedEffect(replyTarget, selectedPeer, pendingDestination, approval, searching) {
         val reply = replyTarget ?: return@LaunchedEffect
         if (pendingDestination != null || approval != null || searching) return@LaunchedEffect
@@ -209,23 +223,39 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     }
 
     val pending = pendingDestination
-    if (state.active && pending != null && approval == null) {
+    if (state.active && pending != null && draftTarget != null && approval == null) {
         val live = resolveSelectedFlashPeer(pending, livePeers, now)
+        val newSession = draftTarget.id != pending.id && draftTarget.address == pending.address && draftTarget.port == pending.port
         AlertDialog(
             onDismissRequest = { pendingDestination = null; replyTarget = null },
-            title = { Text(stringResource(R.string.flash_confirm_destination, pending.label)) },
+            title = {
+                Text(stringResource(if (newSession) R.string.flash_new_session else R.string.flash_confirm_destination))
+            },
             text = {
-                Text(if (live == null) stringResource(R.string.flash_picker_offline)
-                    else stringResource(R.string.flash_move_prepared,
-                        state.selectedPeer?.let { it.label + " (" + it.destinationAddress() + ")" }.orEmpty(),
-                        live.label + " (" + live.destinationAddress() + ")"),
-                    modifier = Modifier.verticalScroll(rememberScrollState()))
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (newSession) {
+                        Text(stringResource(R.string.flash_move_to_new_session))
+                    } else {
+                        Column {
+                            Text(stringResource(R.string.flash_prepared_for, draftTarget.label))
+                            Text(draftTarget.destinationAddress(), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    val destination = live ?: pending
+                    Column {
+                        Text(stringResource(R.string.flash_text_to_device, destination.label),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(destination.destinationAddress(), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (live == null) Text(stringResource(R.string.flash_picker_offline), color = MaterialTheme.colorScheme.error)
+                    else Text(stringResource(R.string.flash_move_prepared))
+                }
             },
             confirmButton = {
                 TextButton(enabled = !busy && live != null, onClick = {
-                    FlashForegroundService.selectPeer(pending, confirmedChange = true)
+                    FlashForegroundService.selectPeer(pending, confirmedFrom = draftTarget)
                     pendingDestination = null
-                }) { Text(stringResource(R.string.flash_confirm_change)) }
+                }) { Text(stringResource(if (newSession) R.string.flash_use_new_session else R.string.flash_confirm_change)) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDestination = null; replyTarget = null }) { Text(stringResource(R.string.flash_cancel)) }
@@ -263,97 +293,82 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
 
     // Destination selection is an immediate overlay; dismissing it never changes prepared content.
     if (state.active && choosingPeer && approval == null) {
+        val search = state.engine?.search
+        val checkingAddress = search?.checkingAddress == true
+        val scroll = rememberScrollState()
+        LaunchedEffect(manualExpanded) { scroll.scrollTo(0) }
         AlertDialog(
-            onDismissRequest = { choosingPeer = false },
+            onDismissRequest = { choosingPeer = false; manualExpanded = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(stringResource(R.string.flash_receiver)) },
+            title = { Text(stringResource(if (manualExpanded) R.string.flash_search_by_ip else R.string.flash_receiver)) },
             text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.flash_discovery_description),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { FlashForegroundService.discoverPeers() }, enabled = !busy,
-                            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.flash_search_again)) }
-                        if (selectedPeer != null) {
-                            TextButton(onClick = { choosingPeer = false }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.flash_keep_device))
-                            }
-                        }
-                    }
-                    val replyMissing = missingReply != null && resolveSelectedFlashPeer(missingReply, livePeers, now) == null
-                    if (replyMissing || state.selectedPeer != null && selectedPeer == null) {
-                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = RoundedCornerShape(12.dp)) {
-                            Text(stringResource(if (replyMissing) R.string.flash_picker_offline else R.string.flash_selected_device_unavailable),
-                                modifier = Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    if (state.vpnActive) {
-                        Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    val peers = livePeers
-                    if (peers.isEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp))
-                            Text(stringResource(R.string.flash_activate_other_device), style = MaterialTheme.typography.titleSmall)
-                            if (!state.vpnActive) Text(stringResource(R.string.flash_check_same_wifi),
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    if (manualExpanded) {
+                        FlashAddressSearch(manualAddress, { manualAddress = it }, state, livePeers, busy, ::selectDestination)
                     } else {
-                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            peers.forEach { peer ->
-                                key(peer.id, peer.address, peer.port) {
-                                    FlashPeerChoice(peer, peer.sameDestination(selectedPeer), enabled = !busy,
-                                        onSelect = { selectDestination(peer) })
+                        Text(stringResource(R.string.flash_discovery_description),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { FlashForegroundService.discoverPeers() }, enabled = !busy && !checkingAddress,
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.flash_search_again)) }
+                            if (selectedPeer != null) {
+                                TextButton(onClick = { choosingPeer = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text(stringResource(R.string.flash_keep_device))
                                 }
                             }
                         }
-                    }
-                    TextButton(onClick = { manualExpanded = !manualExpanded }, enabled = !busy,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(if (manualExpanded) stringResource(R.string.flash_hide_manual_address) else stringResource(R.string.flash_search_by_ip))
-                    }
-                    if (state.statusText.resourceId in setOf(R.string.flash_error_discovery, R.string.flash_check_address,
-                            R.string.flash_error_invalid_address, R.string.flash_error_incompatible, R.string.flash_address_requested,
-                            R.string.flash_error_busy, R.string.flash_discovery_requested) && (peers.isEmpty() || manualExpanded)) {
-                        Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (manualExpanded) {
-                        val focus = LocalFocusManager.current
-                        val own = state.localAddresses.any { isOwnConnectionAddress(manualAddress, it) }
-                        val validAddress = isFlashManualAddress(manualAddress)
-                        val searchAddress = {
-                            if (!busy && validAddress && !own) {
-                                focus.clearFocus()
-                                FlashForegroundService.discoverPeers(canonicalPeerAddress(manualAddress) ?: manualAddress)
+                        val replyMissing = missingReply != null && resolveSelectedFlashPeer(missingReply, livePeers, now) == null
+                        if (replyMissing || state.selectedPeer != null && selectedPeer == null) {
+                            Surface(color = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = RoundedCornerShape(12.dp)) {
+                                Text(stringResource(if (replyMissing) R.string.flash_picker_offline else R.string.flash_selected_device_unavailable),
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
-                        OutlinedTextField(value = manualAddress, onValueChange = { manualAddress = it.trim().replace(',', '.').take(64) },
-                            label = { Text(stringResource(R.string.flash_other_device_ip)) }, singleLine = true,
-                            isError = own || manualAddress.isNotBlank() && !validAddress,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { searchAddress() }),
-                            enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                        val error = own || manualAddress.isNotBlank() && !validAddress
-                        Text(stringResource(when {
-                            own -> R.string.session_own_address
-                            error -> R.string.flash_error_invalid_address
-                            else -> R.string.flash_manual_address_help
-                        }), style = MaterialTheme.typography.bodySmall,
-                            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = searchAddress,
-                            enabled = !busy && validAddress && !own,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
-                            Text(stringResource(R.string.flash_search_address), textAlign = TextAlign.Center)
+                        if (search != null && search.address == null) {
+                            val feedback = when (search.phase) {
+                                FlashSearchPhase.SEARCHING -> R.string.flash_discovery_requested
+                                FlashSearchPhase.NO_REPLY -> R.string.flash_search_no_reply
+                                FlashSearchPhase.FAILED -> R.string.flash_error_discovery
+                                else -> null
+                            }
+                            if (feedback != null) Text(stringResource(feedback),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium)
                         }
+                        val peers = livePeers
+                        if (peers.isEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp))
+                                Text(stringResource(R.string.flash_activate_other_device), style = MaterialTheme.typography.titleSmall)
+                                if (!state.vpnActive) Text(stringResource(R.string.flash_check_same_wifi),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                peers.forEach { peer ->
+                                    key(peer.id, peer.address, peer.port) {
+                                        FlashPeerChoice(peer, peer.sameDestination(selectedPeer),
+                                            enabled = !busy && !(checkingAddress && search?.address == peer.address && search.port == peer.port),
+                                            onSelect = { selectDestination(peer) })
+                                    }
+                                }
+                            }
+                        }
+                        if (state.vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             },
+            dismissButton = {
+                TextButton(onClick = { manualExpanded = !manualExpanded }, enabled = !busy,
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(if (manualExpanded) R.string.flash_hide_manual_address else R.string.flash_search_by_ip))
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { choosingPeer = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { choosingPeer = false; manualExpanded = false }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.flash_close))
                 }
             }
@@ -673,6 +688,76 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FlashAddressSearch(
+    address: String,
+    change: (String) -> Unit,
+    state: FlashAndroidState,
+    livePeers: List<FlashPeer>,
+    busy: Boolean,
+    onSelect: (FlashPeer) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val search = state.engine?.search
+    val checking = search?.checkingAddress == true
+    val own = state.localAddresses.any { isOwnConnectionAddress(address, it) }
+    val valid = isFlashManualAddress(address)
+    val canonical = canonicalPeerAddress(address)
+    val error = own || address.isNotBlank() && !valid
+    val canSearch = !busy && !checking && valid && !own
+    val found = search?.result(livePeers)?.takeIf { it.address == canonical && !own }
+    val failed = search?.address == canonical && search?.phase == FlashSearchPhase.FAILED
+    val searchAddress = {
+        if (canSearch && canonical != null) {
+            // In keyboard mode clearFocus alone can focus the first field in the dialog again.
+            // Move past the editor so the result stays visible after a hardware Enter.
+            if (!focus.moveFocus(FocusDirection.Next)) focus.clearFocus()
+            keyboard?.hide()
+            FlashForegroundService.discoverPeers(canonical)
+        }
+    }
+    OutlinedTextField(value = address, onValueChange = { change(it.trim().replace(',', '.')) },
+        label = { Text(stringResource(R.string.flash_other_device_ip)) }, singleLine = true,
+        isError = error, enabled = !busy && !checking,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { searchAddress() }),
+        modifier = Modifier.fillMaxWidth().focusRequester(requester).onAddressEnter(searchAddress),
+        shape = RoundedCornerShape(16.dp))
+    LaunchedEffect(Unit) {
+        if (!busy && !checking && address.isEmpty()) requester.requestFocus()
+    }
+    if (error || failed) {
+        val problem = when {
+            own -> R.string.session_own_address
+            error -> R.string.flash_error_invalid_address
+            state.statusText.resourceId == R.string.flash_error_incompatible -> R.string.flash_error_incompatible
+            state.statusText.resourceId == R.string.flash_error_busy -> R.string.flash_error_busy
+            else -> R.string.flash_address_no_reply
+        }
+        Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (found != null) {
+        Button(onClick = { onSelect(found) }, enabled = !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
+            Text(stringResource(R.string.flash_choose_address_result, found.label, found.destinationAddress()),
+                textAlign = TextAlign.Center)
+        }
+    }
+    OutlinedButton(onClick = searchAddress, enabled = canSearch,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
+        Text(stringResource(if (checking) R.string.flash_address_requested else R.string.flash_search_address),
+            textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (found == null) {
+        Text(stringResource(R.string.flash_manual_address_help), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.flash.FlashText as FlashTextAttachment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -42,6 +43,51 @@ class FlashImportStagingTest {
         assertEquals(listOf(first, second), staged)
         assertEquals("first", first.readText())
         assertEquals("second", second.readText())
+    }
+
+    @Test fun stagedContentSurvivesCacheRemovalAndOnlyItsOwnerCanDiscardIt() {
+        val privateDir = temporary.newFolder("no-backup")
+        val cache = temporary.newFolder("cache")
+        val store = FlashStagingStore(privateDir, cache)
+        val source = temporary.newFile("source.txt").apply { writeText("original") }
+        val first = source.copyTo(File(store.newImportDirectory(), source.name))
+        val second = source.copyTo(File(store.newImportDirectory(), source.name))
+        val text = FlashTextAttachment.createFile(store.texts, "Texto preparado 🙂")
+        assertTrue(cache.deleteRecursively())
+        assertEquals("original", first.readText())
+        assertEquals("Texto preparado 🙂", text.readText())
+        assertFalse(store.discard(source))
+        assertFalse(store.discard(text))
+        assertTrue(store.discard(first))
+        assertFalse(first.parentFile!!.exists())
+        assertEquals("original", second.readText())
+        assertEquals("original", source.readText())
+    }
+
+    @Test fun coldStartRemovesOnlyAbandonedImportsAndTextFromCurrentAndLegacyLayouts() {
+        val privateDir = temporary.newFolder("no-backup")
+        val cache = temporary.newFolder("cache")
+        val store = FlashStagingStore(privateDir, cache)
+        val abandoned = File(store.newImportDirectory(), "retained.txt").apply { writeText("draft") }
+        val text = FlashTextAttachment.createFile(store.texts, "draft")
+        val old = File(cache, "flash-outgoing/${java.util.UUID.randomUUID()}/old.txt").apply {
+            parentFile!!.mkdirs(); writeText("legacy")
+        }
+        val oldText = FlashTextAttachment.createFile(File(cache, "flash-text-outgoing"), "legacy")
+        val unrelated = File(cache, "flash-outgoing/unrelated/original.txt").apply {
+            parentFile!!.mkdirs(); writeText("original")
+        }
+        val receipt = File(privateDir, "receipt.txt").apply { writeText("received") }
+        val otherText = File(store.texts, "keep.txt").apply { writeText("other") }
+        FlashStagingStore(privateDir, cache)
+        assertFalse(abandoned.exists())
+        assertFalse(abandoned.parentFile!!.exists())
+        assertFalse(text.exists())
+        assertFalse(old.exists())
+        assertFalse(oldText.exists())
+        assertEquals("original", unrelated.readText())
+        assertEquals("received", receipt.readText())
+        assertEquals("other", otherText.readText())
     }
 
     @Test fun removingPreparedCopyCannotDeleteProviderOriginalOrReattachedCopy() {

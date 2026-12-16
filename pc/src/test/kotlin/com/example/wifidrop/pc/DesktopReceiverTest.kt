@@ -96,6 +96,34 @@ class DesktopReceiverTest {
     }
 
     @Test
+    fun losingTheAcknowledgementAfterPublicationDoesNotUndoOrRepeatTheReceipt() {
+        val cancellation = DesktopTransferCancellation()
+        val published = java.util.concurrent.CopyOnWriteArrayList<File>()
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val verified = java.util.concurrent.atomic.AtomicInteger()
+        withReceiver(
+            onFileReceived = { file, _ ->
+                published.add(file)
+                // Close the sender after publication but before the receiver can reply.
+                cancellation.cancel()
+            },
+            onFileProgress = { _, bytes, total, _ -> if (bytes == total) verified.incrementAndGet() },
+            onTransferError = { errors.add(it) }
+        ) { receiver ->
+            val sample = File(receiver.root, "confirmación.txt").apply { writeText("Guardado, pendiente de confirmación") }
+            val attempt = "one-downloaded-file"
+            assertFails { sendFileToPeer(sample, receiver.sender, cancellation, attempt) }
+            assertTrue(cancellation.isCancelled)
+            assertContentEquals(sample.readBytes(), published.single().readBytes())
+            sendFileToPeer(sample, receiver.sender, attemptId = attempt)
+            assertEquals(1, published.size)
+            assertEquals(1, verified.get())
+            assertTrue(errors.isEmpty())
+            assertEquals(listOf(published.single()), receiver.receiveDirectory.listFiles().orEmpty().filter { it.isFile })
+        }
+    }
+
+    @Test
     fun interruptedFileSocketResumesAndCompletedAttemptStillHasOnlyOneCopy() {
         val bytesArrived = CountDownLatch(1)
         val chunk = MAX_SECURE_FILE_CHUNK_BYTES
@@ -300,6 +328,8 @@ class DesktopReceiverTest {
         sessionDurationMs: Long = 60_000L,
         acceptMessage: (DesktopChatEntry) -> Unit = {},
         onFileProgress: (String, Long, Long, String) -> Unit = { _, _, _, _ -> },
+        onFileReceived: (File, String) -> Unit = { _, _ -> },
+        onTransferError: (Throwable) -> Unit = {},
         block: (RunningReceiver) -> Unit
     ) {
         val root = Files.createTempDirectory("qetara-desktop-test-").toFile()
@@ -314,6 +344,8 @@ class DesktopReceiverTest {
             identity,
             onReady = { ready.countDown() },
             onFileProgress = onFileProgress,
+            onFileReceived = onFileReceived,
+            onTransferError = onTransferError,
             onMessageReceived = { acceptMessage(it); messages.add(it) }
         )
         val worker = thread(name = "qetara-test-receiver", isDaemon = true) {

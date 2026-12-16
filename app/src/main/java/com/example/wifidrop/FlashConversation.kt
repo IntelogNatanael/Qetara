@@ -35,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.wifidrop.protocol.flash.FLASH_PORT
 import com.example.wifidrop.protocol.flash.FlashPeer
+import com.example.wifidrop.protocol.flash.FlashSearch
+import com.example.wifidrop.protocol.flash.FlashSearchPhase
 import java.util.Date
 import kotlinx.coroutines.launch
 
@@ -136,7 +138,7 @@ internal fun FlashConversation(
                         Text(stringResource(R.string.flash_no_match), style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     } else if (selected == null) {
-                        FlashStartConversation(livePeers, state.vpnActive, busy, onSelect, onSearch, onManual)
+                        FlashStartConversation(livePeers, state.vpnActive, state.engine?.search, busy, onSelect, onSearch, onManual)
                     } else if (state.selectedFiles.isEmpty() && state.textDraft.isEmpty()) {
                         Text(stringResource(R.string.flash_empty_chat), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
@@ -185,7 +187,7 @@ internal fun FlashConversation(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FlashStartConversation(
-    peers: List<FlashPeer>, vpn: Boolean, busy: Boolean, onSelect: (FlashPeer) -> Unit,
+    peers: List<FlashPeer>, vpn: Boolean, search: FlashSearch?, busy: Boolean, onSelect: (FlashPeer) -> Unit,
     onSearch: () -> Unit, onManual: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,6 +203,16 @@ private fun FlashStartConversation(
             Text(stringResource(if (vpn) R.string.lan_vpn_help else R.string.flash_check_same_wifi),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (search != null && search.address == null) {
+            val feedback = when (search.phase) {
+                FlashSearchPhase.SEARCHING -> R.string.flash_discovery_requested
+                FlashSearchPhase.NO_REPLY -> R.string.flash_search_no_reply
+                FlashSearchPhase.FAILED -> R.string.flash_error_discovery
+                else -> null
+            }
+            if (feedback != null) Text(stringResource(feedback), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         // Keep the first choices one tap away. The full picker is available above the editor.
         peers.take(3).forEach { peer ->
             key(peer.id, peer.address, peer.port) {
@@ -208,7 +220,7 @@ private fun FlashStartConversation(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onSearch, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+            OutlinedButton(onClick = onSearch, enabled = !busy && search?.checkingAddress != true, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.flash_search_again))
             }
             TextButton(onClick = onManual, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -237,9 +249,9 @@ internal fun FlashMessage(
     }
     val title = when (entry.kind) {
         FlashResultKind.DELIVERED -> R.string.flash_short_delivered
-        FlashResultKind.RECEIVED -> if (issue) R.string.flash_not_delivered else R.string.flash_short_received
+        FlashResultKind.RECEIVED -> R.string.flash_short_received
         FlashResultKind.CANCELLED -> R.string.flash_cancelled_title
-        FlashResultKind.FAILED -> R.string.flash_failed_title
+        FlashResultKind.FAILED -> if (entry.confirmationIssue) R.string.flash_not_delivered else R.string.flash_failed_title
     }
     val body = entry.textBody
     var expandable by remember(entry.id) { mutableStateOf(false) }

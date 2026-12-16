@@ -42,7 +42,8 @@ class FlashEngine(
         val decisions = Executors.newFixedThreadPool(4, daemonFactory("flash-decision"))
         val timer = Executors.newSingleThreadScheduledExecutor(daemonFactory("flash-expiry"))
         var discovery: FlashDiscovery? = null
-        var queryRunning = false
+        var search: FlashSearch? = null
+        var broadcast: String? = null
     }
 
     fun start(): FlashState {
@@ -58,9 +59,9 @@ class FlashEngine(
                 val next = Session(UUID.randomUUID().toString(), key, System.currentTimeMillis() + config.lifetimeMs, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.lifetimeMs), server)
                 try {
                     if (config.discoveryEnabled) next.discovery = FlashDiscovery(config.discoveryPort,
-                        ownPeer = { ownPeer(next) }, onPeer = { rememberPeer(next, it) }, isActive = { isActive(next) },
-                        broadcastAddresses = config.discoveryBroadcastAddresses ?: ::defaultFlashBroadcastAddresses,
-                        onFailure = { if (isActive(next)) reportError(null, FlashFailure("discovery_failed"), discovery = true) })
+                        ownPeer = { ownPeer(next) }, onPeer = { peer, nonce -> rememberPeer(next, peer, broadcast = nonce) }, isActive = { isActive(next) },
+                        bindAddress = bind, broadcastAddresses = config.discoveryBroadcastAddresses ?: ::defaultFlashBroadcastAddresses,
+                        onFailure = { nonce -> broadcastFailed(next, nonce) })
                     session = next
                     next.timer.schedule({ deactivate(next, "expired") }, config.lifetimeMs, TimeUnit.MILLISECONDS)
                     next.timer.scheduleAtFixedRate({
@@ -87,7 +88,7 @@ class FlashEngine(
         val now = System.currentTimeMillis()
         return FlashState(now < current.expires && System.nanoTime() < current.deadlineNanos, current.expires, current.id, current.server.localPort,
             current.peers.values.filter { it.expiresAtMs > now }.toList(),
-            current.operations.values.mapNotNull { it.approval }, current.operations.values.map { it.info })
+            current.operations.values.mapNotNull { it.approval }, current.operations.values.map { it.info }, current.search)
     }
     private fun event(action: () -> Unit) { synchronized(events) { try { action() } catch (_: Exception) { /* A UI callback cannot break transport cleanup. */ } } }
     private fun notifyState() = event { listener.onState(snapshot()) }
@@ -98,49 +99,132 @@ class FlashEngine(
         if (!isActive(current)) throw FlashFailure(if (System.currentTimeMillis() >= current.expires || System.nanoTime() >= current.deadlineNanos) "expired" else "cancelled")
     }
     private fun ownPeer(current: Session) = FlashPeer(current.id, label, "", current.server.localPort, current.expires)
-    private fun rememberPeer(current: Session, peer: FlashPeer, onlyIfAbsent: Boolean = false) {
+    private fun rememberPeer(
+        current: Session, peer: FlashPeer, onlyIfAbsent: Boolean = false,
+        broadcast: String? = null, lookup: FlashSearch? = null
+    ) {
         synchronized(lock) {
-            if (session !== current || peer.id == current.id || peer.expiresAtMs <= System.currentTimeMillis()) return
-            current.peers.entries.removeAll { it.value.expiresAtMs <= System.currentTimeMillis() }
-            if (onlyIfAbsent && peer.id in current.peers) return
+            if (session !== current) return
+            if (broadcast != null && broadcast != current.broadcast) return
+            if (lookup != null && lookup !== current.search) return
+            val now = System.currentTimeMillis()
+            if (peer.id == current.id || peer.expiresAtMs <= now) {
+                if (lookup != null) throw FlashFailure(if (peer.id == current.id) "invalid_address" else "expired")
+                return
+            }
+            if (onlyIfAbsent && current.peers[peer.id]?.expiresAtMs?.let { it > now } == true) return
+            // The same IP:port can be reused by a new activation. A stale ID must not
+            // remain selectable or be substituted for the destination of an existing draft.
+            current.peers.entries.removeAll {
+                it.value.expiresAtMs <= now || it.key != peer.id &&
+                    it.value.address == peer.address && it.value.port == peer.port
+            }
             if (current.peers.size >= 64 && peer.id !in current.peers) current.peers.remove(current.peers.keys.first())
             current.peers[peer.id] = peer
+            val search = current.search
+            if (search != null && (lookup != null || broadcast != null)) {
+                current.search = search.copy(phase = FlashSearchPhase.FOUND, peerId = peer.id)
+            }
         }
         notifyState()
     }
+
     fun discover() {
-        val current = activeSession()
-        current.discovery?.discover()
-        notifyState()
-    }
-    /** Explicit fallback for broadcast isolation. No DNS or public internet addresses are accepted. */
-    fun discoverAt(host: String, port: Int = FLASH_PORT) {
-        val address = requireFlashAddress(host); require(port in 1..65535) { "invalid_address" }
         val current = activeSession()
         synchronized(lock) {
             checkActive(current)
-            if (current.queryRunning) return
-            current.queryRunning = true
+            if (current.search?.checkingAddress == true) return
+            val nonce = current.discovery?.discover() ?: return
+            current.broadcast = nonce
+            current.search = FlashSearch()
+            current.timer.schedule({
+                synchronized(lock) {
+                    if (session !== current || current.broadcast != nonce) return@schedule
+                    current.broadcast = null
+                    val search = current.search ?: return@schedule
+                    if (search.phase != FlashSearchPhase.SEARCHING) return@schedule
+                    current.search = search.copy(phase = FlashSearchPhase.NO_REPLY)
+                }
+                notifyState()
+            }, FLASH_QUERY_WINDOW_MS, TimeUnit.MILLISECONDS)
+        }
+        notifyState()
+    }
+
+    private fun broadcastFailed(current: Session, nonce: String?) {
+        synchronized(lock) {
+            if (!isActive(current) || nonce != null && nonce != current.broadcast) return
+            if (current.search?.address != null) return
+            current.broadcast = null
+            current.search = FlashSearch(phase = FlashSearchPhase.FAILED)
+        }
+        notifyState()
+        reportError(null, FlashFailure("discovery_failed"), discovery = true)
+    }
+
+    /** Explicit fallback for broadcast isolation. No DNS or public internet addresses are accepted. */
+    fun discoverAt(host: String, port: Int = FLASH_PORT) {
+        val address = requireFlashAddress(host)
+        require(port in 1..65535) { "invalid_address" }
+        val current = activeSession()
+        val lookup = FlashSearch(address, port)
+        val previous = synchronized(lock) {
+            checkActive(current)
+            if (current.search?.checkingAddress == true) return
+            current.broadcast = null
+            current.search = lookup
+            current.peers.values.firstOrNull { it.address == address && it.port == port }
+        }
+        notifyState()
+        fun failed(error: Exception) {
+            synchronized(lock) {
+                if (!isActive(current) || current.search !== lookup) return
+                // Retire only the exact hint present before this probe. Keep the draft and
+                // any newer observations, and do not infer absence from a busy local engine.
+                if (previous != null && (error as? FlashFailure)?.code != "busy" && current.peers[previous.id] === previous) {
+                    current.peers.remove(previous.id)
+                }
+                current.search = lookup.copy(phase = FlashSearchPhase.FAILED)
+            }
+            notifyState()
+            reportError(null, error, discovery = true)
         }
         try {
             current.workers.execute {
-                val socket = Socket()
                 try {
-                    registerSocket(current, socket)
-                    socket.connect(InetSocketAddress(address, port), config.handshakeTimeoutMs)
-                    socket.soTimeout = config.handshakeTimeoutMs
-                    val output = DataOutputStream(socket.getOutputStream().buffered())
-                    val input = DataInputStream(socket.getInputStream().buffered())
-                    output.flashHeader(FLASH_PROBE); output.flush()
-                    require(input.flashKind() == FLASH_ANNOUNCE) { "incompatible" }
-                    val peer = readFlashPeer(input, address).copy(port = port) // Preserve explicit ADB/NAT forwarded endpoint.
+                    val peer = probeAddress(current, address, port, retryDisconnect = true)
                     checkActive(current)
-                    rememberPeer(current, peer)
-                } catch (error: Exception) { if (isActive(current)) reportError(null, error, discovery = true) }
-                finally { releaseSocket(current, socket); synchronized(lock) { current.queryRunning = false }; notifyState() }
+                    rememberPeer(current, peer, lookup = lookup)
+                } catch (error: Exception) { failed(error) }
             }
-        } catch (error: RejectedExecutionException) { synchronized(lock) { current.queryRunning = false }; reportError(null, FlashFailure("busy")) }
+        } catch (_: RejectedExecutionException) { failed(FlashFailure("busy")) }
     }
+
+    private fun probeAddress(current: Session, address: String, port: Int, retryDisconnect: Boolean): FlashPeer {
+        val socket = Socket()
+        try {
+            registerSocket(current, socket)
+            val timeout = if (retryDisconnect) config.handshakeTimeoutMs else minOf(config.handshakeTimeoutMs, 1_000)
+            socket.connect(InetSocketAddress(address, port), timeout)
+            socket.soTimeout = timeout
+            val output = DataOutputStream(socket.getOutputStream().buffered())
+            val input = DataInputStream(socket.getInputStream().buffered())
+            output.flashHeader(FLASH_PROBE); output.flush()
+            try {
+                require(input.flashKind() == FLASH_ANNOUNCE) { "incompatible" }
+                // Preserve explicit ADB/NAT forwarded endpoints.
+                return readFlashPeer(input, address).copy(port = port)
+            } catch (error: IOException) {
+                // An older responder can close before the last bytes reach a forwarded client.
+                // Repeat only a disconnected, read-only probe. Never replay an offer or payload.
+                if (!retryDisconnect || (error !is EOFException && error !is SocketException)) throw error
+            }
+        } finally {
+            releaseSocket(current, socket)
+        }
+        return probeAddress(current, address, port, retryDisconnect = false)
+    }
+
     fun send(file: File, peer: FlashPeer): String = sendBatch(listOf(file), peer)
 
     /** A bounded, immutable selection; approval never survives this connection or applies to another batch. */
@@ -233,8 +317,14 @@ class FlashEngine(
                         socket.soTimeout = config.handshakeTimeoutMs
                         val input = DataInputStream(socket.getInputStream().buffered())
                         val output = DataOutputStream(socket.getOutputStream().buffered())
-                        when (val kind = input.flashKind()) {
-                            FLASH_PROBE -> { checkActive(current); output.flashHeader(FLASH_ANNOUNCE); writeFlashPeer(output, ownPeer(current)); output.flush() }
+                        val replied = when (val kind = input.flashKind()) {
+                            FLASH_PROBE -> {
+                                checkActive(current)
+                                output.flashHeader(FLASH_ANNOUNCE)
+                                writeFlashPeer(output, ownPeer(current))
+                                output.flush()
+                                true
+                            }
                             FLASH_TRANSFER, FLASH_BATCH_TRANSFER -> {
                                 val op = Operation(FlashOperation(UUID.randomUUID().toString(), null, "", 0, false), socket)
                                 synchronized(lock) { reserveOperation(current, op) }
@@ -247,19 +337,41 @@ class FlashEngine(
                             }
                             else -> throw FlashFailure("incompatible")
                         }
+                        if (replied) awaitClientClose(socket, input)
                     } catch (_: Exception) { /* Unauthenticated malformed/idle probes never generate approval or user notification spam. */ }
                     finally { releaseSocket(current, socket) }
                 }
             } catch (_: Exception) { releaseSocket(current, socket) }
         }
     }
-    private fun executeOperation(current: Session, op: Operation, action: () -> Unit) {
-        try { checkActive(current, op); action() }
-        catch (error: Exception) { reportError(op.info.id, op.cancelled.get()?.let(::FlashFailure) ?: error) }
-        finally { finishOperation(current, op) }
+    // Let the requester read the final reply and close first. Immediate close after flush
+    // can lose the last frame on forwarded connections. No new protocol data is required.
+    // This runs after releasing the operation slot and never holds the engine lock.
+    private fun awaitClientClose(socket: Socket, input: DataInputStream) {
+        try {
+            socket.soTimeout = 500
+            input.read()
+        } catch (_: IOException) {
+            // Peer disappeared, timed out or the session stopped after the reply.
+        }
+    }
+
+    private fun executeOperation(current: Session, op: Operation, action: () -> Unit): Boolean {
+        try {
+            checkActive(current, op)
+            action()
+            return true
+        } catch (error: Exception) {
+            val unconfirmed = error is FlashFailure && error.code == "unconfirmed"
+            reportError(op.info.id, if (unconfirmed) error else op.cancelled.get()?.let(::FlashFailure) ?: error)
+            return false
+        } finally {
+            finishOperation(current, op)
+        }
     }
     private fun finishOperation(current: Session, op: Operation) {
-        releaseSocket(current, op.socket)
+        // The accept loop owns incoming sockets, including the final reply.
+        if (op.info.outgoing) releaseSocket(current, op.socket)
         synchronized(lock) { current.operations.remove(op.batchId); op.approval = null; op.localDecision.complete(false) }
         notifyState()
     }
@@ -406,9 +518,15 @@ class FlashEngine(
             }
             require(sent == op.info.totalBytes) { "invalid_file" }
             checkActive(current, op)
-            channel.write { it.writeInt(FLASH_DONE) }
-            val ack = channel.read()
-            require(ack.readInt() == FLASH_ACK && ack.readBoolean()) { "unconfirmed" }; ack.requireEnd()
+            try {
+                channel.write { it.writeInt(FLASH_DONE) }
+                val ack = channel.read()
+                require(ack.readInt() == FLASH_ACK && ack.readBoolean())
+                ack.requireEnd()
+            } catch (_: Exception) {
+                // At this point even cancellation or an EOF can follow a verified remote save.
+                throw FlashFailure("unconfirmed")
+            }
             event { listener.onCompleted(FlashCompleted(op.info.id, remote, op.info.fileName, true)) }
     }
     private fun receiveFiles(current: Session, op: Operation, input: DataInputStream, output: DataOutputStream, batch: Boolean) {

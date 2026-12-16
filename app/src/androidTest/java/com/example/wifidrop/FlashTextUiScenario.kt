@@ -34,6 +34,8 @@ import androidx.core.view.WindowInsetsCompat
 import com.example.wifidrop.protocol.flash.FLASH_TEXT_MAX_BYTES
 import com.example.wifidrop.protocol.flash.FlashPeer
 import com.example.wifidrop.protocol.flash.FlashState
+import com.example.wifidrop.protocol.flash.FlashSearch
+import com.example.wifidrop.protocol.flash.FlashSearchPhase
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
@@ -512,14 +514,44 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         ui.visible(appString(R.string.flash_search_again))
         ui.capture(host, directory, "flash-vpn-help")
         ui.click(appString(R.string.flash_search_by_ip))
-        ui.scrollTo(appString(R.string.flash_other_device_ip))
         ui.visible(appString(R.string.flash_other_device_ip))
+        ui.await("IP entry is focused without scrolling") { ui.nodes().any { it.isEditable && it.isFocused } }
         ui.edit("192.168.1.5")
         ui.visible(appString(R.string.session_own_address))
         check(actionFor(appString(R.string.flash_search_address))?.isEnabled == false)
         ui.edit("192,168,1,8")
         ui.await("valid manual address") { actionFor(appString(R.string.flash_search_address))?.isEnabled == true }
-        ui.click(appString(R.string.flash_close))
+        ui.await("manual IP keyboard visible") { imeVisible(host) }
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER)
+        ui.await("manual IP keyboard dismissed by Enter") { !imeVisible(host) }
+        ui.visible(appString(R.string.flash_other_device_ip))
+        val previous = first.copy(id = "old-session", address = "192.168.1.8")
+        val fresh = previous.copy(id = "new-session", label = "Qetara Windows")
+        fun showLookup(phase: FlashSearchPhase, peers: List<FlashPeer>) {
+            instrumentation.runOnMainSync {
+                FlashAndroidRuntime.update { current ->
+                    val lookup = FlashSearch(previous.address, previous.port, phase,
+                        if (phase == FlashSearchPhase.FOUND) fresh.id else null)
+                    current.copy(engine = checkNotNull(current.engine).copy(peers = peers, search = lookup))
+                }
+            }
+        }
+        showLookup(FlashSearchPhase.SEARCHING, listOf(previous))
+        ui.visible(appString(R.string.flash_address_requested))
+        check(ui.matching(previous.label) == null)
+        showLookup(FlashSearchPhase.FAILED, emptyList())
+        ui.visible(appString(R.string.flash_address_no_reply))
+        ui.capture(host, directory, "flash-vpn-no-reply")
+        showLookup(FlashSearchPhase.FOUND, listOf(fresh))
+        ui.visible(appString(R.string.flash_choose_address_result, fresh.label, fresh.address))
+        check(FlashAndroidRuntime.state.value.selectedPeer == null)
+        ui.capture(host, directory, "flash-manual-recovered")
+        checks += "manual_ip_replaces_stale_result_without_retargeting"
+        ui.click(appString(R.string.flash_choose_address_result, fresh.label, fresh.address))
+        ui.await("only an explicit choice selects the fresh activation") {
+            val current = FlashAndroidRuntime.state.value
+            current.selectedPeer == fresh && !current.sendingText && current.engine?.operations?.isEmpty() == true
+        }
         dismissKeyboard()
         checks += "vpn_explanation_retry_and_manual_address_are_reachable"
     }
@@ -795,6 +827,30 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         assertPreparedContent(attachment)
         choose(moved)
         checks += "receiver_changed_endpoint_requires_explicit_selection_and_preserves_preparation"
+
+        val restarted = moved.copy(id = "replacement-id")
+        publishPeers(first, restarted)
+        openSelector()
+        ui.click(restarted.label)
+        ui.visible(appString(R.string.flash_new_session))
+        ui.visible(appString(R.string.flash_text_to_device, restarted.label))
+        ui.visible(appString(R.string.flash_different_port, restarted.address, restarted.port))
+        ui.visible(appString(R.string.flash_move_prepared))
+        ui.capture(host, directory, "flash-receiver-new-session")
+        ui.click(appString(R.string.flash_cancel))
+        ui.await("cancel session change") { ui.matching(appString(R.string.flash_new_session)) == null }
+        check(FlashAndroidRuntime.state.value.selectedPeer == moved)
+        assertPreparedContent(attachment)
+        openSelector()
+        ui.click(restarted.label)
+        ui.click(appString(R.string.flash_use_new_session))
+        ui.await("confirmed new session") {
+            FlashAndroidRuntime.state.value.selectedPeer == restarted &&
+                ui.matching(appString(R.string.flash_new_session)) == null
+        }
+        assertPreparedContent(attachment)
+        check(FlashAndroidRuntime.state.value.engine?.operations.isNullOrEmpty())
+        checks += "new_session_same_label_and_endpoint_requires_confirmation_and_never_submits_content"
 
         // Restore the original receiver for the existing font-scale and real-IME checks.
         choose(first)

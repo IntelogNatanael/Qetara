@@ -18,7 +18,7 @@ internal class FlashSocketInstrumentationScenario(
     private val pcHost: String = "127.0.0.1"
 ) {
     fun run() {
-        val directory = File(instrumentation.targetContext.cacheDir, "flash-sockets-${System.nanoTime()}")
+        val directory = File(instrumentation.targetContext.noBackupFilesDir, "flash-sockets-${System.nanoTime()}")
         val receivedDirectory = File(directory, "received").apply { check(mkdirs()) }
         val serial = Executors.newSingleThreadExecutor()
         val batch = FlashOutgoingBatch()
@@ -45,6 +45,8 @@ internal class FlashSocketInstrumentationScenario(
             }
             override fun onError(error: FlashError) = post { errors += "${error.code}: ${error.message}" }
         }, FlashConfig(port = 39892, discoveryEnabled = false,
+            // Match the Android service when a previous loopback scenario just closed this port.
+            reuseClosedTcpAddress = true,
             bindAddress = if (pcHost == "127.0.0.1") "127.0.0.1" else null,
             lifetimeMs = 180_000, approvalTimeoutMs = 60_000))
         val result = Bundle()

@@ -113,7 +113,8 @@ data class P2pScreenState(
     val hasPendingMessages: Boolean = false,
     val receiverListening: Boolean = false,
     val localLanAddresses: Set<String> = emptySet(),
-    val downloadsRequest: Long = 0L
+    val downloadsRequest: Long = 0L,
+    val lanUnansweredIps: Set<String> = emptySet()
 ) {
     fun isLocalAddress(address: String): Boolean =
         isOwnConnectionAddress(address, lanLocalIp) || localLanAddresses.any { isOwnConnectionAddress(address, it) }

@@ -1,8 +1,15 @@
 package com.example.wifidrop.protocol.flash
 
-import java.net.SocketException
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketException
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -23,9 +30,60 @@ class FlashDiscoveryTest {
             engine.discover()
             assertEquals("discovery_failed", errors.poll(5, TimeUnit.SECONDS)?.code)
             assertTrue(engine.snapshot().active)
+            assertEquals(FlashSearchPhase.FAILED, engine.snapshot().search?.phase)
         } finally {
             engine.stop()
             directory.delete()
+        }
+    }
+
+    @Test fun noReplyIsDifferentFromAnInterfaceErrorAndNeverDiscoversSelf() {
+        val directory = Files.createTempDirectory("flash-silent-search").toFile()
+        val states = LinkedBlockingQueue<FlashState>()
+        val errors = LinkedBlockingQueue<FlashError>()
+        val port = DatagramSocket(0).use { it.localPort }
+        val engine = FlashEngine("Loopback", directory, object : FlashListener {
+            override fun onState(state: FlashState) { if (state.search != null) states.offer(state) }
+            override fun onError(error: FlashError) { errors.offer(error) }
+        }, FlashConfig(port = 0, bindAddress = "127.0.0.1", discoveryPort = port,
+            discoveryBroadcastAddresses = { listOf("127.0.0.1") }))
+        try {
+            engine.start()
+            engine.discover()
+            assertEquals(FlashSearchPhase.SEARCHING, states.poll(3, TimeUnit.SECONDS)?.search?.phase)
+            val done = states.poll(FLASH_QUERY_WINDOW_MS + 3_000, TimeUnit.MILLISECONDS)
+            assertEquals(FlashSearchPhase.NO_REPLY, done?.search?.phase)
+            assertTrue(done!!.active && done.peers.isEmpty() && errors.isEmpty())
+        } finally {
+            engine.stop()
+            directory.delete()
+        }
+    }
+
+    @Test fun localEchoDoesNotSuppressAnotherDevicesDiscovery() {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val port = DatagramSocket(0, loopback).use { it.localPort }
+        val peer = FlashPeer(UUID.randomUUID().toString(), "Local", "127.0.0.1", 8989, System.currentTimeMillis() + 60_000)
+        FlashDiscovery(port, { peer }, { _, _ -> }, { true }, broadcastAddresses = { emptyList() }).use { discovery ->
+            // Reproduce both requests in order from one local socket, independent of OS broadcast routing.
+            val echo = checkNotNull(discovery.discover())
+            val other = UUID.randomUUID().toString()
+            DatagramSocket(0, loopback).use { client ->
+                client.soTimeout = 3_000
+                for (query in listOf(echo, other)) {
+                    val bytes = ByteArrayOutputStream().apply {
+                        DataOutputStream(this).use { it.flashHeader(FLASH_DISCOVER); it.writeUTF(query) }
+                    }.toByteArray()
+                    client.send(DatagramPacket(bytes, bytes.size, loopback, port))
+                }
+                discovery.start()
+                val response = DatagramPacket(ByteArray(1024), 1024)
+                client.receive(response)
+                val input = DataInputStream(ByteArrayInputStream(response.data, 0, response.length))
+                assertEquals(FLASH_ANNOUNCE, input.flashKind())
+                assertEquals(other, input.readUTF())
+                assertEquals(peer.id, readFlashPeer(input, "127.0.0.1").id)
+            }
         }
     }
 

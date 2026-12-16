@@ -59,6 +59,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -497,8 +498,8 @@ object FileTransfer {
                     clientLabel = label,
                     clientNonce = clientNonce
                 )
+                // The envelope is length-delimited. Some TCP relays close both directions on a half-close.
                 out.flush()
-                socket.shutdownOutput()
                 readDiscoveryResponseOrFailure(input)
             }
         }
@@ -528,7 +529,8 @@ object FileTransfer {
         onListening: () -> Unit = {},
         onReceiveFailed: (IncomingFileMetadata, Throwable) -> Unit,
         onCredentialsShared: (peerId: String, peerAddress: String, peerLabel: String) -> Unit = { _, _, _ -> },
-        onAuthenticatedPeerRoute: (PeerRouteObservation) -> Unit = {}
+        onAuthenticatedPeerRoute: (PeerRouteObservation) -> Unit = {},
+        bindAddress: InetAddress? = null
     ) = withContext(Dispatchers.IO) {
         val expectedToken = requireValidToken(expectedTokenRaw)
         val expectedPin = requireValidPin(expectedPinRaw)
@@ -540,7 +542,7 @@ object FileTransfer {
             val clientSlots = Semaphore(4)
             ServerSocket().use { server ->
                 server.reuseAddress = true
-                server.bind(InetSocketAddress(port))
+                server.bind(InetSocketAddress(bindAddress, port))
                 server.soTimeout = 1_000
                 onListening()
                 onStatus(context.getString(R.string.rt_waiting_files_port, port.toString()))

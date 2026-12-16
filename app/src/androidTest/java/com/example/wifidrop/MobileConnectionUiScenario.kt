@@ -30,6 +30,7 @@ internal class MobileConnectionUiScenario(
     private val mode = mutableStateOf(ConnectionMode.WIFI_DIRECT)
     private val expired = mutableStateOf(false)
     private val busy = mutableStateOf(false)
+    private val unanswered = mutableStateOf(false)
     private val advanced = mutableStateOf(false)
     private var permissionRequests = 0
     private var connectionAttempts = 0
@@ -116,6 +117,18 @@ internal class MobileConnectionUiScenario(
             click(R.string.conn_open_chat)
             check(chatOpens == 1)
             checks += "busy_blocks_replacement_explicit_apply_and_chat"
+            val confirmed = session.value.confirmation
+            instrumentation.runOnMainSync { unanswered.value = true }
+            ui.scrollTo(appString(R.string.conn_previous_device))
+            ui.visible(appString(R.string.conn_scan_no_reply))
+            ui.visible(appString(R.string.lan_vpn_help))
+            check(ui.matching(appString(R.string.conn_session_confirmed_hint)) == null)
+            ui.capture(host, output, "vpn-local-no-reply")
+            click(R.string.conn_search_again)
+            ui.await("the selection is available again") { !unanswered.value }
+            ui.visible(appString(R.string.conn_open_chat))
+            check(session.value.confirmation == confirmed && session.value.connectionTargetIp == target.ip)
+            checks += "last_search_failed_retry_keeps_selected_session"
             instrumentation.runOnMainSync { advanced.value = true }
             ui.visible(appString(R.string.shell_destination_ip))
             ui.edit("192.168.1.1")
@@ -174,6 +187,7 @@ internal class MobileConnectionUiScenario(
             activeConnectionMode = mode.value,
             connectionViewMode = if (mode.value == ConnectionMode.LAN) ConnectionViewMode.LAN else ConnectionViewMode.WIFI_DIRECT,
             resolvedTargetIp = current.connectionTargetIp, resolvedTargetLabel = target.label,
+            lanUnansweredIps = if (unanswered.value) setOf(target.ip) else emptySet(),
             targetIp = current.connectionTargetIp.orEmpty(), sessionReady = current.confirmation != null,
             sessionPin = current.pin, authToken = current.token, credentialDraft = current.credentialDraft,
             tokenSyncStatus = current.syncStatus, sessionExpired = expired.value, transferBusy = busy.value
@@ -186,7 +200,7 @@ internal class MobileConnectionUiScenario(
         P2pConnectTab(
             state, onModeChange = { mode.value = it }, onRequestPermission = { permissionRequests++ },
             onOpenWifiSettings = {}, onStartHost = {}, onStartClient = {}, onCancelConnect = {},
-            onDisconnect = {}, onConnectToPeer = {}, onScan = {}, onCancelScan = {},
+            onDisconnect = {}, onConnectToPeer = {}, onScan = { unanswered.value = false }, onCancelScan = {},
             onUsePeer = { ip ->
                 connectionAttempts++
                 session.value = session.value.copy(connectionTargetIp = ip, connectionTargetPeerId = target.peerId,

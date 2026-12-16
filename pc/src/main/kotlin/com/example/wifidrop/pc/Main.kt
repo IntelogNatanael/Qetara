@@ -141,6 +141,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -211,7 +212,8 @@ internal data class ReceiverConfig(
     val deviceLabel: String,
     val sessionDurationMs: Long,
     val allowCredentialsShare: Boolean,
-    val localPeerId: String
+    val localPeerId: String,
+    val bindAddress: InetAddress? = null
 )
 
 internal data class SenderConfig(
@@ -310,7 +312,7 @@ internal data class DesktopChannelFileOffer(
     val createdAtMs: Long
 )
 
-private data class DesktopChannelFileRequest(
+internal data class DesktopChannelFileRequest(
     val offerId: String,
     val requesterId: String,
     val requesterLabel: String,
@@ -410,7 +412,7 @@ internal class PcReceiverServer(
                 serverSocket = server
                 if (!running.get()) return
                 server.reuseAddress = true
-                server.bind(InetSocketAddress(config.port))
+                server.bind(InetSocketAddress(config.bindAddress, config.port))
                 server.soTimeout = 1_000
                 if (!running.get()) return
                 println("Qetara recibe en puerto " + config.port + ". Destino: " + config.outputDir.absolutePath)
@@ -538,22 +540,24 @@ internal class PcReceiverServer(
                             }
 
                             PACKET_FILE -> {
-                                try {
-                                    val saved = synchronized(fileReceiveLock) { receiveEncryptedFilePayload(
-                                        channel = channel,
-                                        receiveDir = config.outputDir,
-                                        remoteIp = remoteIp,
-                                        remoteLabel = envelope.clientLabel,
-                                        remotePeerId = envelope.clientId,
-                                        attemptId = envelope.clientNonce
-                                    ) }
-                                    writeSecureResult(channel, true, "saved:${saved.name}")
-                                    println("Archivo recibido: ${saved.absolutePath}")
+                                val saved = try {
+                                    synchronized(fileReceiveLock) {
+                                        receiveEncryptedFilePayload(
+                                            channel = channel,
+                                            receiveDir = config.outputDir,
+                                            remoteIp = remoteIp,
+                                            remoteLabel = envelope.clientLabel,
+                                            remotePeerId = envelope.clientId,
+                                            attemptId = envelope.clientNonce
+                                        )
+                                    }
                                 } catch (e: Exception) {
                                     if (running.get()) onTransferError(e)
                                     runCatching { writeSecureResult(channel, false, e.message ?: "file_error") }
                                     throw e
                                 }
+                                // The verified copy is already published. A lost ACK cannot turn it into a failed receipt.
+                                writeSecureResult(channel, true, "saved:${saved.name}")
                             }
 
                             PACKET_MESSAGE -> {
@@ -573,21 +577,21 @@ internal class PcReceiverServer(
                                     decodeDesktopChannelFileRequest(message)?.let { request ->
                                         require(request.requesterId == envelope.clientId) { "solicitante_archivo_invalido" }
                                     }
-                                    messageReceipts.deliverOnce(envelope.clientId, envelope.clientNonce, message) {
+                                    val delivered = messageReceipts.deliverOnce(envelope.clientId, envelope.clientNonce, message) {
                                         onMessageReceived(
-                                        DesktopChatEntry(
-                                            timestamp = LocalTime.now().format(uiLogTimeFormatter),
-                                            scope = scope,
-                                            direction = DesktopChatDirection.INCOMING,
-                                            peerLabel = envelope.clientLabel,
-                                            peerAddress = remoteIp,
-                                            message = message,
-                                            peerId = envelope.clientId
-                                        )
+                                            DesktopChatEntry(
+                                                timestamp = LocalTime.now().format(uiLogTimeFormatter),
+                                                scope = scope,
+                                                direction = DesktopChatDirection.INCOMING,
+                                                peerLabel = envelope.clientLabel,
+                                                peerAddress = remoteIp,
+                                                message = message,
+                                                peerId = envelope.clientId
+                                            )
                                         )
                                     }
+                                    if (delivered) println("Mensaje de ${envelope.clientLabel} @ $remoteIp")
                                     writeSecureResult(channel, true, "message_ok")
-                                    println("Mensaje de ${envelope.clientLabel} @ $remoteIp")
                                 } catch (e: Exception) {
                                     writeSecureResult(channel, false, e.message ?: "message_error")
                                     throw e
@@ -644,7 +648,7 @@ internal class PcReceiverServer(
         writeResumeOffset(channel, received)
 
         var lastPercent = -1
-        logProgress(incomingName, received, total, remoteLabel, remoteIp, force = true)
+        logProgress(incomingName, received, total, remoteLabel, remoteIp)
 
         FileOutputStream(partial, received > 0L).use { fos ->
             val out = BufferedOutputStream(fos)
@@ -664,7 +668,7 @@ internal class PcReceiverServer(
                             val percent = ((received * 100) / total).toInt()
                             if (percent != lastPercent && percent % 5 == 0) {
                                 lastPercent = percent
-                                logProgress(incomingName, received, total, remoteLabel, remoteIp, force = false)
+                                logProgress(incomingName, received, total, remoteLabel, remoteIp)
                             }
                         }
                     }
@@ -689,7 +693,7 @@ internal class PcReceiverServer(
         val target = completedTransfers.publishVerified(
             partial, remotePeerId, attemptId, incomingName, total, expectedHash, ::checkReceiveActive
         )
-        logProgress(incomingName, received, total, remoteLabel, remoteIp, force = true)
+        println("Archivo recibido: ${target.absolutePath}")
         onFileReceived(target, remoteLabel)
         return target
     }
@@ -705,16 +709,11 @@ internal class PcReceiverServer(
         received: Long,
         total: Long,
         remoteLabel: String,
-        remoteIp: String,
-        force: Boolean
+        remoteIp: String
     ) {
         onFileProgress(fileName, received, total, remoteLabel)
         val pct = if (total > 0) ((received.toDouble() * 100) / total).toInt() else 100
         val line = "[$remoteLabel@$remoteIp] $fileName: $pct% (${formatBytes(received)}/${formatBytes(total)})"
-        if (force) {
-            println(line)
-            return
-        }
         println(line)
     }
 }
@@ -788,13 +787,7 @@ internal fun sendFileToPeer(
                     }
                     var sent = resumeOffset
                     onProgress(sent, total)
-                    logSendProgress(
-                        fileName = safeName,
-                        sent = sent,
-                        total = total,
-                        host = config.targetHost,
-                        force = true
-                    )
+                    if (sent < total) logSendProgress(safeName, sent, total, config.targetHost, force = true)
 
                     val buffer = ByteArray(MAX_SECURE_FILE_CHUNK_BYTES)
                     while (true) {
@@ -812,7 +805,7 @@ internal fun sendFileToPeer(
                             if (percent != lastPercent) {
                                 onProgress(sent, total)
                                 lastPercent = percent
-                                logSendProgress(safeName, sent, total, config.targetHost, force = false)
+                                if (sent < total) logSendProgress(safeName, sent, total, config.targetHost, force = false)
                             }
                         }
                     }
@@ -1317,7 +1310,7 @@ private fun discoverDesktopLanPeers(
     }
 }
 
-private fun probeDesktopLanPeer(
+internal fun probeDesktopLanPeer(
     hostAddress: String,
     port: Int,
     clientId: String,
@@ -1340,9 +1333,8 @@ private fun probeDesktopLanPeer(
                 clientLabel = sanitizePeerLabel(deviceLabel),
                 clientNonce = nonce
             )
+            // The envelope is length-delimited. Keep the return path open across TCP relays.
             output.flush()
-            runCatching { socket.shutdownOutput() }
-
             val payload = readDiscoveryResponseOrFailure(input)
             DesktopLanPeer(
                 id = payload.peerId,
@@ -1439,7 +1431,7 @@ internal fun decodeDesktopChatPayload(messageRaw: String): Pair<DesktopChatScope
     }
 }
 
-private fun encodeDesktopChannelFileOffer(offer: DesktopChannelFileOffer): String {
+internal fun encodeDesktopChannelFileOffer(offer: DesktopChannelFileOffer): String {
     return TRANSPORT_CHAT_MARKER + buildDesktopJson(
         "kind" to "file_offer",
         "scope" to "GLOBAL_LAN",
@@ -1453,7 +1445,7 @@ private fun encodeDesktopChannelFileOffer(offer: DesktopChannelFileOffer): Strin
     )
 }
 
-private fun encodeDesktopChannelFileRequest(request: DesktopChannelFileRequest): String {
+internal fun encodeDesktopChannelFileRequest(request: DesktopChannelFileRequest): String {
     return TRANSPORT_CHAT_MARKER + buildDesktopJson(
         "kind" to "file_request",
         "offer_id" to request.offerId.take(120),
@@ -1480,7 +1472,7 @@ internal fun decodeDesktopChannelFileOffer(messageRaw: String): DesktopChannelFi
     )
 }
 
-private fun decodeDesktopChannelFileRequest(messageRaw: String): DesktopChannelFileRequest? {
+internal fun decodeDesktopChannelFileRequest(messageRaw: String): DesktopChannelFileRequest? {
     val payload = messageRaw.trim().removePrefix(TRANSPORT_CHAT_MARKER)
     if (payload == messageRaw.trim()) return null
     if (desktopJsonString(payload, "kind") != "file_request") return null
@@ -4053,7 +4045,8 @@ private fun runLocalE2eSelfTest(
     val payload = File(testRoot, "payload.bin")
     generateRandomFile(payload, 2 * 1024 * 1024 + 257)
 
-    val port = findFreePort(preferred = defaultPort + 1)
+    val loopback = InetAddress.getByName("127.0.0.1")
+    val port = findFreePort(loopback, preferred = defaultPort + 1)
     val receiverConfig = ReceiverConfig(
         token = token,
         pin = pin,
@@ -4062,9 +4055,11 @@ private fun runLocalE2eSelfTest(
         deviceLabel = "SelfTestPC",
         sessionDurationMs = 30 * 60_000L,
         allowCredentialsShare = false,
-        localPeerId = localPeerId
+        localPeerId = localPeerId,
+        bindAddress = loopback
     )
-    val receiver = PcReceiverServer(receiverConfig, localNoiseIdentity)
+    val ready = CountDownLatch(1)
+    val receiver = PcReceiverServer(receiverConfig, localNoiseIdentity, onReady = { ready.countDown() })
     val receiverThread = Thread {
         receiver.runBlocking()
     }.apply {
@@ -4072,8 +4067,6 @@ private fun runLocalE2eSelfTest(
         name = "wifidrop-selftest-receiver"
         start()
     }
-
-    Thread.sleep(400)
 
     val senderConfig = SenderConfig(
         token = token,
@@ -4087,6 +4080,7 @@ private fun runLocalE2eSelfTest(
     )
 
     try {
+        check(ready.await(5, TimeUnit.SECONDS)) { "El receptor de prueba no se inició" }
         println("[SelfTest] Caso 1: envío completo + validación hash")
         sendFileToPeer(payload, senderConfig)
         val expectedHash = sha256OfFile(payload)
@@ -4106,9 +4100,11 @@ private fun runLocalE2eSelfTest(
             totalBytes = payload.length(),
             expectedHash = expectedHash
         )
-        writeFirstBytes(source = payload, target = partial, bytes = (payload.length() * 35L) / 100L)
-
-        sendFileToPeer(payload, senderConfig)
+        val expectedOffset = (payload.length() * 35L) / 100L
+        writeFirstBytes(source = payload, target = partial, bytes = expectedOffset)
+        var firstOffset: Long? = null
+        sendFileToPeer(payload, senderConfig) { sent, _ -> if (firstOffset == null) firstOffset = sent }
+        check(firstOffset == expectedOffset) { "La transferencia no se reanudó desde el punto esperado" }
         val received2 = latestReceivedFile(receiveDir)
             ?: error("Caso 2 fallido: no se encontró archivo recibido")
         check(sha256OfFile(received2) == expectedHash) {
@@ -4162,17 +4158,17 @@ private fun latestReceivedFile(dir: File): File? {
         ?.maxByOrNull { it.lastModified() }
 }
 
-private fun findFreePort(preferred: Int? = null): Int {
+private fun findFreePort(address: InetAddress, preferred: Int? = null): Int {
     if (preferred != null) {
         runCatching {
             ServerSocket().use { socket ->
                 socket.reuseAddress = true
-                socket.bind(InetSocketAddress(preferred))
+                socket.bind(InetSocketAddress(address, preferred))
                 return preferred
             }
         }
     }
-    ServerSocket(0).use { socket ->
+    ServerSocket(0, 1, address).use { socket ->
         return socket.localPort
     }
 }

@@ -181,6 +181,7 @@ fun deriveP2pScreenRouteState(
             lanScanning = input.lanDiscoveryState.scanning,
             vpnActive = input.lanDiscoveryState.vpnActive,
             localLanAddresses = localAddresses,
+            lanUnansweredIps = input.lanDiscoveryState.lastScan?.stillUnanswered(transferState.knownPeers).orEmpty(),
             session = P2pScreenSessionState(
                 authToken = input.sessionState.token,
                 sessionPin = input.sessionState.pin,

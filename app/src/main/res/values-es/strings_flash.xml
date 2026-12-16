@@ -9,7 +9,7 @@
     <string name="flash_active">Flash activo. Comparte texto o archivos con otro equipo.</string>
     <string name="flash_active_title">Flash activo</string>
     <string name="flash_add_files">Agregar archivos</string>
-    <string name="flash_address_requested">Dirección solicitada. Espera a que aparezca el equipo o revisa su conexión.</string>
+    <string name="flash_address_requested">Comprobando la dirección…</string>
     <string name="flash_allow_notifications">Permitir avisos</string>
     <string name="flash_android_stopped">Android detuvo Flash. Puedes activarlo de nuevo cuando lo necesites.</string>
     <string name="flash_available_duration">Disponible durante 30 minutos</string>
@@ -21,7 +21,7 @@
     <string name="flash_channel_description">Estado y solicitudes de la sesión Flash que activas.</string>
     <string name="flash_channel_name">Flash temporal</string>
     <string name="flash_check_address">Revisa la dirección del otro equipo e inténtalo de nuevo.</string>
-    <string name="flash_check_same_wifi">Comprueba que ambos estén en la misma Wi-Fi y pulsa «Volver a buscar».</string>
+    <string name="flash_check_same_wifi">Comprueba que ambos estén en la misma red local y pulsa «Volver a buscar».</string>
     <string name="flash_choose_available_device">Vuelve a elegir un equipo disponible y al menos un archivo.</string>
     <string name="flash_choose_receiver">Elegir receptor</string>
     <string name="flash_closing_session">Cerrando las conexiones de esta sesión.</string>
@@ -32,12 +32,15 @@
     <string name="flash_delivery_confirmed">Entrega confirmada por el otro equipo.</string>
     <string name="flash_delivery_confirmed_detail">El otro equipo confirmó la recepción y verificación del archivo.</string>
     <string name="flash_device_label">Equipo: %1$s</string>
-    <string name="flash_discovery_description">Los equipos con Flash activo en tu Wi-Fi aparecen aquí al activar la sesión.</string>
-    <string name="flash_discovery_requested">Búsqueda solicitada. Activa Flash en el otro equipo si no aparece.</string>
+    <string name="flash_discovery_description">Activa Flash en el otro equipo y conéctalo a la misma red local.</string>
+    <string name="flash_discovery_requested">Buscando equipos con Flash…</string>
+    <string name="flash_search_no_reply">Ningún equipo respondió a esta búsqueda. Prueba con la IP del otro equipo.</string>
+    <string name="flash_choose_address_result">Elegir %1$s · %2$s</string>
     <string name="flash_error_approval_expired">La confirmación caducó. Vuelve a solicitar el envío desde el equipo emisor y compara el nuevo código en ambos equipos.</string>
     <string name="flash_error_batch_incompatible">El otro equipo no admite una confirmación por lote. Actualiza Qetara en ambos equipos.</string>
     <string name="flash_error_busy">El otro equipo ya está atendiendo una transferencia. Espera y vuelve a intentar.</string>
     <string name="flash_error_cancelled">Transferencia cancelada. Puedes volver a intentarlo cuando quieras.</string>
+    <string name="flash_address_no_reply">El equipo no respondió. Comprueba la IP y que Flash siga activo en el otro equipo.</string>
     <string name="flash_error_discovery">No se pudo buscar en la red local. Comprueba la conexión, la dirección y que Flash esté activo en el otro equipo.</string>
     <string name="flash_error_expired">La solicitud o sesión expiró. Activa Flash y vuelve a intentar.</string>
     <string name="flash_error_generic">No se pudo completar la transferencia. Revisa Flash y la conexión del otro equipo.</string>
@@ -56,7 +59,7 @@
     <string name="flash_file_prepared">Archivo preparado. Elige el equipo receptor y envía la solicitud.</string>
     <string name="flash_file_with_size">%1$s · %2$s</string>
     <string name="flash_got_it">Entendido</string>
-    <string name="flash_hide_manual_address">Ocultar dirección manual</string>
+    <string name="flash_hide_manual_address">Ver equipos</string>
     <string name="flash_intro_description">Envía y recibe texto y archivos con otro equipo en la misma Wi-Fi.</string>
     <string name="flash_intro_step_activate">Activa Flash en ambos equipos</string>
     <string name="flash_intro_step_choose">Elige el equipo y escribe texto o añade archivos</string>
@@ -196,7 +199,7 @@
         <item quantity="many">Lote de %1$d archivos: compara la verificación en ambos equipos.</item>
         <item quantity="other">Lote de %1$d archivos: compara la verificación en ambos equipos.</item>
     </plurals>
-    <string name="flash_text_to_device">Para: %1$s</string>
+    <string name="flash_text_to_device">Para %1$s</string>
     <string name="flash_change_short">Cambiar</string>
     <string name="flash_text_placeholder">Escribe o pega un mensaje</string>
     <string name="flash_cancel">Cancelar</string>
@@ -254,7 +257,7 @@
         <item quantity="many">Enviar %1$d archivos</item>
         <item quantity="other">Enviar %1$d archivos</item>
     </plurals>
-    <string name="lan_vpn_help">VPN detectada. Si faltan equipos, revisa si tu VPN permite acceder a la red local. Ambos equipos deben estar en la misma Wi-Fi.</string>
+    <string name="lan_vpn_help">VPN activa. Si falta un equipo de tu red, revisa si la VPN permite el acceso a la red local.</string>
     <string name="flash_waiting_other">Confirmaste en este equipo. Esperando al otro…</string>
     <string name="flash_nearby">Equipos cercanos</string>
     <string name="flash_empty_chat">Escribe un mensaje o adjunta un archivo. Compara el código en ambos equipos en cada envío.</string>
@@ -264,12 +267,16 @@
     <string name="flash_other_results">Ver todos (+%1$d)</string>
     <string name="flash_only_peer">Solo %1$s</string>
     <string name="flash_latest">Ir al último</string>
-    <string name="flash_confirm_destination">¿Cambiar a %1$s?</string>
-    <string name="flash_move_prepared">El borrador y los adjuntos que preparaste para %1$s quedarán listos para enviar a %2$s. Aún no se enviará nada.</string>
+    <string name="flash_new_session">Nueva sesión de Flash</string>
+    <string name="flash_move_to_new_session">Cambió la sesión de Flash. Comprueba que este sea el equipo correcto.</string>
+    <string name="flash_use_new_session">Usar nueva sesión</string>
+    <string name="flash_confirm_destination">¿Cambiar el destinatario?</string>
+    <string name="flash_prepared_for">Preparado para %1$s</string>
+    <string name="flash_move_prepared">El borrador y los adjuntos quedarán listos sin enviarse.</string>
     <string name="flash_confirm_change">Cambiar destinatario</string>
     <string name="flash_short_delivered">Entregado</string>
     <string name="flash_short_received">Recibido</string>
-    <string name="flash_not_delivered">Sin confirmar</string>
+    <string name="flash_not_delivered">Entrega sin confirmar</string>
     <string name="flash_session_time">Flash · %1$s</string>
     <string name="flash_other_arrival">De %1$s · Ver todos</string>
     <string name="flash_picker_offline">El equipo ya no está disponible. Vuelve a buscarlo y comprueba su dirección.</string>

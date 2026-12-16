@@ -84,3 +84,20 @@ tasks.register<JavaExec>("designPreview") {
     )
     systemProperty("java.awt.headless", "true")
 }
+
+// Explicitly separate from :pc:test. Uses only the named test emulator and temporary ADB mappings.
+tasks.register<JavaExec>("emulatorInteractions") {
+    group = "verification"
+    description = "Exercise normal and Flash sockets with a disposable emulator (-PqaEmulator=emulator-NNNN)."
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.example.wifidrop.pc.EmulatorInteractions")
+    args(providers.gradleProperty("qaEmulator").getOrElse(""), layout.buildDirectory.dir("reports/interop").get().asFile.absolutePath,
+        providers.gradleProperty("qaDiscovery").getOrElse("suite"))
+    environment("QETARA_FLASH_ANDROID_HOST", "")
+    environment("QETARA_SESSION_EMULATOR_QA", "1")
+    environment("QETARA_FLASH_EMULATOR_QA", "1")
+    environment("QETARA_FLASH_TEXT_EMULATOR_QA", "1")
+    systemProperty("java.awt.headless", "true")
+    maxHeapSize = "256m"
+}

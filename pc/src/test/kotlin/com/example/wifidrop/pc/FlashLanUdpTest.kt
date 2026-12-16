@@ -145,7 +145,7 @@ class FlashLanUdpTest {
         }
     }
 
-    // The production responder rate-limits all responses (including self-broadcast) to one per 200 ms.
+    // The production responder limits replies to other devices to one per 200 ms.
     private fun settleResponseLimit() = Thread.sleep(350)
 
     private fun <T> edt(action: () -> T): T {

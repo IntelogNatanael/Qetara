@@ -53,8 +53,8 @@ object DesktopDesignPreview {
             Locale.setDefault(Locale.forLanguageTag("es"))
             DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run"))
             val points = listOf(
-                "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,381],"reply":[1042,381],"receiverChoice":[415,356],"copyText":[375,301],"alternative":[402,402],"move":[762,494]}""",
-                "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,272],"viewText":[159,439],"reply":[679,442],"alternative":[205,321],"move":[590,403],"copyText":[198,212]}"""
+                "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,348],"latest":[940,694],"reply":[1042,381],"receiverChoice":[422,402],"manual":[730,524],"copyText":[375,301],"alternative":[415,447],"move":[762,494]}""",
+                "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,310],"manual":[554,434],"viewText":[159,407],"latest":[441,523],"reply":[679,442],"alternative":[205,352],"move":[590,403],"copyText":[198,212]}"""
             )
             for ((name, coordinates) in points) {
                 val file = File(output, "$name.json").apply { writeText(coordinates) }

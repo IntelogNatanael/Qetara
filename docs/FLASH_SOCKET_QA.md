@@ -1,4 +1,40 @@
-# Flash: prueba optativa PC y Android
+# Pruebas de interacción entre Android y escritorio
+
+## Recorrido con un emulador desechable
+
+Instala las dos compilaciones de depuración de esta rama en un emulador sin datos personales. Cierra cualquier sesión de Flash en el emulador. El ordenador necesita JDK 21, el SDK de Android, `adb` en el PATH y los puertos de prueba libres. Sustituye el número del emulador por el tuyo.
+
+```powershell
+$serial = 'emulator-5582'
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :pc:testClasses
+adb -s $serial install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb -s $serial install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+.\gradlew.bat :pc:emulatorInteractions "-PqaEmulator=$serial"
+```
+
+El [ejecutor](../pc/src/test/kotlin/com/example/wifidrop/pc/EmulatorInteractions.kt) usa `--no-rebind` y retira solo las redirecciones que ha creado. Comprueba el resultado de JUnit y de la instrumentación Android tras cada recorrido. Los informes de Android se guardan en `pc/build/reports/interop`. Si una prueba falla, se interrumpe el recorrido.
+
+| Recorrido | Comprobaciones |
+| --- | --- |
+| `flash-emulator-discovery` | Android envía una consulta UDP directa al alias del PC y comprueba el identificador temporal y el puerto de la respuesta. Busca al mismo equipo por TCP y verifica que sigue apareciendo una sola vez, sin iniciar transferencias. El emulador y el PC usan UDP 39895. El PC reserva un puerto TCP temporal. |
+| `session-sockets` | El PC y Android usan receptores WDRP en direcciones de bucle local, credenciales efímeras y almacenes de identidad separados. La prueba deniega un mensaje y un archivo, comprueba la instrucción para aprobar en el teléfono, acepta la nueva solicitud y confirma de nuevo tras el intercambio. Prueba Chat al límite de 2.000 unidades, Canal Wi-Fi, ofertas y solicitudes de archivos en ambos sentidos. Compara los archivos byte a byte y repite los mismos identificadores para detectar duplicados. |
+| `flash-sockets` | Dos archivos por dirección. Comprueba una comparación de código por lote, contenido, confirmaciones y limpieza de los archivos temporales. |
+| `flash-text-service-sockets` | El servicio Android y el controlador de escritorio intercambian texto. Se comprueba la edición durante el envío, el rechazo y el reintento. El servicio adjunta un documento local antes del primer mensaje, lo envía tras un rechazo de texto y comprueba el original y la limpieza de cada copia. La reactivación inmediata conserva el adjunto pendiente y su destino anterior para solicitar confirmación. Genera otra identidad, deja la conversación vacía y no selecciona ningún receptor. |
+
+Los cuatro recorridos usan sockets reales. Las decisiones de consentimiento se ejercitan con acciones de prueba. ADB redirige los puertos 39891 a 39893 para los intercambios de contenido y la prueba de texto usa también el puerto 8989. Desde el emulador, [10.0.2.2 conduce al bucle local del ordenador](https://developer.android.com/studio/run/emulator-networking-address). El recorrido de descubrimiento se ejecuta antes de crear esas redirecciones. Los avisos UDP se dirigen al alias del PC. La difusión a través de un router físico requiere una prueba en esa red.
+
+### Aislar el efecto de una VPN de laboratorio
+
+Para ejecutar únicamente el descubrimiento, añade `-PqaDiscovery=allowed` al comando de Gradle. Con una VPN de prueba que descarte el tráfico de Qetara hacia el alias del ordenador, usa `-PqaDiscovery=blocked`. El parámetro indica el resultado esperado. La prueba no instala ni configura una VPN. Verifica la ruta en el emulador antes y después, y vuelve a ejecutar `allowed` para comprobar la recuperación.
+
+| Ruta al PC | Consulta UDP | Conexión por IP |
+| --- | --- | --- |
+| Permitida | `FOUND` | `FOUND` con la misma activación |
+| Descartada en el túnel | `NO_REPLY` | `FAILED`, sin equipo seleccionable |
+
+Un fallo aislado sin una prueba positiva inicial y otra de recuperación no permite atribuir el problema a la VPN.
+
+## Prueba de lotes por separado
 
 Esta prueba usa el controlador de lotes de escritorio, `FlashOutgoingBatch` de Android y el motor Flash real en ambos procesos. Envía dos archivos por dirección (128 KiB y 512 KiB + 31 bytes), compara un código Noise por lote en ambos equipos (dos comparaciones en total) y exige igualdad SHA-256 del contenido recibido. Solo crea archivos de prueba en carpetas temporales propias; no abre actividades ni usa descargas existentes.
 

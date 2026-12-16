@@ -19,8 +19,10 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
     private var localization = false
     private var localizationRelease = false
     private var localizationExpectedLanguage: String? = null
+    private var sessionSockets = false
     private var flashSockets = false
     private var flashUdp = false
+    private var emulatorDiscovery: Bundle? = null
     private var flashApprovalPreview = false
     private var mobileMessagesUi = false
     private var mobileMessagesFontScale: String? = null
@@ -38,8 +40,10 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         localization = arguments?.getString("scenario") == "localization"
         localizationRelease = arguments?.getString("scenario") == "localization-release"
         localizationExpectedLanguage = arguments?.getString("expected-language")
+        sessionSockets = arguments?.getString("scenario") == "session-sockets"
         flashSockets = arguments?.getString("scenario") == "flash-sockets"
         flashUdp = arguments?.getString("scenario") == "flash-udp"
+        emulatorDiscovery = arguments?.takeIf { it.getString("scenario") == "flash-emulator-discovery" }
         flashApprovalPreview = arguments?.getString("scenario") == "flash-approval-preview"
         mobileMessagesUi = arguments?.getString("scenario") == "mobile-messages-ui"
         mobileMessagesFontScale = arguments?.getString("font-scale")
@@ -61,6 +65,10 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         }
         if (localization) {
             LocalizationInstrumentationScenario(this, localizationExpectedLanguage).run()
+            return
+        }
+        if (sessionSockets) {
+            SessionSocketScenario(this).run()
             return
         }
         if (flashTextServiceSockets) {
@@ -90,6 +98,10 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         }
         if (flashApprovalPreview) {
             FlashApprovalPreviewScenario(this).run()
+            return
+        }
+        emulatorDiscovery?.let {
+            FlashEmulatorDiscoveryScenario(this).run(it)
             return
         }
         if (flashUdp) {

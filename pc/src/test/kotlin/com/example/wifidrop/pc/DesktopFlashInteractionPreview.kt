@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.example.wifidrop.protocol.flash.*
+import java.awt.event.KeyEvent as AwtKeyEvent
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -134,13 +135,73 @@ object DesktopFlashInteractionPreview {
         runCase("search-focus-and-escape") {
             receiveText()
             click("editor")
+            moveCaretToEnd()
             press(Key.F, ctrl = true)
+            typeText("contenido")
             snapshot("search-open")
             press(Key.Enter)
             assertDraft(INITIAL_DRAFT, "Search left keyboard input in the draft")
             press(Key.Escape)
             snapshot("search-closed")
+            typeText("!")
+            assertDraft(INITIAL_DRAFT + "!", "Escape did not restore the original editor after Ctrl+F")
             check(transport.sentTexts.isEmpty())
+        }
+        runCase("two-way-conversation") {
+            val question = "¿Tienes la propuesta del taller?"
+            val followUp = "Gracias, la reviso ahora."
+            click("editor")
+            press(Key.A, ctrl = true)
+            typeText(question)
+            assertDraft(question, "Typing changed accented characters")
+            ctrlEnter()
+            await("one delivery") { transport.sentTexts.singleOrNull() == question && !state().sendPending }
+            transport.completeOutgoing()
+            await("draft cleared on confirmation") { !state().busy && state().textDraft.isEmpty() }
+            receiveText("Sí, acabo de añadir las fechas. Te paso las notas.")
+            click("editor")
+            typeText(followUp)
+            val file = File(output, "fixtures/Notas del taller.txt").apply { writeText("Martes a las 10. Revisión del material.") }
+            transport.receive(file)
+            await("attachment in the conversation") { state().transfers.any { it.file == file && !it.busy } }
+            receiveText("Nos vemos en la biblioteca a las cuatro 🙂")
+            if (points.has("openChat")) click("openChat")
+            settle()
+            assertDraft(followUp, "A message or file overwrote the reply being written")
+            check(state().transfers.count { it.outgoing } == 1 && transport.sentTexts.single() == question)
+            check(clipboard.reads == 0 && clipboard.writes.isEmpty())
+        }
+        runCase("follow-latest-and-preserve-reading") {
+            if (points.has("openChat")) click("openChat")
+            repeat(10) { receiveText("Mensaje ${it + 1} · Avísame cuando llegues.") }
+            settle()
+            check(onEdt { !reading.list.canScrollBackward && reading.list.canScrollForward })
+            check(firstVisibleId() == state().transfers.last().id) { "A new message did not stay in view" }
+            snapshot("thread-live")
+            onEdt { reading.list.requestScrollToItem(3) }
+            settle()
+            val anchor = firstVisibleId()
+            check(anchor != state().transfers.last().id)
+            receiveText("Mensaje 11 · Ya estoy aquí.")
+            settle()
+            check(firstVisibleId() == anchor) { "Reading was interrupted by an incoming message" }
+            check(onEdt { reading.lastRead } != state().transfers.last().id)
+            if (points.has("openChat")) {
+                click("openChat")
+                receiveText("Mensaje 12 · Te espero en la entrada.")
+                click("openChat")
+                settle()
+                check(firstVisibleId() == anchor) { "Returning from the compact editor lost the reading position" }
+            }
+            snapshot("thread-new-while-reading")
+            if (points.has("latest")) {
+                click("latest")
+                settle()
+                check(firstVisibleId() == state().transfers.last().id && onEdt { !reading.list.canScrollBackward }) {
+                    "Go to latest did not reveal the new message"
+                }
+            }
+            assertDraft(INITIAL_DRAFT, "Reading the conversation changed the draft")
         }
         if (points.has("reply")) runCase("reply-keeps-content", selectPeer = false) {
             receiveText()
@@ -166,6 +227,22 @@ object DesktopFlashInteractionPreview {
             assertDraft(INITIAL_DRAFT, "Moving a draft changed its contents")
             check(transport.sentTexts.isEmpty())
         }
+        if (points.has("move")) runCase("confirm-restarted-receiver") {
+            val replacement = transport.restartPeer()
+            await("new peer at the same address") { state().session.peers.singleOrNull() == replacement }
+            check(state().selectedPeer == null)
+            click("receiver")
+            click("receiverChoice")
+            snapshot("new-session-before-decision")
+            press(Key.Escape)
+            check(state().receiverSelection == transport.peer && state().selectedPeer == null)
+            assertDraft(INITIAL_DRAFT, "Cancelling a session change cleared the draft")
+            click("receiverChoice")
+            click("move")
+            check(state().selectedPeer == replacement)
+            assertDraft(INITIAL_DRAFT, "Confirming a new session changed the draft")
+            check(transport.sentTexts.isEmpty())
+        }
         runCase("shortcut-without-receiver", selectPeer = false, hasReceiver = false) {
             click("editor")
             ctrlEnter(repeats = 4)
@@ -173,6 +250,32 @@ object DesktopFlashInteractionPreview {
             check(transport.sentTexts.isEmpty()) { "Text was sent without a receiver" }
             check(state().textDraft == INITIAL_DRAFT) { "Blocked shortcut changed the draft" }
             check(clipboard.reads == 0)
+        }
+        if (points.has("manual")) runCase("manual-ip-focus-and-escape", selectPeer = false) {
+            click("receiver")
+            click("manual")
+            typeText(transport.peer.address)
+            snapshot("manual-address")
+            key(Key.Enter, KeyEventType.KeyUp)
+            ctrlEnter()
+            settle()
+            check(transport.lookups.isEmpty()) { "Unpaired or modified Enter started discovery" }
+            repeat(3) { key(Key.Enter, KeyEventType.KeyDown) }
+            check(transport.lookups.isEmpty()) { "A held key started discovery" }
+            key(Key.Enter, KeyEventType.KeyUp)
+            await("one manual lookup") { transport.lookups.isNotEmpty() }
+            settle()
+            check(transport.lookups == listOf(transport.peer.address to transport.peer.port))
+            snapshot("manual-result")
+            press(Key.Escape)
+            click("receiver")
+            click("manual")
+            press(Key.NumPadEnter)
+            await("reuse address after Escape") { transport.lookups.size >= 2 }
+            check(transport.lookups == List(2) { transport.peer.address to transport.peer.port })
+            press(Key.Escape)
+            check(state().selectedPeer == null && transport.sentTexts.isEmpty() && clipboard.reads == 0)
+            assertDraft(INITIAL_DRAFT, "Looking up an IP changed the message")
         }
         runCase("selector-focus-and-escape", selectPeer = false) {
             click("editor")
@@ -199,6 +302,7 @@ object DesktopFlashInteractionPreview {
             runCase("expanded-text-copy") {
                 receiveText()
                 if (points.has("openChat")) click("openChat")
+                snapshot("expanded-text-before-open")
                 click("viewText")
                 snapshot("expanded-text-before-copy")
                 click("copyText")
@@ -211,18 +315,22 @@ object DesktopFlashInteractionPreview {
             results += "SKIP expanded-text-copy: viewText and copyText points were not supplied"
         }
         File(output, "interaction-results.txt").writeText(
-            "Production Compose UI, ${points.width}x${points.height}, density 1; synthetic input/clipboard/transport; no OS input or network.\n" +
+            "Production Compose UI, ${points.width}x${points.height}, density 1, font scale ${points.fontScale}; synthetic input/clipboard/transport; no OS input or network.\n" +
                 results.joinToString("\n") + "\n"
         )
     }
 
     /** This intentionally parses only the documented flat numeric configuration, not arbitrary JSON. */
     private class Points(json: String) {
+        val fontScale = Regex("\"fontScale\"\\s*:\\s*(\\d+(?:\\.\\d+)?)").find(json)?.groupValues?.get(1)?.toFloat() ?: 1f
         val width = Regex("\"width\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toInt() ?: 1160
         val height = Regex("\"height\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toInt() ?: 800
         private val points = Regex("\"([A-Za-z]+)\"\\s*:\\s*\\[\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*]")
             .findAll(json).associate { it.groupValues[1] to Offset(it.groupValues[2].toFloat(), it.groupValues[3].toFloat()) }
-        init { require(width >= 800 && height >= 620) { "Use the supported desktop workspace dimensions" } }
+        init {
+            require(width >= 800 && height >= 620) { "Use the supported desktop workspace dimensions" }
+            require(fontScale in 1f..2f)
+        }
         fun has(name: String) = points[name]?.let { it.x > 0 && it.y > 0 } == true
         fun required(name: String): Offset = checkNotNull(points[name]) { "Missing observed point: $name" }.also {
             require(it.x > 0 && it.x < width && it.y > 0 && it.y < height) { "Point $name is outside the scene or still a placeholder" }
@@ -236,6 +344,8 @@ object DesktopFlashInteractionPreview {
         hasReceiver: Boolean = true
     ) : AutoCloseable {
         val clipboard = MemoryClipboard()
+        lateinit var reading: FlashReadingPosition
+            private set
         lateinit var transport: MemoryTransport
             private set
         private val controller = onEdt {
@@ -254,7 +364,7 @@ object DesktopFlashInteractionPreview {
                 controller.updateTextDraft(INITIAL_DRAFT)
             }
             scene = onEdt {
-                ImageComposeScene(points.width, points.height, density = Density(1f)) {
+                ImageComposeScene(points.width, points.height, density = Density(1f, points.fontScale)) {
                     MaterialTheme(colors = qetaraDesktopColors, typography = qetaraTypography, shapes = qetaraShapes) {
                         DesktopWorkspace(
                             state = DesktopDesignPreview.workspaceFixture(emptyList(), "flash-text")
@@ -262,7 +372,8 @@ object DesktopFlashInteractionPreview {
                             actions = DesktopDesignPreview.previewActions(), chatContent = {}, activityContent = {},
                             flashVisible = true,
                             flashContent = {
-                                DesktopFlashPanel(controller, "Qetara de ejemplo", listOf("192.0.2.10"), {}, {}, {})
+                                reading = rememberFlashReadingPosition(controller.state)
+                                DesktopFlashPanel(controller, "Qetara de ejemplo", listOf("192.0.2.10"), {}, {}, {}, reading = reading)
                             }
                         )
                     }
@@ -295,6 +406,17 @@ object DesktopFlashInteractionPreview {
             }
             pump()
         }
+        fun typeText(value: String) {
+            // TextField on desktop recognizes typed characters via the native KEY_TYPED event.
+            onEdt {
+                val source = java.awt.Canvas()
+                for (c in value) {
+                    val typed = AwtKeyEvent(source, AwtKeyEvent.KEY_TYPED, 0L, 0, AwtKeyEvent.VK_UNDEFINED, c)
+                    scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, c.code, nativeEvent = typed))
+                }
+            }
+            pump()
+        }
         fun key(key: Key, type: KeyEventType, ctrl: Boolean = false) {
             onEdt { scene.sendKeyEvent(KeyEvent(key, type, isCtrlPressed = ctrl)) }
             pump()
@@ -324,9 +446,13 @@ object DesktopFlashInteractionPreview {
                 Thread.sleep(10)
             }
         }
-        fun receiveText() {
-            transport.receive(FlashText.createFile(File(output, "fixtures"), RECEIVED_TEXT))
-            await("received text") { state().transfers.any { it.textBody == RECEIVED_TEXT && !it.busy } }
+        fun firstVisibleId() = onEdt {
+            val list = reading.list
+            list.layoutInfo.visibleItemsInfo.first { it.index == list.firstVisibleItemIndex }.key
+        }
+        fun receiveText(body: String = RECEIVED_TEXT) {
+            transport.receive(FlashText.createFile(File(output, "fixtures"), body))
+            await("received text") { state().transfers.any { it.textBody == body && !it.busy } }
             pump()
         }
         fun snapshot(name: String) {
@@ -350,9 +476,15 @@ object DesktopFlashInteractionPreview {
     }
 
     private class MemoryTransport(private val listener: FlashListener, hasReceiver: Boolean) : DesktopFlashTransport {
-        val peer = FlashPeer("preview-peer", "Equipo de ejemplo", "192.0.2.20", 8989, System.currentTimeMillis() + 1_800_000)
+        val peer = FlashPeer("preview-peer", "Equipo de ejemplo", "192.168.1.20", 8989, System.currentTimeMillis() + 1_800_000)
         private var active = FlashState(true, peer.expiresAtMs, "preview-local", peers = if (hasReceiver) listOf(peer) else emptyList())
-        val alternative = peer.copy(id = "alternative", address = "192.0.2.21")
+        val alternative = peer.copy(id = "alternative", address = "192.168.1.21")
+        fun restartPeer(): FlashPeer {
+            val replacement = peer.copy(id = "new-session")
+            active = active.copy(peers = listOf(replacement))
+            listener.onState(active)
+            return replacement
+        }
         fun addAlternative() {
             active = active.copy(peers = listOf(peer, alternative))
             listener.onState(active)
@@ -362,7 +494,12 @@ object DesktopFlashInteractionPreview {
         override fun start() = listener.onState(active)
         override fun discover() = listener.onState(active)
         override fun stop() = listener.onState(FlashState())
-        override fun discoverAt(address: String, port: Int) = error("No network in interaction preview")
+        val lookups = CopyOnWriteArrayList<Pair<String, Int>>()
+        override fun discoverAt(address: String, port: Int) {
+            lookups += address to port
+            active = active.copy(search = FlashSearch(address, port, FlashSearchPhase.FOUND, peer.id))
+            listener.onState(active)
+        }
         override fun approve(requestId: String, accepted: Boolean) = false
         override fun cancel(operationId: String) = false
         override fun sendBatch(files: List<File>, peer: FlashPeer): String {
@@ -381,8 +518,9 @@ object DesktopFlashInteractionPreview {
             listener.onState(active)
             outgoing = null
         }
+        private var receivedCount = 0
         fun receive(file: File) {
-            val operation = FlashOperation("preview-received-text", peer, file.name, file.length(), false)
+            val operation = FlashOperation("preview-received-text-${++receivedCount}", peer, file.name, file.length(), false)
             listener.onState(active.copy(operations = listOf(operation)))
             listener.onReceived(FlashReceived(operation.id, peer, file))
             listener.onCompleted(FlashCompleted(operation.id, peer, file.name, false))
