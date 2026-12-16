@@ -1,6 +1,9 @@
 package com.example.wifidrop.protocol
 
 import java.io.File
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -37,6 +40,70 @@ class ReceivedFileStorageTest {
         assertEquals("report (1).txt", saved.name)
         assertEquals("new contents", saved.readText())
         assertFalse(partial.exists())
+    }
+
+    @Test fun changedReservationIsNeverOverwrittenOrDeleted() = withDirectory { directory ->
+        val source = File(directory, "incoming.part").apply { writeText("verified") }
+        assertFailsWith<IOException> {
+            publishReceivedFile(source, directory, "report.txt") { target ->
+                target.writeText("another writer")
+            }
+        }
+        assertEquals("another writer", File(directory, "report.txt").readText())
+        assertEquals("verified", source.readText())
+    }
+
+    @Test fun transientWindowsDenialsRetryOnlyTheMove() = withDirectory { directory ->
+        val target = File(directory, "report.txt").apply { createNewFile() }
+        val source = File(directory, "incoming.part").apply { writeText("verified") }
+        val delays = mutableListOf<Long>()
+        var attempts = 0
+        moveOnWindows(windowsReservation(target), { delays += it }) {
+            if (++attempts < 3) throw AccessDeniedException(target.path)
+            Files.move(source.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        assertEquals(listOf(8L, 16L), delays)
+        assertEquals(3, attempts)
+        assertEquals("verified", target.readText())
+        assertFalse(source.exists())
+    }
+
+    @Test fun windowsRetryStopsWhenSomeoneWritesToTheDestination() = withDirectory { directory ->
+        val target = File(directory, "report.txt").apply { createNewFile() }
+        var attempts = 0
+        assertFailsWith<IOException> {
+            moveOnWindows(windowsReservation(target), { target.writeText("other content") }) {
+                attempts++
+                throw AccessDeniedException(target.path)
+            }
+        }
+        assertEquals(1, attempts)
+        assertEquals("other content", target.readText())
+    }
+
+    @Test fun windowsRetryIsBoundedAndOnlyHandlesAccessDenials() {
+        val delays = mutableListOf<Long>()
+        assertFailsWith<AccessDeniedException> {
+            moveOnWindows({ true }, { delays += it }) { throw AccessDeniedException("report.txt") }
+        }
+        assertEquals(listOf(8L, 16L, 32L, 64L), delays)
+        assertFailsWith<java.nio.file.NoSuchFileException> {
+            moveOnWindows({ true }, { error("unexpected retry") }) { throw java.nio.file.NoSuchFileException("source") }
+        }
+    }
+
+    @Test fun interruptedWindowsPublicationDoesNotReattemptTheMove() {
+        var attempts = 0
+        try {
+            assertFailsWith<InterruptedIOException> {
+                moveOnWindows({ true }, { throw InterruptedException() }) {
+                    attempts++
+                    throw AccessDeniedException("report.txt")
+                }
+            }
+            assertTrue(Thread.currentThread().isInterrupted)
+            assertEquals(1, attempts)
+        } finally { Thread.interrupted() }
     }
 
     @Test fun racingReceiversGetDifferentFilesWithoutLoss() = withDirectory { directory ->
