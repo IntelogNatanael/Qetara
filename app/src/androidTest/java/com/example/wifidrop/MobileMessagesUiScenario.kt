@@ -305,8 +305,9 @@ internal class MobileMessagesUiScenario(
     private fun assertUnconfirmedRecipient(
         activity: FlashActivity, scale: Float, directory: File, checks: MutableList<String>
     ) {
+        val restored = "Hola, Perú 👋\nLínea dos: ñ\n漢字."
         render(activity, scale, connected = true) { state ->
-            state.copy(chatMessages = emptyList(), chatDraft = DRAFT_TEXT,
+            state.copy(chatMessages = emptyList(), chatDraft = restored,
                 chatSessionReady = false, sessionReady = false)
         }
         ui.scrollTo(appString(R.string.msg_confirm_receiver_session))
@@ -331,7 +332,7 @@ internal class MobileMessagesUiScenario(
         ui.click(checkNotNull(ui.nodes().firstOrNull { it.isEditable && it.isVisibleToUser }))
         ui.await("real IME with unconfirmed recipient", 7_000) { imeVisible(activity) }
         val frame = ui.visibleAppFrame(activity)
-        val confirmLabel = appString(R.string.msg_confirm_session_connect)
+        val confirmLabel = appString(if (scale >= 1.5f) R.string.msg_review_session else R.string.msg_confirm_session_connect)
         assertActionText(confirmLabel, frame)
         ui.assertInside(confirmLabel, viewport)
         ui.assertInside(appString(R.string.msg_send), viewport)
@@ -339,11 +340,19 @@ internal class MobileMessagesUiScenario(
         check(ui.matching(appString(R.string.msg_session_unconfirmed)) == null) {
             "A clipped duplicate setup card is visible above the confirmation action"
         }
+        // This three-line draft previously lost the bottom of its last line at 200%.
+        // Measure the rendered ink in our window, independently of accessibility text.
+        if (scale == 2f && viewport.height() >= draftLineHeightPx * 8) {
+            ui.await("three complete lines visible before confirmation") {
+                val ink = readEditorInk(activity, restored)
+                ink != null && ink.inkHeight >= draftLineHeightPx * 2.5f
+            }
+        }
         ui.capture(activity, directory, "direct-unconfirmed-ime-${scale}x")
         val beforeConnect = connectActions
         ui.click(confirmLabel)
         ui.await("confirmation action opens Connect") { connectActions == beforeConnect + 1 }
-        check(fixture.value.chatDraft == DRAFT_TEXT) { "Opening Connect changed the draft" }
+        check(fixture.value.chatDraft == restored) { "Opening Connect changed the draft" }
 
         // Only confirmation changes; keep the route, draft, composition and real keyboard.
         onMain {
@@ -354,7 +363,7 @@ internal class MobileMessagesUiScenario(
         val beforeSend = sendActions
         ui.click(appString(R.string.msg_send))
         ui.await("confirmed recipient sends the unchanged draft") {
-            sendActions == beforeSend + 1 && lastSent == DRAFT_TEXT
+            sendActions == beforeSend + 1 && lastSent == restored
         }
         ui.capture(activity, directory, "direct-confirmed-ime-${scale}x")
         hideIme(activity)
@@ -752,7 +761,7 @@ internal class MobileMessagesUiScenario(
                         }
                         val actionMetrics = listOf(
                             appString(R.string.msg_send), appString(R.string.msg_send_attachment_count, 3),
-                            appString(R.string.msg_confirm_session_connect),
+                            appString(R.string.msg_confirm_session_connect), appString(R.string.msg_review_session),
                             appString(R.string.msg_delete), appString(R.string.msg_cancel)
                         ).associateWith { label ->
                             val measured = textMeasurer.measure(AnnotatedString(label),

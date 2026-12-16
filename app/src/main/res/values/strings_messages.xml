@@ -70,6 +70,7 @@
     <string name="msg_leave">"Leave"</string>
     <string name="msg_delete_channel_history">"Clear Wi-Fi channel history"</string>
     <string name="msg_confirm_session_connect">"Confirm session in Connect"</string>
+    <string name="msg_review_session">Review session</string>
     <string name="msg_go_connect">"Go to Connect"</string>
     <string name="msg_no_wifi">"No Wi‑Fi"</string>
     <string name="msg_session_unconfirmed">"Session awaiting confirmation"</string>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Check
@@ -450,7 +451,9 @@ internal fun P2pMessagesTab(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             val compactImeViewport = keyboardVisible && maxHeight < 220.dp
-            val composerMaxHeight = if (compactImeViewport) maxHeight
+            // An empty list has nothing to keep visible above the keyboard. Let the editor
+            // use the remaining space after the recipient and confirmation action are measured.
+            val composerMaxHeight = if (compactImeViewport || (keyboardVisible && !hasMessages)) maxHeight
                 else (maxHeight * 0.62f).coerceAtLeast(128.dp).coerceAtMost(maxHeight)
             Column(
                 modifier = Modifier.fillMaxSize().padding(if (keyboardVisible || largeText) 8.dp else 16.dp),
@@ -880,7 +883,16 @@ internal fun P2pMessagesTab(
                 if (directSessionUnconfirmed && !searchVisible) {
                     TextButton(onClick = onOpenConnectTab,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(appString(R.string.msg_confirm_session_connect))
+                        if (keyboardVisible && largeText) {
+                            Text(appString(R.string.msg_review_session))
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = appString(R.string.msg_go_connect),
+                                modifier = Modifier.padding(start = 8.dp).size(20.dp)
+                            )
+                        } else {
+                            Text(appString(R.string.msg_confirm_session_connect))
+                        }
                     }
                 }
                 if (!searchVisible && !showDirectSetupCard && !showChannelJoinPrompt) {
