@@ -75,8 +75,11 @@ object DesktopFlashInteractionPreview {
         }
         listOf("editor", "paste", "receiver", "receiverChoice").forEach { points.required(it) }
         val results = mutableListOf<String>()
-        fun runCase(name: String, selectPeer: Boolean = true, hasReceiver: Boolean = true, action: Fixture.() -> Unit) {
-            Fixture(output, points, selectPeer, hasReceiver).use { fixture ->
+        fun runCase(
+            name: String, selectPeer: Boolean = true, hasReceiver: Boolean = true,
+            initialDraft: String = INITIAL_DRAFT, action: Fixture.() -> Unit
+        ) {
+            Fixture(output, points, selectPeer, hasReceiver, initialDraft).use { fixture ->
                 try {
                     fixture.action()
                     fixture.snapshot("$name-passed")
@@ -89,6 +92,18 @@ object DesktopFlashInteractionPreview {
                     throw failure
                 }
             }
+        }
+        runCase("paste-empty-editor", selectPeer = false, initialDraft = "") {
+            // Paste can be the first action after activation. No editor click or selection yet.
+            check(clipboard.reads == 0)
+            click("paste")
+            assertDraft(PASTED_TEXT, "Paste did not fill the empty message")
+            typeText("!")
+            assertDraft(PASTED_TEXT + "!", "Could not type at the end after pasting into the empty editor")
+            click("paste")
+            press(Key.Enter)
+            assertDraft(PASTED_TEXT + "!" + PASTED_TEXT + "\n", "Second paste lost the caret or focus")
+            check(clipboard.reads == 2 && state().selectedPeer == null && transport.sentTexts.isEmpty())
         }
         runCase("editor-shortcut-and-paste") {
             check(clipboard.reads == 0) { "Rendering accessed the clipboard" }
@@ -341,7 +356,8 @@ object DesktopFlashInteractionPreview {
         private val output: File,
         private val points: Points,
         selectPeer: Boolean,
-        hasReceiver: Boolean = true
+        hasReceiver: Boolean = true,
+        initialDraft: String = INITIAL_DRAFT
     ) : AutoCloseable {
         val clipboard = MemoryClipboard()
         lateinit var reading: FlashReadingPosition
@@ -361,7 +377,7 @@ object DesktopFlashInteractionPreview {
             await("activation") { state().session.active }
             onEdt {
                 if (selectPeer) controller.choosePeer(transport.peer)
-                controller.updateTextDraft(INITIAL_DRAFT)
+                controller.updateTextDraft(initialDraft)
             }
             scene = onEdt {
                 ImageComposeScene(points.width, points.height, density = Density(1f, points.fontScale)) {

@@ -216,10 +216,13 @@ internal fun DesktopFlashPanel(
             FlashCard(highlighted = acceptingFileDrag) {
                 // In compact mode the editor is detached while reading. Request focus only
                 // after this exact editor has been composed again, including after Reply.
-                LaunchedEffect(editorFocusRequest) {
+                LaunchedEffect(editorFocusRequest, canEdit) {
                     if (editorFocusRequest > 0) {
                         if (canEdit) {
                             draftValue = draftValue.copy(selection = retainedSelection)
+                            // Paste can be the first action. Compose uses the last measured
+                            // paragraph for the IME caret, so let the new text lay out first.
+                            withFrameNanos { }
                             editorFocus.requestFocus()
                         }
                         editorFocusRequest = 0
@@ -281,12 +284,12 @@ internal fun DesktopFlashPanel(
                                 shortcut
                             } else if (event.type == KeyEventType.KeyUp) {
                                 // Send on release: OS key repeats cannot submit another text.
-                            val armed = shortcutArmed
-                            val send = armed != null && canSendText && selected?.sameFlashEndpoint(armed.first) == true &&
-                                armed.second == controller.state.draftRevision
-                            val consumed = armed != null || event.isCtrlPressed
-                            enterHeld = false
-                            shortcutArmed = null
+                                val armed = shortcutArmed
+                                val send = armed != null && canSendText && selected?.sameFlashEndpoint(armed.first) == true &&
+                                    armed.second == controller.state.draftRevision
+                                val consumed = armed != null || event.isCtrlPressed
+                                enterHeld = false
+                                shortcutArmed = null
                                 if (send) controller.sendText()
                                 consumed
                             } else false

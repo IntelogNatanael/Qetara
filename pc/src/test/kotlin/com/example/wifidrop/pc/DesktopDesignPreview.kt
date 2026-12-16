@@ -28,6 +28,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import org.jetbrains.skia.EncodedImageFormat
 
@@ -53,14 +54,18 @@ object DesktopDesignPreview {
         if (requested == "interactions") {
             // Measured in the production scene at density 1. Use capture mode to inspect
             // intentional layout changes before updating interaction coordinates.
-            DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run", requestedLocale.ifBlank { "es" }))
+            checkEventThread {
+                DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run", requestedLocale.ifBlank { "es" }))
+            }
             val points = listOf(
                 "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,348],"latest":[940,694],"reply":[1042,381],"receiverChoice":[422,402],"manual":[730,524],"copyText":[375,301],"alternative":[415,447],"move":[762,494]}""",
                 "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,310],"manual":[554,434],"viewText":[159,407],"latest":[441,523],"reply":[679,442],"alternative":[205,352],"move":[590,403],"copyText":[198,212]}"""
             )
             for ((name, coordinates) in points) {
                 val file = File(output, "$name.json").apply { writeText(coordinates) }
-                DesktopFlashInteractionPreview.main(arrayOf(File(output, name).path, file.path, "run"))
+                checkEventThread {
+                    DesktopFlashInteractionPreview.main(arrayOf(File(output, name).path, file.path, "run"))
+                }
             }
             return
         }
@@ -465,6 +470,24 @@ object DesktopDesignPreview {
         while (!onEdt { controller.state.predicate() }) {
             check(System.nanoTime() < deadline) { "Synthetic Flash state did not reach $description" }
             Thread.sleep(10)
+        }
+    }
+
+    // An exception from a Compose effect can otherwise be logged on the AWT thread
+    // while the caller still sees the updated draft and reports a successful run.
+    private fun checkEventThread(run: () -> Unit) {
+        val failure = AtomicReference<Throwable?>()
+        val thread = onEdt { Thread.currentThread() }
+        val previous = thread.uncaughtExceptionHandler
+        thread.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, error ->
+            failure.compareAndSet(null, error)
+        }
+        try {
+            run()
+            onEdt { Unit } // Drain work already posted before inspecting the result.
+            failure.get()?.let { throw AssertionError("Desktop event thread failed", it) }
+        } finally {
+            thread.uncaughtExceptionHandler = previous
         }
     }
 
