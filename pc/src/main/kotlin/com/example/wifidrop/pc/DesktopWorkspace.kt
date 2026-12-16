@@ -153,13 +153,15 @@ internal fun DesktopWorkspace(
             val largeText = scale > 1.3f
             val expandedNavigation = maxWidth >= (1040 + 80 * (scale - 1).coerceAtLeast(0f)).dp
             val tightLayout = maxHeight < 720.dp || selectedTab == WorkspaceTab.CHAT
+            val shortWindow = maxHeight < 560.dp
             Row(Modifier.fillMaxSize()) {
-                WorkspaceNavigation(expandedNavigation, selectedTab, state, flashVisible, {
+                WorkspaceNavigation(expandedNavigation, shortWindow, selectedTab, state, flashVisible, {
                     selectedTab = it
                     if (flashVisible) actions.onLeaveFlash()
                 }, actions.onOpenFlash)
                 Box(Modifier.fillMaxHeight().width(1.dp).background(qetaraLine))
-                Column(Modifier.weight(1f).fillMaxHeight().padding(if (largeText) 16.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(if (tightLayout) 12.dp else 20.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(if (shortWindow) 12.dp else if (largeText) 16.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 6.dp else if (tightLayout) 12.dp else 20.dp)) {
                     if (flashVisible) {
                         Box(Modifier.weight(1f).fillMaxWidth()) { flashContent() }
                         StatusBadge(
@@ -168,7 +170,7 @@ internal fun DesktopWorkspace(
                             error = state.receiverPhase == DesktopTaskPhase.ERROR
                         )
                     } else {
-                        WorkspaceHeader(selectedTab, state, largeText && tightLayout)
+                        WorkspaceHeader(selectedTab, state, shortWindow || (largeText && tightLayout))
                         state.notice?.let { WorkspaceNotice(it, actions.onDismissNotice) }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                             val wide = maxWidth >= if (largeText) 870.dp else 760.dp
@@ -222,10 +224,10 @@ internal fun DesktopWorkspace(
                                                     Text(if (state.credentialsReady) desktopCopy("Ver conexión", "View connection") else desktopCopy("Configurar sesión", "Set up session"))
                                                 }
                                             }
-                                            if (connectionExpanded) AlertDialog(
+                                            if (connectionExpanded) DesktopActionDialog(
                                                 onDismissRequest = { connectionExpanded = false },
-                                                title = { Text(desktopCopy("Conexión", "Connection")) },
-                                                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                title = desktopCopy("Conexión", "Connection"),
+                                                text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                     ChatConnectionCards(state, actions)
                                                 } },
                                                 confirmButton = { TextButton({ connectionExpanded = false }) { Text(desktopCopy("Volver al chat", "Back to chat")) } }
@@ -263,56 +265,59 @@ internal fun DesktopWorkspace(
 }
 
 @Composable
-private fun WorkspaceNavigation(expanded: Boolean, selectedTab: WorkspaceTab, state: DesktopWorkspaceState, flashVisible: Boolean, onSelectTab: (WorkspaceTab) -> Unit, onOpenFlash: () -> Unit) {
+private fun WorkspaceNavigation(expanded: Boolean, shortWindow: Boolean, selectedTab: WorkspaceTab, state: DesktopWorkspaceState, flashVisible: Boolean, onSelectTab: (WorkspaceTab) -> Unit, onOpenFlash: () -> Unit) {
     val extra = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.5f)
     val width = if (expanded) (176 + 94 * extra).dp else (76 + 60 * extra).dp
-    val tight = !expanded && extra > 0.3f
+    val tight = shortWindow || (!expanded && extra > 0.3f)
     Surface(color = qetaraCanvasElevated, modifier = Modifier.width(width).fillMaxHeight()) {
-        Column(Modifier.padding(horizontal = if (expanded) 16.dp else 8.dp, vertical = if (tight) 12.dp else 24.dp)) {
+        Column(Modifier.padding(horizontal = if (expanded) 16.dp else 8.dp, vertical = if (shortWindow) 8.dp else if (tight) 12.dp else 24.dp)) {
             if (expanded) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QetaraLogoMark(Modifier.size(48.dp), qetaraInk)
+                    QetaraLogoMark(Modifier.size(if (shortWindow) 40.dp else 48.dp), qetaraInk)
                     Text("Qetara", maxLines = 1, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = qetaraInk)
                 }
             } else {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    QetaraLogoMark(Modifier.size(48.dp), qetaraInk)
-                    Text("Qetara", maxLines = 1, style = MaterialTheme.typography.caption, fontWeight = FontWeight.SemiBold, color = qetaraInk)
+                    QetaraLogoMark(Modifier.size(if (shortWindow) 40.dp else 48.dp), qetaraInk)
+                    if (!shortWindow) Text("Qetara", maxLines = 1, style = MaterialTheme.typography.caption, fontWeight = FontWeight.SemiBold, color = qetaraInk)
                 }
             }
             Spacer(Modifier.height(if (tight) 8.dp else 24.dp))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 8.dp)) {
                 WorkspaceTab.entries.forEach { tab ->
-                    WorkspaceNavigationItem(tab.label, tab.glyph, !flashVisible && selectedTab == tab, expanded, true, if (tab == WorkspaceTab.CHAT) state.unreadMessages else 0) { onSelectTab(tab) }
+                    WorkspaceNavigationItem(tab.label, tab.glyph, !flashVisible && selectedTab == tab, expanded, shortWindow, true, if (tab == WorkspaceTab.CHAT) state.unreadMessages else 0) { onSelectTab(tab) }
                 }
-                Divider(Modifier.padding(vertical = 8.dp), color = qetaraLine)
-                WorkspaceNavigationItem("Flash", WorkspaceGlyph.FLASH, flashVisible, expanded, !flashVisible, state.flashApprovals, state.flashActive, onOpenFlash)
+                Divider(Modifier.padding(vertical = if (shortWindow) 3.dp else 8.dp), color = qetaraLine)
+                WorkspaceNavigationItem("Flash", WorkspaceGlyph.FLASH, flashVisible, expanded, shortWindow, !flashVisible, state.flashApprovals, state.flashActive, onOpenFlash)
             }
-            Spacer(Modifier.height(16.dp))
-            Divider(color = qetaraLine)
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(qetaraTeal, RoundedCornerShape(50)))
-                Text(if (expanded) desktopCopy("En tu red local", "On your network") else "Local", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.caption, color = qetaraMuted)
+            if (!shortWindow) {
+                Spacer(Modifier.height(16.dp))
+                Divider(color = qetaraLine)
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).background(qetaraTeal, RoundedCornerShape(50)))
+                    Text(if (expanded) desktopCopy("En tu red local", "On your network") else "Local", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.caption, color = qetaraMuted)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun WorkspaceNavigationItem(label: String, glyph: WorkspaceGlyph, selected: Boolean, expanded: Boolean, enabled: Boolean, count: Int = 0, active: Boolean = false, onClick: () -> Unit) {
+private fun WorkspaceNavigationItem(label: String, glyph: WorkspaceGlyph, selected: Boolean, expanded: Boolean, shortWindow: Boolean, enabled: Boolean, count: Int = 0, active: Boolean = false, onClick: () -> Unit) {
     val foreground = if (selected) qetaraTeal else if (!enabled) qetaraMuted.copy(alpha = .6f) else qetaraMuted
-    Surface(color = if (selected) qetaraMist else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().heightIn(min = if (expanded) 48.dp else 56.dp).selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick)) {
+    Surface(color = if (selected) qetaraMist else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().heightIn(min = if (shortWindow || expanded) 48.dp else 56.dp).selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick)) {
         if (expanded) {
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = if (shortWindow) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WorkspaceIcon(glyph, color = foreground)
                 Text(label, Modifier.weight(1f), fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (count > 0) NavigationCount(count)
                 else if (active) Box(Modifier.size(6.dp).background(qetaraTeal, RoundedCornerShape(50)))
             }
         } else {
-            Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(vertical = if (shortWindow) 3.dp else 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
                 Box {
-                    WorkspaceIcon(glyph, color = foreground)
+                    WorkspaceIcon(glyph, Modifier.size(if (shortWindow) 20.dp else 24.dp), color = foreground)
                     if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = (-5).dp)) { NavigationCount(count) }
                     else if (active) Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp).size(6.dp).background(qetaraTeal, RoundedCornerShape(50)))
                 }
@@ -333,10 +338,14 @@ private fun NavigationCount(count: Int) {
 private fun WorkspaceHeader(tab: WorkspaceTab, state: DesktopWorkspaceState, compact: Boolean) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (compact) {
+            val narrow = maxWidth < 580.dp && LocalDensity.current.fontScale > 1.35f
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tab.title, Modifier.weight(1f), fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = qetaraInk)
-                StatusBadge(receiverStateLabel(state.receiverPhase, separateFromFlash = state.flashActive),
-                    state.receiverPhase == DesktopTaskPhase.RUNNING, error = state.receiverPhase == DesktopTaskPhase.ERROR)
+                Text(if (narrow) tab.label else tab.title, fontSize = if (narrow) 16.sp else 20.sp,
+                    lineHeight = if (narrow) 22.sp else 26.sp, fontWeight = FontWeight.SemiBold, color = qetaraInk)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    StatusBadge(receiverStateLabel(state.receiverPhase, separateFromFlash = state.flashActive),
+                        state.receiverPhase == DesktopTaskPhase.RUNNING, error = state.receiverPhase == DesktopTaskPhase.ERROR)
+                }
             }
         } else if (maxWidth >= 620.dp) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -416,12 +425,11 @@ private fun CopySessionButton(state: DesktopWorkspaceState, onCopy: (String?) ->
         choosing = false
         onCopy(address)
     }
-    AlertDialog(
-        onDismissRequest = { choosing = false }, modifier = Modifier.widthIn(max = 510.dp),
-        shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
-        title = { Text(desktopCopy("¿Qué IP quieres compartir?", "Which IP should you share?")) },
+    DesktopActionDialog(
+        onDismissRequest = { choosing = false }, maxWidth = 510.dp,
+        title = desktopCopy("¿Qué IP quieres compartir?", "Which IP should you share?"),
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(desktopCopy("Elige la dirección que muestra el otro equipo para este PC. Se copiarán también el puerto, el código y el PIN.",
                     "Choose the address shown for this PC on the other device. This also copies the port, code and PIN."))
                 choices.forEach { endpoint ->
@@ -572,37 +580,49 @@ private fun SendCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActi
 private fun DesktopSendFooter(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     val feedback = desktopSendFeedback(state.sendingPhase, state.sendingStatus, state.sendIssues, state.sendingOutcome)
     Surface(color = qetaraCanvasElevated, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, qetaraLine)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).heightIn(max = 100.dp).verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Polite },
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!state.sendingBusy && state.selectedFilesCount > 0 && state.host.isNotBlank() &&
-                    desktopDestinationIssue(state.host, state.fileRecipient, state.peers) == null) {
-                    val chosen = state.peers.firstOrNull { it.ip == state.host }?.label?.takeIf { it != state.host && it.isNotBlank() }
-                    Text(desktopCopy("Para ", "To ") + state.host + (chosen?.let { " · $it" } ?: ""), style = MaterialTheme.typography.subtitle2,
-                        color = qetaraInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < (350 * LocalDensity.current.fontScale).dp
+            val scroll = rememberScrollState()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).heightIn(max = if (compact) 122.dp else 100.dp).verticalScroll(scroll).semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!state.sendingBusy && state.selectedFilesCount > 0 && state.host.isNotBlank() &&
+                        desktopDestinationIssue(state.host, state.fileRecipient, state.peers) == null) {
+                        val chosen = state.peers.firstOrNull { it.ip == state.host }?.label?.takeIf { it != state.host && it.isNotBlank() }
+                        Text((if (compact) "" else desktopCopy("Para ", "To ")) + state.host + (chosen?.let { " · $it" } ?: ""), style = MaterialTheme.typography.subtitle2,
+                            color = qetaraInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(feedback.status, style = if (compact) MaterialTheme.typography.caption else MaterialTheme.typography.body2,
+                        color = if (state.sendingPhase == DesktopTaskPhase.ERROR) MaterialTheme.colors.error else qetaraMuted)
+                    feedback.nextIssue?.let { Text(it, style = MaterialTheme.typography.caption, color = qetaraMuted) }
+                    if (state.sendingBusy) {
+                        state.sendingProgress?.let { LinearProgressIndicator(it, Modifier.fillMaxWidth(), color = qetaraTeal) }
+                            ?: LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal)
+                    }
                 }
-                Text(feedback.status, style = MaterialTheme.typography.body2,
-                    color = if (state.sendingPhase == DesktopTaskPhase.ERROR) MaterialTheme.colors.error else qetaraMuted)
-                feedback.nextIssue?.let { Text(it, style = MaterialTheme.typography.caption, color = qetaraMuted) }
                 if (state.sendingBusy) {
-                    state.sendingProgress?.let { LinearProgressIndicator(it, Modifier.fillMaxWidth(), color = qetaraTeal) }
-                        ?: LinearProgressIndicator(Modifier.fillMaxWidth(), color = qetaraTeal)
+                    OutlinedButton(actions.onCancelSend, enabled = state.sendingPhase != DesktopTaskPhase.STOPPING,
+                        modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) {
+                        Text(when {
+                            state.sendingPhase == DesktopTaskPhase.STOPPING -> desktopCopy("Cancelando…", "Canceling…")
+                            compact -> desktopCopy("Cancelar", "Cancel")
+                            else -> desktopCopy("Cancelar envío", "Cancel transfer")
+                        })
+                    }
+                } else Button(actions.onSend, enabled = state.sendIssues.isEmpty(),
+                    shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 48.dp), elevation = ButtonDefaults.elevation(0.dp)) {
+                    Text(when {
+                        compact && state.sendingPhase == DesktopTaskPhase.ERROR -> desktopCopy("Reintentar", "Retry")
+                        compact -> desktopCopy("Enviar", "Send")
+                        state.sendingPhase == DesktopTaskPhase.ERROR -> desktopCopy("Volver a intentar", "Try again")
+                        state.selectedFilesCount <= 1 -> desktopCopy("Enviar archivo", "Send file")
+                        else -> desktopCopy("Enviar ${state.selectedFilesCount} archivos", "Send ${state.selectedFilesCount} files")
+                    }, fontWeight = FontWeight.SemiBold)
                 }
             }
-            if (state.sendingBusy) {
-                OutlinedButton(actions.onCancelSend, enabled = state.sendingPhase != DesktopTaskPhase.STOPPING,
-                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp)) {
-                    Text(if (state.sendingPhase == DesktopTaskPhase.STOPPING) desktopCopy("Cancelando…", "Canceling…") else desktopCopy("Cancelar envío", "Cancel transfer"))
-                }
-            } else Button(actions.onSend, enabled = state.sendIssues.isEmpty(),
-                shape = RoundedCornerShape(8.dp), modifier = Modifier.heightIn(min = 48.dp), elevation = ButtonDefaults.elevation(0.dp)) {
-                Text(when {
-                    state.sendingPhase == DesktopTaskPhase.ERROR -> desktopCopy("Volver a intentar", "Try again")
-                    state.selectedFilesCount <= 1 -> desktopCopy("Enviar archivo", "Send file")
-                    else -> desktopCopy("Enviar ${state.selectedFilesCount} archivos", "Send ${state.selectedFilesCount} files")
-                }, fontWeight = FontWeight.SemiBold)
-            }
+            if (scroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(scroll),
+                Modifier.align(Alignment.CenterStart).padding(vertical = 10.dp, horizontal = 4.dp).height(if (compact) 122.dp else 100.dp))
         }
     }
 }
@@ -766,6 +786,8 @@ private fun SettingsCards(state: DesktopWorkspaceState, actions: DesktopWorkspac
 private fun DeviceSettingsCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     WorkspaceCard(desktopCopy("Este equipo", "This device")) {
         OutlinedTextField(state.deviceName, actions.onDeviceNameChange, label = { Text(desktopCopy("Nombre visible", "Display name")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+        if (state.flashActive) Text(desktopCopy("Flash usará el nombre nuevo la próxima vez que lo actives.",
+            "Flash will use the new name the next time you turn it on."), style = MaterialTheme.typography.caption, color = qetaraMuted)
         Text(desktopCopy("Huella de identidad", "Identity fingerprint"), style = MaterialTheme.typography.subtitle2, color = qetaraInk)
         Surface(color = qetaraCanvas, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
             SelectionContainer { Text(state.identityFingerprint, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.caption, color = qetaraInk) }

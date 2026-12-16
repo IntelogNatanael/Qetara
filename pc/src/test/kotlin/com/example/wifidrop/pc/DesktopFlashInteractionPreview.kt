@@ -289,6 +289,17 @@ object DesktopFlashInteractionPreview {
             check(transport.sentTexts.isEmpty()) { "Text was sent without a receiver" }
             check(state().textDraft == INITIAL_DRAFT) { "Blocked shortcut changed the draft" }
             check(clipboard.reads == 0)
+            if (points.has("quickIp")) {
+                click("quickIp")
+                typeText(transport.peer.address)
+                check(transport.lookups.isEmpty()) { "Typing an address triggered discovery" }
+                press(Key.Enter)
+                await("search by IP without discovered peers") { transport.lookups.isNotEmpty() }
+                press(Key.Escape)
+                check(transport.lookups == listOf(transport.peer.address to transport.peer.port))
+                check(state().selectedPeer == null && transport.sentTexts.isEmpty() && clipboard.reads == 0)
+                assertDraft(INITIAL_DRAFT, "Searching by IP without peers changed the message")
+            }
         }
         if (points.has("manual")) runCase("manual-ip-denied-and-retry", selectPeer = false) {
             transport.denyNextLookup = true

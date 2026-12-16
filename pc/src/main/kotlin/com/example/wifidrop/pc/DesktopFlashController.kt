@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.wifidrop.protocol.flash.*
+import com.example.wifidrop.protocol.sanitizePeerLabel
 import java.io.File
 import java.net.BindException
 import java.nio.file.Files
@@ -54,6 +55,11 @@ internal data class DesktopFlashTransfer(
     val busy: Boolean get() = phase == DesktopFlashPhase.WAITING || phase == DesktopFlashPhase.TRANSFERRING
 }
 
+// Match the label announced by Flash, including removal of invisible formatting characters.
+internal fun desktopFlashName(label: String): String = sanitizePeerLabel(
+    label.ifBlank { "Qetara PC" }.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+)
+
 internal data class DesktopFlashUiState(
     val session: FlashState = FlashState(),
     val starting: Boolean = false,
@@ -69,8 +75,12 @@ internal data class DesktopFlashUiState(
     val transfers: List<DesktopFlashTransfer> = emptyList(),
     val statusText: DesktopText = flashText("Flash está desactivado.", "Flash is off."),
     val statusRevision: Long = 0,
-    val error: Boolean = false
+    val error: Boolean = false,
+    val advertisedName: String = ""
 ) {
+    fun visibleName(currentName: String): String =
+        if ((starting || session.active) && advertisedName.isNotEmpty()) advertisedName else desktopFlashName(currentName)
+
     val status: String get() = statusText.resolve()
     val busy: Boolean get() = sendPending || batchSending || session.operations.isNotEmpty() || transfers.any { it.busy }
     val canAttachFiles: Boolean get() = !starting && !busy
@@ -140,13 +150,14 @@ internal class DesktopFlashController(
         progressBuffer.clear()
         progressTimer.start()
         val directory = state.directory
-        state = state.copy(starting = true, statusText = flashText("Activando Flash…", "Turning on Flash…"), error = false, receiverSelection = null,
+        val advertisedName = desktopFlashName(label)
+        state = state.copy(starting = true, advertisedName = advertisedName, statusText = flashText("Activando Flash…", "Turning on Flash…"), error = false, receiverSelection = null,
             transfers = state.transfers.filter { it.textBody == null })
         commands.execute {
             if (!requests.isCurrent(token)) return@execute
             try {
                 engine?.stop()
-                val next = engineFactory(label.ifBlank { "Qetara PC" }, directory, listener(token))
+                val next = engineFactory(advertisedName, directory, listener(token))
                 engine = next
                 if (!requests.isCurrent(token)) {
                     next.stop()

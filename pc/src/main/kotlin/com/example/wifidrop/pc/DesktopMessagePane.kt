@@ -18,6 +18,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,22 +39,31 @@ internal fun DesktopChatTabs(
     val direct = unread.filterKeys { it.startsWith("DIRECT:") }.values.sum()
     val channel = unread[desktopConversationKey(DesktopChatScope.GLOBAL_LAN)] ?: 0
     fun count(n: Int) = if (n > 0) " ($n)" else ""
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (tab in DesktopChatScope.entries) {
-            val selected = scope == tab
-            val label = if (tab == DesktopChatScope.DIRECT) desktopCopy("Chat directo", "Direct chat") + count(direct) else (if (joined) desktopCopy("Canal Wi-Fi", "Wi-Fi channel") else desktopCopy("Unirme al canal", "Join channel")) + count(channel)
-            TextButton(
-                onClick = if (tab == DesktopChatScope.DIRECT) onDirect else onChannel,
-                shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 40.dp).semantics {
-                    role = Role.Tab
-                    this.selected = selected
-                },
-                colors = ButtonDefaults.textButtonColors(backgroundColor = if (selected) qetaraMist else qetaraCanvasElevated,
-                    contentColor = if (selected) qetaraTeal else qetaraMuted)
-            ) { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < (310 * LocalDensity.current.fontScale).dp
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (tab in DesktopChatScope.entries) {
+                val selected = scope == tab
+                val label = when {
+                    tab == DesktopChatScope.DIRECT -> (if (compact) "Chat" else desktopCopy("Chat directo", "Direct chat")) + count(direct)
+                    joined -> desktopCopy("Canal Wi-Fi", "Wi-Fi channel") + count(channel)
+                    else -> desktopCopy("Unirme al canal", "Join channel") + count(channel)
+                }
+                TextButton(
+                    onClick = if (tab == DesktopChatScope.DIRECT) onDirect else onChannel,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 40.dp).semantics {
+                        role = Role.Tab
+                        this.selected = selected
+                    },
+                    colors = ButtonDefaults.textButtonColors(backgroundColor = if (selected) qetaraMist else qetaraCanvasElevated,
+                        contentColor = if (selected) qetaraTeal else qetaraMuted)
+                ) { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) }
+            }
+            Spacer(Modifier.weight(1f))
+            if (joined) TextButton(onLeave, Modifier.semantics { contentDescription = desktopCopy("Salir del canal", "Leave channel") }) {
+                Text(if (compact) desktopCopy("Salir", "Leave") else desktopCopy("Salir del canal", "Leave channel"))
+            }
         }
-        Spacer(Modifier.weight(1f))
-        if (joined) TextButton(onLeave) { Text(desktopCopy("Salir del canal", "Leave channel")) }
     }
 }
 
@@ -141,7 +151,8 @@ internal fun DesktopChatScopeContent(
     }) {
         // Preserve a usable scroll surface even at large font scales and tiny window heights.
         val compact = maxHeight < 480.dp
-        val fallback = maxHeight < 270.dp
+        val narrowChannel = !direct && maxWidth < (300 * LocalDensity.current.fontScale).dp
+        val fallback = maxHeight < 270.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
         val scroll = rememberScrollState()
         val parent = if (fallback) Modifier.fillMaxSize().verticalScroll(scroll).padding(end = 10.dp) else Modifier.fillMaxSize()
         Column(parent, verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
@@ -164,8 +175,15 @@ internal fun DesktopChatScopeContent(
                         WorkspaceIcon(WorkspaceGlyph.DEVICES, Modifier.size(20.dp), qetaraTeal)
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(fieldLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.subtitle2, color = qetaraInk)
-                            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.caption, color = qetaraMuted)
+                            val audience = when {
+                                !narrowChannel -> subtitle
+                                !globalLanJoined -> desktopCopy("Sin unirte", "Not joined")
+                                active.size == 1 -> desktopCopy("1 equipo", "1 device")
+                                else -> desktopCopy("${active.size} equipos", "${active.size} devices")
+                            }
+                            Text(if (narrowChannel) desktopCopy("Canal", "Channel") else fieldLabel,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.subtitle2, color = qetaraInk)
+                            Text(audience, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.caption, color = qetaraMuted)
                         }
                         if (direct && selected != null) Text(desktopCopy("Cambiar", "Change"))
                     }
@@ -336,8 +354,8 @@ private fun DesktopChatFeedback(feedback: String, error: Boolean, modifier: Modi
             maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { overflow = it.hasVisualOverflow })
         if (overflow) TextButton({ expanded = true }) { Text(desktopCopy("Ver más", "Show more")) }
     }
-    if (expanded) AlertDialog(onDismissRequest = { expanded = false }, text = {
-        SelectionContainer { Text(feedback, Modifier.verticalScroll(rememberScrollState())) }
+    if (expanded) DesktopActionDialog(title = desktopCopy("Detalles del mensaje", "Message details"), onDismissRequest = { expanded = false }, text = {
+        SelectionContainer { Text(feedback) }
     }, confirmButton = { TextButton({ expanded = false }) { Text(desktopCopy("Cerrar", "Close")) } })
 }
 
@@ -348,25 +366,20 @@ private fun DesktopConversationPicker(
 ) {
     var query by remember { mutableStateOf("") }
     val choices = peers.filter { it.label.contains(query.trim(), true) || it.ip.contains(query.trim()) }
-    AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.widthIn(max = 580.dp),
-        shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated,
-        title = { Text(if (direct) desktopCopy("Conversaciones", "Conversations") else desktopCopy("Equipos del Canal Wi-Fi", "Wi-Fi channel devices")) },
+    DesktopActionDialog(
+        onDismissRequest = onDismiss, maxWidth = 580.dp,
+        title = if (direct) desktopCopy("Conversaciones", "Conversations") else desktopCopy("Equipos del Canal Wi-Fi", "Wi-Fi channel devices"),
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (peers.isNotEmpty()) OutlinedTextField(query, { query = it }, label = { Text(desktopCopy("Nombre o IP", "Name or IP")) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp))
                 if (choices.isNotEmpty()) {
-                    val scroll = rememberScrollState()
-                    Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 270.dp)) {
-                        Column(Modifier.verticalScroll(scroll).fillMaxWidth().padding(end = 10.dp).selectableGroup(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            choices.forEach { peer ->
-                                val id = desktopConversationKey(peer)
-                                DesktopLanPeerRow(peer, selected = direct && id == desktopConversationKey(selected),
-                                    onClick = if (direct) ({ onSelect(peer) }) else null, unreadCount = unread[id] ?: 0)
-                            }
+                    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        choices.forEach { peer ->
+                            val id = desktopConversationKey(peer)
+                            DesktopLanPeerRow(peer, selected = direct && id == desktopConversationKey(selected),
+                                onClick = if (direct) ({ onSelect(peer) }) else null, unreadCount = unread[id] ?: 0)
                         }
-                        if (scroll.maxValue > 0) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                     }
                 } else Text(if (query.isNotBlank()) desktopCopy("Sin coincidencias.", "No matches.") else desktopCopy("No hay equipos disponibles.", "No devices available."), color = qetaraMuted)
                 Text(status, style = MaterialTheme.typography.caption, color = qetaraMuted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -382,10 +395,10 @@ private fun DesktopConversationPicker(
 private fun DesktopDownloadSettings(
     enabled: Boolean, onChange: (Boolean) -> Unit, receiving: Boolean, onReceive: (() -> Unit)?, onDismiss: () -> Unit
 ) {
-    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated,
-        title = { Text(desktopCopy("Descargas del Canal Wi-Fi", "Wi-Fi channel downloads")) },
+    DesktopActionDialog(onDismissRequest = onDismiss,
+        title = desktopCopy("Descargas del Canal Wi-Fi", "Wi-Fi channel downloads"),
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Checkbox(enabled, onCheckedChange = null)
@@ -464,8 +477,8 @@ private fun DesktopChatMessageRow(
             }
         }
     }
-    if (repeatRequest) AlertDialog(onDismissRequest = { repeatRequest = false },
-        title = { Text(desktopCopy("¿Solicitar otra copia?", "Request another copy?")) },
+    if (repeatRequest) DesktopActionDialog(onDismissRequest = { repeatRequest = false },
+        title = desktopCopy("¿Solicitar otra copia?", "Request another copy?"),
         text = { Text(desktopCopy("La primera solicitud fue aceptada. Comprueba en Recibir si el archivo llegó antes de pedirlo de nuevo.", "The first request was accepted. Check Receive to see if the file arrived before requesting it again.")) },
         dismissButton = { TextButton({ repeatRequest = false }) { Text(desktopCopy("Cancelar", "Cancel")) } },
         confirmButton = { TextButton({ repeatRequest = false; onDownload() }) { Text(desktopCopy("Volver a solicitar", "Request again")) } })

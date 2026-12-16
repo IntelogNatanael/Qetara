@@ -35,11 +35,12 @@ import org.jetbrains.skia.EncodedImageFormat
 /**
  * Manual design tool, not a JUnit test. Renders the production composables in an offscreen scene.
  * No sockets, device discovery, production preferences, native windows, or OS input are used.
- * Run :pc:designPreview [-PpreviewScenario=all|interactions|empty|selected|selected-many|send-needs-input|
+ * Run :pc:designPreview [-PpreviewScenario=all|interactions|small-interactions|empty|selected|selected-many|send-needs-input|
  * receive-starting|receive-stopping|receive-expired|flash|flash-off|flash-empty|flash-no-receiver|
  * flash-ready|flash-text|flash-transfer|flash-error|flash-expired|flash-approvals].
  * Flash approval scenarios also accept flash-approval-single|send|receive|many individually.
  * The optional files-dialog scenario checks the actual review dialog separately.
+ * -PpreviewSmallWindows=true uses the content area of short windows, excluding the system frame.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 object DesktopDesignPreview {
@@ -51,6 +52,12 @@ object DesktopDesignPreview {
         val requestedLocale = args.getOrElse(2) { "" }
         require(requestedLocale in listOf("", "es", "en"))
         if (requestedLocale.isNotBlank()) Locale.setDefault(Locale.forLanguageTag(requestedLocale))
+        if (requested == "small-interactions") {
+            checkEventThread {
+                DesktopWorkspaceInteractionPreview.main(arrayOf(output.path, "small", requestedLocale.ifBlank { "es" }))
+            }
+            return
+        }
         if (requested == "interactions") {
             // Measured in the production scene at density 1. Use capture mode to inspect
             // intentional layout changes before updating interaction coordinates.
@@ -58,8 +65,8 @@ object DesktopDesignPreview {
                 DesktopWorkspaceInteractionPreview.main(arrayOf(File(output, "workspace").path, "run", requestedLocale.ifBlank { "es" }))
             }
             val points = listOf(
-                "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,348],"latest":[940,694],"reply":[1042,381],"receiverChoice":[422,402],"manual":[730,524],"showIp":[398,464],"copyText":[375,301],"alternative":[415,447],"move":[762,494]}""",
-                "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,310],"manual":[554,434],"showIp":[219,371],"viewText":[159,407],"latest":[441,523],"reply":[679,442],"alternative":[205,352],"move":[590,403],"copyText":[198,212]}"""
+                "wide" to """{"width":1160,"height":800,"editor":[360,226],"paste":[332,340],"receiver":[666,126],"viewText":[801,348],"latest":[940,694],"reply":[1042,381],"receiverChoice":[422,402],"quickIp":[580,126],"manual":[735,514],"showIp":[398,464],"copyText":[375,301],"alternative":[415,447],"move":[789,467]}""",
+                "compact" to """{"width":800,"height":620,"openChat":[171,105],"receiver":[713,185],"editor":[246,247],"paste":[234,360],"receiverChoice":[199,310],"quickIp":[590,185],"manual":[555,424],"showIp":[219,371],"viewText":[159,407],"latest":[441,523],"reply":[679,442],"alternative":[205,352],"move":[609,377],"copyText":[198,212]}"""
             )
             for ((name, coordinates) in points) {
                 val file = File(output, "$name.json").apply { writeText(coordinates) }
@@ -72,7 +79,9 @@ object DesktopDesignPreview {
         val fontScale = args.getOrNull(3)?.toFloatOrNull() ?: 1f
         require(fontScale in 1f..2f)
         val standalone = args.getOrNull(4)?.toBooleanStrictOrNull() ?: false
-        val choices = requested.split(',')
+        val smallWindows = args.getOrNull(5)?.toBooleanStrict() ?: false
+        val sizes = if (smallWindows) listOf(640 to 440, 784 to 580) else listOf(1160 to 800, 800 to 620)
+        val choices = requested.split(',').map { it.trim() }.toSet()
         val scenarios = listOf(
             "empty", "selected", "selected-many", "send-needs-input",
             "receive-starting", "receive-stopping", "receive-expired", "flash-off", "flash-empty", "flash-no-receiver",
@@ -85,11 +94,11 @@ object DesktopDesignPreview {
         val fixtures = createFixtures(output)
         val artifacts = mutableListOf<String>()
 
-        val requestedScenarios = if (requested == "files-dialog") listOf(requested) else scenarios.filter {
-            requested == "all" || it in choices || (requested == "flash-approvals" && it.startsWith("flash-approval-")) ||
-                (requested == "flash" && it.startsWith("flash-")) ||
-                (requested == "channel" && it.startsWith("channel-"))
-        }
+        val requestedScenarios = scenarios.filter {
+            "all" in choices || it in choices || ("flash-approvals" in choices && it.startsWith("flash-approval-")) ||
+                ("flash" in choices && it.startsWith("flash-")) ||
+                ("channel" in choices && it.startsWith("channel-"))
+        } + listOf("files-dialog").filter { it in choices }
         for (scenario in requestedScenarios) {
             var flashTransport: PreviewFlashTransport? = null
             val controller = onEdt {
@@ -138,8 +147,6 @@ object DesktopDesignPreview {
                     checkNotNull(flashTransport).expire()
                     awaitState(controller, "expired session") { !session.active }
                 }
-                val sizes = if (scenario.startsWith("channel-")) listOf(1160 to 800, 800 to 620)
-                    else listOf(1160 to 800, 800 to 620)
                 for ((width, height) in sizes) {
                     val state = workspaceFixture(fixtures, scenario)
                     val png = onEdt { render(width, height, scenario, state, controller, fontScale, standalone) }
@@ -166,44 +173,25 @@ object DesktopDesignPreview {
             """
             # Offline desktop design previews
 
-            These PNGs render the real DesktopWorkspace and DesktopFlashPanel with the production
-            colors, Inter typography, shapes and logo. Data and selected files are synthetic. Flash
-            uses an injected in-memory transport; no sockets, servers, ADB, native windows, saved
-            sessions or OS input are involved. This tool does not validate transfers or interaction.
+            The `${artifacts.size}` PNGs use the production Compose controls, typography, shapes,
+            palette and logo. Each SVG embeds the corresponding PNG. The original vector mark
+            remains in the desktop resources. See design-preview-manifest.json for the file list
+            and SHA-256 checksums.
 
-            Each SVG embeds the matching PNG; it is a raster container for import, not reconstructed
-            vector UI. qetara-brand.svg in desktop resources remains the original vector artwork.
+            - Scenarios rendered in this run · ${requestedScenarios.joinToString(", ")}
+            - Window content at density 1 · ${sizes.joinToString(" and ") { (w, h) -> "$w × $h" }}
+            - Locale · ${Locale.getDefault().toLanguageTag()}
+            - Font scale · $fontScale
+            - Flash without the desktop sidebar · $standalone
 
-            This run exported ${artifacts.size} views: ${artifacts.size} PNGs and ${artifacts.size} SVG containers.
-            Coverage includes Compartir empty/selected, a larger selection with more than eight peers,
-            a failed send with a current input issue, Recibir starting/stopping/expired, and Flash
-            off, active without peers, text without a receiver, five ready files, text with seven
-            recent items, a transferring batch, a failed transfer and an expired session at 1160x800
-            and 800x620, density 1. These are full workspace dimensions including the sidebar.
-            The active transfer is driven through the real controller's send command and its progress
-            buffer; the in-memory transport emits synthetic callbacks without opening a connection.
-            Flash approval previews cover a single file,
-            three-file sending/receiving and 128 files with a long name, using the production dialog.
-            The flash-approvals filter exports those four approval scenarios only.
-            The flash filter exports all Flash scenarios, including the four approval dialogs.
-            The production desktop palette is currently fixed to its light colors; this tool does
-            not invent a dark theme or modify the user's appearance preference.
-            A filtered run exports only its selected scenarios. Comma-separated scenario names are supported.
-            This run uses locale ${Locale.getDefault().toLanguageTag()}, font scale $fontScale,
-            and standalone Flash mode $standalone. Standalone mode omits the legacy desktop shell
-            whose copy remains outside the Flash localization scope. Sample Flash drafts, received text,
-            filenames and the destination path are authored in the requested locale for these fixtures.
-            Device names are neutral. Production never translates user content or filenames.
-            The empty workspace has missing-code/PIN/file/destination issues, so sending and receiving
-            are disabled as in production. The selected fixture has valid synthetic credentials, a
-            destination and two readable files; its issue lists are empty. Both provide nonempty
-            discovery and sending status text. These are supplied states, not interaction-test results.
-            Recibir renders the production tab selected through its initial-state parameter.
-            The channel filter renders the production channel content with synthetic states for a
-            stopped receiver, text only, a ready attachment, queued requests and the close dialog.
-            Its tall 1160/800 x 1180 views expose the complete content for layout inspection; they
-            do not validate scrolling or keyboard interaction in a real application window.
-            No claim of complete visual QA or Figma alignment follows from generating these images.
+            Use -PpreviewSmallWindows=true to inspect shorter windows and -PpreviewFontScale=2
+            for larger text. Combine named scenarios and groups such as flash-approvals,channel
+            with a comma. The files-dialog scenario is opt-in, including when using all.
+
+            Files and conversations are synthetic. A local transport simulates the Flash events.
+            The preview opens no sockets or native windows and uses no saved preferences.
+            For pointer and keyboard checks, run the separate interactions scenario at its
+            reference sizes and font scale. Transfer checks require the integration tests.
             """.trimIndent() + "\n"
         )
     }
@@ -234,7 +222,7 @@ object DesktopDesignPreview {
                     initialTab = when {
                         scenario.startsWith("receive-") -> WorkspaceTab.RECEIVE
                         scenario.startsWith("channel-") || scenario.startsWith("direct") -> WorkspaceTab.CHAT
-                    scenario == "settings" -> WorkspaceTab.SETTINGS
+                        scenario == "settings" -> WorkspaceTab.SETTINGS
                         else -> WorkspaceTab.SHARE
                     },
                     flashVisible = scenario.startsWith("flash-"),

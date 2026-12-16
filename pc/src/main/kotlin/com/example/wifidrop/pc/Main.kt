@@ -3083,9 +3083,9 @@ internal fun DesktopCloseConfirmationDialog(
         if (hasUnsentText) add(desktopCopy("El texto sin enviar en Mensajes y Flash se perderá al salir.", "Quitting discards unsent text in Messages and Flash."))
         add(desktopCopy("Los archivos ya recibidos se conservan.", "Files already received will be kept."))
     }.joinToString(" ")
-    androidx.compose.material.AlertDialog(
+    DesktopActionDialog(
         onDismissRequest = onContinue,
-        title = { Text(title) }, text = { Text(detail) },
+        title = title, text = { Text(detail) },
         confirmButton = { TextButton(onClick = onExit) {
             Text(when { hasUnsentText -> desktopCopy("Descartar y salir", "Discard and quit"); busy -> desktopCopy("Salir y detener", "Stop and quit"); else -> desktopCopy("Salir", "Quit") })
         } },

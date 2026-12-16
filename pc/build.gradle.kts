@@ -80,7 +80,8 @@ tasks.register<JavaExec>("designPreview") {
         providers.gradleProperty("previewScenario").getOrElse("all"),
         providers.gradleProperty("previewLocale").getOrElse(""),
         providers.gradleProperty("previewFontScale").getOrElse("1"),
-        providers.gradleProperty("previewStandalone").getOrElse("false")
+        providers.gradleProperty("previewStandalone").getOrElse("false"),
+        providers.gradleProperty("previewSmallWindows").getOrElse("false")
     )
     systemProperty("java.awt.headless", "true")
 }

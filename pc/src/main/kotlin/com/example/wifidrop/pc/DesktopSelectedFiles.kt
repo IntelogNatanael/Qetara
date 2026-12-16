@@ -55,36 +55,42 @@ internal fun DesktopSelectedFiles(files: List<File>, enabled: Boolean, onClear: 
 internal fun DesktopSelectedFilesDialog(files: List<File>, enabled: Boolean = true, onRemove: ((File) -> Unit)? = null, inspection: DesktopFilesInspection? = null, onDismiss: () -> Unit) {
     val currentInspection = inspection ?: rememberDesktopFilesInspection(files, refreshEnabled = enabled)
     val scroll = rememberLazyListState()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.widthIn(max = 720.dp),
-        shape = RoundedCornerShape(16.dp), backgroundColor = qetaraCanvasElevated, contentColor = qetaraInk,
-        title = { Text(if (files.size == 1) desktopCopy("Archivo seleccionado", "Selected file") else desktopCopy("${files.size} archivos seleccionados", "${files.size} selected files"), fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(desktopCopy("Revisa los nombres completos y sus carpetas antes de enviar. Quitar un archivo de esta lista conserva el original.", "Check the full names and folders before sending. Removing a file from this list keeps the original."), style = MaterialTheme.typography.body2, color = qetaraMuted)
-                Box(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
-                    LazyColumn(state = scroll, modifier = Modifier.fillMaxWidth().padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(files, key = { _, file -> file.absolutePath }) { index, file ->
-                            if (index > 0) Divider(Modifier.padding(bottom = 12.dp), color = qetaraLine)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                                SelectionContainer(Modifier.weight(1f)) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(file.name, style = MaterialTheme.typography.body2, fontWeight = FontWeight.SemiBold)
-                                        Text(file.absolutePath, style = MaterialTheme.typography.caption, color = qetaraMuted)
-                                        DesktopSelectedFileDetail(currentInspection.detailFor(file))
-                                    }
-                                }
-                                onRemove?.let { remove -> DesktopRemoveFileButton(file, index, files.size, enabled) { remove(file) } }
+    DesktopReviewDialog(
+        title = if (files.size == 1) desktopCopy("Archivo seleccionado", "Selected file")
+            else desktopCopy("${files.size} archivos seleccionados", "${files.size} selected files"),
+        onDismiss = onDismiss, maxWidth = 720.dp,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Cerrar", "Close")) }
+            }
+        }
+    ) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            LazyColumn(state = scroll, modifier = Modifier.fillMaxWidth().padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Text(desktopCopy("Revisa los nombres completos y sus carpetas antes de enviar. Quitar un archivo de esta lista conserva el original.",
+                        "Check the full names and folders before sending. Removing a file from this list keeps the original."),
+                        style = MaterialTheme.typography.body2, color = qetaraMuted)
+                }
+                itemsIndexed(files, key = { _, file -> file.absolutePath }) { index, file ->
+                    if (index > 0) Divider(Modifier.padding(bottom = 12.dp), color = qetaraLine)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                        SelectionContainer(Modifier.weight(1f)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(file.name, style = MaterialTheme.typography.body2, fontWeight = FontWeight.SemiBold)
+                                Text(file.absolutePath, style = MaterialTheme.typography.caption, color = qetaraMuted)
+                                DesktopSelectedFileDetail(currentInspection.detailFor(file))
                             }
                         }
+                        onRemove?.let { remove -> DesktopRemoveFileButton(file, index, files.size, enabled) { remove(file) } }
                     }
-                    VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                 }
             }
-        },
-        confirmButton = { TextButton(onDismiss, modifier = Modifier.heightIn(min = 44.dp)) { Text(desktopCopy("Cerrar", "Close")) } }
-    )
+            if (scroll.canScrollForward || scroll.canScrollBackward) {
+                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            }
+        }
+    }
 }
 
 @Composable

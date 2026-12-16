@@ -29,6 +29,7 @@ object DesktopWorkspaceInteractionPreview {
         Locale.setDefault(Locale.forLanguageTag(language))
         val output = File(args.firstOrNull() ?: ".local/desktop-ux").absoluteFile
         check(output.isDirectory || output.mkdirs())
+        if (args.getOrNull(1) == "small") return verifySmallWindow(output)
         val capture = args.getOrNull(1) == "capture"
         val file = File(output, "Notas de ejemplo.txt").apply { writeText("Prueba local.\n") }
         val other = File(output, "Datos.csv").apply { writeText("mes,valor\n1,10\n") }
@@ -294,6 +295,110 @@ object DesktopWorkspaceInteractionPreview {
             throw failure
         } finally {
             onEdt { scene.close(); memory.close() }
+        }
+    }
+
+    /** The shortest client area on a small display, including the full sidebar at 200% text. */
+    private fun verifySmallWindow(output: File) {
+        val state = DesktopDesignPreview.workspaceFixture(emptyList(), "empty")
+        val batch = DesktopDesignPreview.approvalFixture("flash-approval-many")
+        var flash by mutableStateOf(false)
+        var approval by mutableStateOf<com.example.wifidrop.protocol.flash.FlashApproval?>(null)
+        var confirmExit by mutableStateOf(false)
+        val decisions = mutableListOf<Boolean>()
+        var closed = false
+        val actions = DesktopDesignPreview.previewActions().copy(
+            onOpenFlash = { flash = true }, onLeaveFlash = { flash = false }
+        )
+        val scene = onEdt {
+            ImageComposeScene(640, 440, density = Density(1f, 2f)) {
+                MaterialTheme(colors = qetaraDesktopColors, typography = qetaraTypography, shapes = qetaraShapes) {
+                    DesktopWorkspace(state, actions, flashVisible = flash,
+                        chatContent = {}, activityContent = {}, flashContent = {})
+                    approval?.let { request ->
+                        DesktopFlashApprovalDialog(request, 1, 1_000L) { decisions += it; approval = null }
+                    }
+                    if (confirmExit) DesktopCloseConfirmationDialog(
+                        onContinue = { confirmExit = false }, onExit = { closed = true }, busy = true, hasUnsentText = true)
+                }
+            }
+        }
+        var frame = 0L
+        fun render(steps: Int = 5) = onEdt { repeat(steps) { scene.render(++frame * 16_666_667L).close() } }
+        fun snapshot(name: String) = onEdt {
+            scene.render(++frame * 16_666_667L).use { image ->
+                checkNotNull(image.encodeToData(EncodedImageFormat.PNG)).use {
+                    File(output, "small-$name.png").writeBytes(it.bytes)
+                }
+                Bitmap().use { pixels ->
+                    check(pixels.allocN32Pixels(640, 440))
+                    check(image.readPixels(pixels, 0, 0))
+                    // Avoid the scrollbar, the pointer and any button hover effects.
+                    fun region(top: Int, height: Int) = IntArray(520 * height) { pixels.getColor(50 + it % 520, top + it / 520) }
+                    listOf(region(20, 34), region(75, 140), region(248, 58))
+                }
+            }
+        }
+        fun click(x: Int, y: Int) {
+            onEdt {
+                for (type in listOf(PointerEventType.Move, PointerEventType.Press, PointerEventType.Release)) {
+                    scene.sendPointerEvent(type, Offset(x.toFloat(), y.toFloat()))
+                }
+            }
+            render()
+        }
+        try {
+            render()
+            snapshot("menu")
+            click(65, 374)
+            check(flash) { "Flash was hidden below the fold" }
+            click(65, 78)
+            check(!flash) { "Could not return to Share" }
+            println("PASS all the way to Flash and back without scrolling the sidebar")
+            onEdt { approval = batch }
+            render()
+            val before = snapshot("approval")
+            click(474, 394)
+            check(decisions.isEmpty() && approval == batch)
+            onEdt {
+                val position = Offset(260f, 160f)
+                scene.sendPointerEvent(PointerEventType.Move, position)
+                scene.sendPointerEvent(PointerEventType.Scroll, position, scrollDelta = Offset(0f, 2_000f))
+            }
+            render(32)
+            val after = snapshot("scrolled")
+            check(!before[1].contentEquals(after[1])) { "The batch did not scroll" }
+            check(before[0].contentEquals(after[0]) && before[2].contentEquals(after[2])) { "The title or the verification code moved" }
+            check(after[2].any { (it and 0xFFFFFF) == 0x0A6B77 }) { "Verification code not visible" }
+            println("PASS scrolling a batch keeps the title and verification code in place")
+            click(60, 338)
+            onEdt { approval = batch.copy(requestId = "next", verificationCode = "6789 ABCD EF01 3456") }
+            render()
+            click(474, 394)
+            check(decisions.isEmpty()) { "Approval reused a comparison from a previous request" }
+            click(60, 338)
+            click(474, 394)
+            check(decisions == listOf(true)) { "Approval was not reachable" }
+            onEdt { approval = batch }
+            render()
+            click(if (Locale.getDefault().language == "en") 338 else 250, 394)
+            check(decisions == listOf(true, false)) { "Rejection was not reachable" }
+            println("PASS compare, replace, approve and reject at 200%")
+            onEdt { confirmExit = true }
+            render()
+            snapshot("exit")
+            onEdt {
+                scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+                scene.sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+            }
+            render()
+            check(!confirmExit && !closed) { "Escape must continue without discarding work" }
+            println("PASS Escape returns from the exit prompt")
+        } catch (failure: Throwable) {
+            snapshot("failure")
+            throw failure
+        } finally {
+            onEdt { scene.close() }
         }
     }
 

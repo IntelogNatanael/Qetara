@@ -308,6 +308,21 @@ class DesktopFlashControllerTest {
     }
 
     @Test
+    fun theVisibleNameFollowsTheCurrentActivationUntilItStops() {
+        Fixture(autoSelectPeer = false).use { fixture ->
+            assertEquals("Test", fixture.state().visibleName("New name"))
+            onEdt { fixture.controller.stop() }
+            assertEquals("New name", fixture.state().visibleName("  New   name "))
+            assertEquals("Qetara PC", fixture.state().visibleName("  "))
+            onEdt { fixture.controller.start("  Taller  \u202E07\n  ") }
+            assertEquals("Taller 07", fixture.state().visibleName("Later"))
+            fixture.await { session.active }
+            assertEquals("Taller 07", fixture.engineLabel)
+            assertEquals("Taller 07", fixture.state().visibleName("Later"))
+        }
+    }
+
+    @Test
     fun startingAnActiveSessionDoesNotRepeatTheInitialSearch() {
         Fixture().use { fixture ->
             onEdt { fixture.controller.start("Test") }
@@ -870,8 +885,10 @@ class DesktopFlashControllerTest {
         configureTransport: (FakeTransport) -> Unit = {}
     ) : AutoCloseable {
         lateinit var transport: FakeTransport
+        @Volatile var engineLabel = ""
         val controller = onEdt {
-            DesktopFlashController(temporary.root, clipboard) { _, _, listener ->
+            DesktopFlashController(temporary.root, clipboard) { label, _, listener ->
+                engineLabel = label
                 FakeTransport(listener).also { transport = it; configureTransport(it) }
             }
         }
