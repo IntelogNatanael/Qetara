@@ -1,6 +1,13 @@
 # Cambios en Qetara
 
-## 1.4.5 — candidata local, no publicada
+## En desarrollo
+
+- Android distingue una sesión abierta de un destinatario preparado. El código y el PIN se aplican juntos. La búsqueda automática se puede detener y volver a iniciar. Si hay una VPN, se muestran las opciones para comprobar el acceso a la red local.
+- Flash en Android agrupa los intercambios por equipo y permite buscar y responder. Conserva la posición de lectura, distingue la aprobación local de la remota y pide confirmar un cambio de destino si ya hay contenido preparado.
+- En Android se puede retirar un adjunto concreto, proteger el borrador al cambiar de equipo y guardar una copia de los archivos recibidos. Canal distingue publicación local y entregas a otros equipos.
+- Las [pruebas de interfaz](docs/EXPERIENCE-2026-12-16.md) incluyen ambos idiomas y el teclado del emulador.
+
+## 1.4.5 — publicada
 
 - Flash incorpora envío de texto en Android y escritorio, con aprobación en ambos equipos y acciones explícitas para copiar y pegar. Conserva espacios, saltos de línea y Unicode válido, con un límite de 16 KiB en UTF-8; los equipos anteriores pueden recibirlo como un archivo TXT.
 - Las pantallas Flash reúnen la selección de receptor, archivos y texto, y distinguen los resultados de texto de los de archivo. El borrador editado durante un envío se conserva al llegar la confirmación.
@@ -9,7 +16,7 @@
 - Compartir sustituye el aviso transitorio «Enviando» por el resumen final del lote; la revisión de archivos está disponible también para selecciones de uno a tres elementos.
 - En escritorio, las solicitudes de archivos del canal se encolan, evitan duplicados automáticos y se cancelan al revocar la sesión o salir del canal. La interfaz diferencia una solicitud aceptada de la recepción del archivo.
 - Los errores de conexión bloqueada o sin ruta en escritorio orientan a revisar la red local, VPN y firewall, conservando mensajes distintos para los permisos de archivos. La interfaz de escritorio continúa en español; la cobertura bilingüe descrita en la validación corresponde a Android.
-- El [informe de la candidata](docs/VALIDATION-1.4.5.md) delimita los controles automatizados y las pruebas físicas. Sigue abierto F-01: Android puede pedir confirmar de nuevo el PC después de recibir, sin pérdida observada de archivos ni del contenido preparado. La [preparación del cierre](docs/RELEASE-CLOSURE-1.4.5.md) mantiene separadas la identidad de fuentes, la reconstrucción y una futura publicación.
+- El [informe de validación](docs/VALIDATION-1.4.5.md) describe las pruebas de identidad del receptor. La ronda S corrigió la pérdida de confirmación al conocer la identidad del mismo destino. En la ronda T se recibió un archivo de 16 MiB sin pedir otra confirmación. El informe explica el alcance de esa prueba y la [preparación de la publicación](docs/RELEASE-CLOSURE-1.4.5.md).
 
 ## 1.4.4 — publicada, 2026-10-08
 

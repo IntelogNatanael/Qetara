@@ -30,7 +30,7 @@ object GlobalLanOutboxStore {
                 for (index in 0 until arr.length()) {
                     val obj = arr.optJSONObject(index) ?: continue
                     val chatMessageId = obj.optString("chat_message_id").trim()
-                    val text = obj.optString("text").trim().take(2_000)
+                    val text = obj.optString("text").trim().limitedChatText()
                     if (chatMessageId.isBlank() || text.isBlank()) continue
                     val peerIds = obj.optJSONArray("dispatched_peer_ids")?.let { peerArr ->
                         buildList {
@@ -62,7 +62,7 @@ object GlobalLanOutboxStore {
         next.add(
             entry.copy(
                 chatMessageId = entry.chatMessageId.trim().take(80),
-                text = entry.text.trim().take(2_000),
+                text = entry.text.trim().limitedChatText(),
                 createdAtMs = entry.createdAtMs.coerceAtLeast(0L),
                 dispatchedPeerIds = entry.dispatchedPeerIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
             )

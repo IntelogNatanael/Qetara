@@ -100,6 +100,10 @@ data class PeerDiscoveryPayload(
     val globalLanJoined: Boolean
 )
 
+internal data class IncomingFileMetadata(
+    val name: String, val bytes: Long, val peerIp: String, val peerLabel: String
+)
+
 object FileTransfer {
 
     const val DEFAULT_PORT = WDRP_DEFAULT_PORT
@@ -500,7 +504,7 @@ object FileTransfer {
         }
     }
 
-    suspend fun receiveLoop(
+    internal suspend fun receiveLoop(
         context: Context,
         receiveDir: File,
         expectedTokenRaw: String,
@@ -522,7 +526,7 @@ object FileTransfer {
         isCancelled: () -> Boolean = { false },
         cancellationGeneration: () -> Long = { 0L },
         onListening: () -> Unit = {},
-        onReceiveFailed: (Throwable) -> Unit = {},
+        onReceiveFailed: (IncomingFileMetadata, Throwable) -> Unit,
         onCredentialsShared: (peerId: String, peerAddress: String, peerLabel: String) -> Unit = { _, _, _ -> },
         onAuthenticatedPeerRoute: (PeerRouteObservation) -> Unit = {}
     ) = withContext(Dispatchers.IO) {
@@ -564,7 +568,6 @@ object FileTransfer {
                                 configureSocket(socket)
                                 socket.soTimeout = 10_000
                                 val remoteIp = socket.inetAddress?.hostAddress ?: "desconocido"
-                                var fileStarted = false
                                 try {
                                     receiveOne(
                                         context = context, socket = socket, remoteIp = remoteIp,
@@ -577,33 +580,21 @@ object FileTransfer {
                                         onPeerSeen = onPeerSeen, onCredentialsRequested = onCredentialsRequested,
                                         onCredentialsShared = onCredentialsShared,
                                         onTrustRequired = onTrustRequired, onMessageReceived = onMessageReceived,
-                                        onProgress = { name, received, total ->
-                                            fileStarted = true
-                                            onProgress(name, received, total)
-                                        },
-                                        onFileReceived = { file, peerId, peerAddress, peerLabel ->
-                                            fileStarted = false
-                                            onFileReceived(file, peerId, peerAddress, peerLabel)
-                                        },
-                                        onFileTransferFailed = { error ->
-                                            if (fileStarted) {
-                                                fileStarted = false
-                                                val failure = if (isClientCancelled()) {
-                                                    CancellationException("cancelado por usuario")
-                                                } else error
-                                                onReceiveFailed(failure)
-                                            }
+                                        onProgress = onProgress, onFileReceived = onFileReceived,
+                                        onFileTransferFailed = { metadata, error ->
+                                            val failure = if (isClientCancelled()) {
+                                                CancellationException("cancelado por usuario")
+                                            } else error
+                                            onReceiveFailed(metadata, failure)
                                         },
                                         awaitIfPaused = awaitIfPaused, isCancelled = isClientCancelled
                                     )
                                 } catch (error: CancellationException) {
-                                    if (fileStarted) onReceiveFailed(error)
                                     currentCoroutineContext().ensureActive()
                                     onStatus(context.getString(R.string.rt_transfer_canceled_by_user))
                                 } catch (error: Exception) {
                                     currentCoroutineContext().ensureActive()
                                     val failure = if (isClientCancelled()) CancellationException("cancelado por usuario") else error
-                                    if (fileStarted) onReceiveFailed(failure)
                                     if (failure is CancellationException) {
                                         onStatus(context.getString(R.string.rt_transfer_canceled_by_user))
                                     } else if (error is SecurityException) {
@@ -681,7 +672,7 @@ object FileTransfer {
         onMessageReceived: (peerId: String, peerAddress: String, peerLabel: String, message: String, route: PeerRouteObservation) -> Unit,
         onProgress: (fileName: String, receivedBytes: Long, totalBytes: Long) -> Unit,
         onFileReceived: (File, peerId: String, peerAddress: String, peerLabel: String) -> Unit,
-        onFileTransferFailed: (Throwable) -> Unit,
+        onFileTransferFailed: (IncomingFileMetadata, Throwable) -> Unit,
         onCredentialsShared: (peerId: String, peerAddress: String, peerLabel: String) -> Unit,
         awaitIfPaused: suspend () -> Unit,
         isCancelled: () -> Boolean
@@ -855,6 +846,7 @@ object FileTransfer {
                     }
 
                     PACKET_FILE -> receivedFileMutex.withLock {
+                        var pending: IncomingFileMetadata? = null
                         try {
                             val saved = receiveEncryptedFilePayload(
                                 channel = channel,
@@ -862,14 +854,21 @@ object FileTransfer {
                                 peerId = clientId,
                                 attemptId = clientNonce,
                                 onProgress = onProgress,
-                                onFileReceived = { file -> onFileReceived(file, clientId, remoteIp, clientLabel) },
+                                onNewFile = { name, bytes ->
+                                    pending = IncomingFileMetadata(name, bytes, remoteIp, clientLabel)
+                                },
+                                onFileReceived = { file ->
+                                    // Once published, a failed acknowledgement cannot undo this receipt.
+                                    pending = null
+                                    onFileReceived(file, clientId, remoteIp, clientLabel)
+                                },
                                 awaitIfPaused = awaitIfPaused,
                                 isCancelled = isCancelled
                             )
                             writeSecureResult(channel, true, "saved:${saved.name}")
                         } catch (e: Exception) {
                             // Clear this file's progress before the next file can acquire the mutex.
-                            onFileTransferFailed(e)
+                            pending?.let { onFileTransferFailed(it, e) }
                             runCatching { writeSecureResult(channel, false, e.message ?: "file_error") }
                             throw e
                         }
@@ -905,6 +904,7 @@ object FileTransfer {
         peerId: String,
         attemptId: String,
         onProgress: (fileName: String, receivedBytes: Long, totalBytes: Long) -> Unit,
+        onNewFile: (String, Long) -> Unit,
         onFileReceived: (File) -> Unit,
         awaitIfPaused: suspend () -> Unit,
         isCancelled: () -> Boolean
@@ -935,6 +935,9 @@ object FileTransfer {
             return alreadySaved
         }
 
+        // Only authenticated, validated, non-replayed files are attempts. Report even
+        // storage failures that happen before the first progress event.
+        onNewFile(incomingName, total)
         val partialDir = File(receiveDir, ".partial")
         check(partialDir.isDirectory || partialDir.mkdirs()) { "carpeta temporal no disponible" }
         val partial = partialFileFor(partialDir, incomingName, total, expectedHash)

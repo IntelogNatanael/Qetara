@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prepared_remove_one">Quitar adjunto %1$d, %2$s</string>
+    <string name="draft_retarget_title">¿Cambiar destinatarios?</string>
+    <string name="draft_retarget_body">Preparaste el mensaje o los adjuntos para %1$s. Revisa los nuevos destinatarios antes de enviar.</string>
+    <string name="draft_retarget_to">Nuevos destinatarios • %1$s</string>
+    <string name="draft_retarget_apply">Usar estos destinatarios</string>
+    <string name="draft_retarget_no_send">Aún no se ha enviado nada.</string>
+</resources>

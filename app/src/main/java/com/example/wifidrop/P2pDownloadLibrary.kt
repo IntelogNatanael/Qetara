@@ -33,6 +33,11 @@ internal fun filterDownloadFiles(
     }
 }
 
+/** A bare app path is the original retained when no public Downloads copy was published. */
+internal fun List<TransferHistoryEntry>.localReceiptPaths(): Set<String> =
+    asSequence().filter { it.direction == TransferDirection.RECEIVED && it.outcome == TransferOutcome.SUCCESS }
+        .mapNotNull { it.route?.takeIf { path -> path.startsWith("/") } }.toSet()
+
 internal fun filterDownloadHistory(
     history: List<TransferHistoryEntry>,
     query: String,
@@ -51,6 +56,6 @@ internal fun filterDownloadHistory(
     }.sortedByDescending { it.timestampMs }
 }
 
-private fun normalizeLibrarySearch(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
+internal fun normalizeLibrarySearch(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
     .replace("\\p{M}+".toRegex(), "")
     .lowercase(Locale.ROOT)

@@ -13,6 +13,11 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -166,7 +171,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             val attachment = File(directory, "archivo-qa.txt").apply { writeText("Adjunto sintético de interfaz.") }
             assertRecipientTransitions(host, peer, attachment, directory, checks)
             assertFileSendReadiness(host, peer, attachment, directory, checks)
-            for (scale in listOf(1f, 1.6f)) {
+            for (scale in listOf(1f, 1.6f, 2f)) {
                 instrumentation.runOnMainSync {
                     FlashAndroidRuntime.update { it.copy(selectedFiles = listOf(attachment), textDraft = SENT_TEXT,
                         results = emptyList(), statusText = flashText(R.string.flash_active)) }
@@ -212,7 +217,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
                 .put("network", "none; transfer success is tested separately")
                 .put("scenario", result.getString("scenario"))
                 .put("effective_language", result.getString("effective_language"))
-                .put("font_scales", if (fileSendOnly) listOf(1f) else listOf(1f, 1.6f))
+                .put("font_scales", if (fileSendOnly) listOf(1f) else listOf(1f, 1.6f, 2f))
                 .put("persistent_preferences_changed", false)
                 .put("result", result.getString("result")).put("failure", result.getString("failure")).put("checks", checks)
                 .put("assertions", ui.assertions).put("captures", ui.captures).toString(2)) }
@@ -233,12 +238,12 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         }
     }
 
-    /** Focused layout/behavior check: two IME scales and one complete long-text view/copy. */
+    /** Focused layout/behavior check: three IME scales and one complete long-text view/copy. */
     private fun assertFocusedComposer(
         host: FlashActivity, peer: FlashPeer, attachment: File, directory: File,
         checks: MutableList<String>, clipboard: ClipboardManager
     ) {
-        for (scale in listOf(1f, 1.6f)) {
+        for (scale in listOf(1f, 1.6f, 2f)) {
             instrumentation.runOnMainSync {
                 FlashAndroidRuntime.update { it.copy(selectedPeer = peer, selectedFiles = listOf(attachment),
                     textDraft = LONG_TEXT, results = emptyList(), statusText = flashText(R.string.flash_active)) }
@@ -331,6 +336,51 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         check(FlashAndroidRuntime.state.value.textDraft == SENT_TEXT &&
             FlashAndroidRuntime.state.value.selectedFiles == listOf(attachment))
         checks += "file_retry_clears_copy_notice_without_requiring_a_changed_status"
+        assertShortComposer(host, peer, directory, checks)
+    }
+
+    private fun assertShortComposer(host: FlashActivity, peer: FlashPeer, directory: File, checks: MutableList<String>) {
+        var textSends = 0
+        var fileSends = 0
+        instrumentation.runOnMainSync {
+            host.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    QetaraTheme {
+                        // Simulate the remaining app area on a low-height landscape or split-screen window.
+                        Box(Modifier.width(360.dp).height(210.dp)) {
+                            FlashTextComposer(
+                                draft = SENT_TEXT, readCurrentDraft = { SENT_TEXT }, selectedPeer = peer,
+                                busy = false, sendingText = false, importing = false, selectedFileCount = 1,
+                                compact = true, onDraftChange = {}, onPaste = { null }, onChoosePeer = {},
+                                onChooseFiles = {}, onReviewFiles = {}, onCancelImport = {},
+                                onSend = { textSends++ }, onSendFiles = { fileSends++ }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        ui.visible(appString(R.string.flash_change_short))
+        val sendText = appString(R.string.flash_send_text)
+        val sendFile = appQuantityString(R.plurals.flash_send_files, 1, 1)
+        val scroll = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        val minTouch = (48 * host.resources.displayMetrics.density).toInt()
+        ui.await("scroll to both complete actions in the short composer") {
+            val ready = listOf(sendText, sendFile).all { label ->
+                val node = actionFor(label)
+                node != null && node.isEnabled && ui.bounds(node).height() >= minTouch
+            }
+            if (!ready) ui.nodes().firstOrNull { node ->
+                node.isVisibleToUser && node.isScrollable && node.actionList.any { it.id == scroll }
+            }?.performAction(scroll)
+            ready
+        }
+        ui.capture(host, directory, "short-composer-actions")
+        ui.click(sendText)
+        check(textSends == 1 && fileSends == 0)
+        ui.click(sendFile)
+        check(textSends == 1 && fileSends == 1)
+        checks += "short_composer_scroll_reaches_two_independent_48dp_actions"
     }
 
     private fun assertConversation(
@@ -363,6 +413,71 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         ui.capture(host, directory, "flash-conversation")
         checks += "messages_run_oldest_to_newest_and_directions_are_distinct"
 
+        fun dismissKeyboard() {
+            instrumentation.runOnMainSync {
+                WindowCompat.getInsetsController(host.window, host.window.decorView).hide(WindowInsetsCompat.Type.ime())
+            }
+            ui.await("conversation keyboard hidden") { !imeVisible(host) }
+        }
+        instrumentation.runOnMainSync { FlashAndroidRuntime.update { it.copy(textDraft = SENT_TEXT) } }
+        ui.click(appString(R.string.flash_search_messages))
+        ui.await("search focused") { imeVisible(host) && ui.nodes().any { it.isEditable && it.isFocused } }
+        ui.edit(if (spanish) "SI, LLEVO" else "BRING")
+        ui.await("search filters the session independently from the draft") {
+            ui.matching(answer) != null && ui.matching(third) == null && ui.matching(question) == null
+        }
+        ui.capture(host, directory, "flash-search")
+        ui.edit("QETARA-NO-MATCH")
+        ui.visible(appString(R.string.flash_no_match))
+        ui.click(appString(R.string.flash_close))
+        dismissKeyboard()
+        ui.visible(third)
+        check(FlashAndroidRuntime.state.value.textDraft == SENT_TEXT)
+        checks += "search_is_scoped_accent_insensitive_and_preserves_the_draft"
+
+        val many = (1..19).map { number ->
+            message("history-$number", "$number · $question", first, number % 2 == 0, number)
+        }
+        instrumentation.runOnMainSync { FlashAndroidRuntime.update { it.copy(results = many, textDraft = "") } }
+        ui.visible(checkNotNull(many.first().textBody))
+        instrumentation.runOnMainSync {
+            FlashAndroidRuntime.update { it.copy(results = listOf(entries.first()) + many) }
+        }
+        ui.visible(third)
+        ui.await("the live conversation follows new messages without a jump prompt") {
+            ui.matching(appString(R.string.flash_new_activity)) == null &&
+                ui.matching(appString(R.string.flash_latest)) == null
+        }
+        checks += "the_live_conversation_follows_new_messages"
+        val older = checkNotNull(many[15].textBody)
+        ui.scrollTo(older)
+        ui.visible(appString(R.string.flash_latest))
+        ui.click(appString(R.string.flash_copy))
+        ui.await("copy acknowledgement is visible without leaving the reader", 10_000) {
+            ui.matching(appString(R.string.flash_text_copied)) != null && ui.matching(older) != null
+        }
+        ui.click(appString(R.string.flash_got_it))
+        ui.await("copy acknowledgement dismissed") { ui.matching(appString(R.string.flash_text_copied)) == null }
+        checks += "copy_on_an_older_message_acknowledges_in_view"
+        instrumentation.runOnMainSync {
+            FlashAndroidRuntime.update { it.copy(engine = checkNotNull(it.engine).copy(operations = listOf(
+                com.example.wifidrop.protocol.flash.FlashOperation("in-progress", first, "qa.txt", 100, false)
+            ))) }
+        }
+        ui.visible(appString(R.string.flash_jump_to_transfer))
+        check(ui.matching(older) != null) { "Starting a transfer moved the reader" }
+        instrumentation.runOnMainSync {
+            FlashAndroidRuntime.update { it.copy(engine = checkNotNull(it.engine).copy(operations = emptyList()),
+                results = listOf(entries.first().copy(id = "arriving")) + many) }
+        }
+        ui.visible(appString(R.string.flash_new_activity))
+        check(ui.matching(older) != null) { "Receiving a message moved the reader" }
+        ui.capture(host, directory, "flash-reading")
+        ui.click(appString(R.string.flash_new_activity))
+        ui.visible(third)
+        ui.await("jump reached latest") { ui.matching(appString(R.string.flash_latest)) == null }
+        checks += "new_activity_preserves_scroll_and_explicit_jump_returns_to_latest"
+
         instrumentation.runOnMainSync {
             FlashAndroidRuntime.update { it.copy(results = listOf(message("other", unrelated, other, false, 0)) + entries,
                 textDraft = SENT_TEXT) }
@@ -384,12 +499,14 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             state.selectedPeer == other && state.textDraft == SENT_TEXT && !state.sendingText &&
                 state.engine?.operations?.isEmpty() == true && ui.matching(third) == null && ui.matching(unrelated) != null
         }
+        ui.await("reply focuses the draft", 7_000) { imeVisible(host) && ui.nodes().any { it.isEditable && it.isFocused } }
         ui.capture(host, directory, "flash-reply-ready")
+        dismissKeyboard()
         checks += "same_name_reply_requires_explicit_draft_move_and_filters_by_endpoint"
 
         instrumentation.runOnMainSync {
             FlashAndroidRuntime.update { it.copy(engine = checkNotNull(it.engine).copy(peers = emptyList()),
-                vpnActive = true, selectedPeer = null, textDraft = "", results = emptyList()) }
+                vpnActive = true, localAddresses = listOf("192.168.1.5"), selectedPeer = null, textDraft = "", results = emptyList()) }
         }
         ui.visible(appString(R.string.lan_vpn_help))
         ui.visible(appString(R.string.flash_search_again))
@@ -397,7 +514,13 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         ui.click(appString(R.string.flash_search_by_ip))
         ui.scrollTo(appString(R.string.flash_other_device_ip))
         ui.visible(appString(R.string.flash_other_device_ip))
+        ui.edit("192.168.1.5")
+        ui.visible(appString(R.string.session_own_address))
+        check(actionFor(appString(R.string.flash_search_address))?.isEnabled == false)
+        ui.edit("192,168,1,8")
+        ui.await("valid manual address") { actionFor(appString(R.string.flash_search_address))?.isEnabled == true }
         ui.click(appString(R.string.flash_close))
+        dismissKeyboard()
         checks += "vpn_explanation_retry_and_manual_address_are_reachable"
     }
 

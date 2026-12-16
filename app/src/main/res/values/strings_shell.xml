@@ -64,7 +64,7 @@
     <string name="shell_renew_session">Renew session</string>
     <string name="shell_retry_sync">Retry sync</string>
     <string name="shell_sync_now">Sync now</string>
-    <string name="shell_manual_credentials_help">Open Qetara on the other device. Copy its token and PIN here to share the same session.</string>
+    <string name="shell_manual_credentials_help">Open Qetara on the other device. Copy its session code and PIN here to share the same session.</string>
     <string name="shell_expired_renew_to_continue">The session expired. Renew it to continue.</string>
     <string name="shell_syncing_session">Syncing session…</string>
     <string name="shell_other_device_must_approve">The other device must approve the session.</string>
@@ -105,7 +105,6 @@
     <string name="shell_focus_mode">Focus mode</string>
     <string name="shell_simplified_stage">Simplified view: only the %1$s stage.</string>
     <string name="shell_syncing_credentials">Syncing credentials…</string>
-    <string name="shell_session_active">Session active</string>
     <string name="shell_close_session">Close session</string>
     <string name="shell_activate_session">Activate session</string>
     <string name="shell_close_stops_transfers">Closing the session stops transfers.</string>
@@ -176,13 +175,10 @@
     <string name="shell_hide_credentials">Hide credentials</string>
     <string name="shell_view_credentials">View credentials</string>
     <string name="shell_renew_thirty_minutes">Renew for 30 min</string>
-    <string name="shell_copy_token">Copy token</string>
-    <string name="shell_paste_token">Paste token</string>
-    <string name="shell_new_token">New token</string>
+    <string name="shell_copy_token">Copy code</string>
+    <string name="shell_paste_token">Paste code</string>
+    <string name="shell_new_token">New code</string>
     <string name="shell_new_pin">New PIN</string>
-    <string name="shell_manual_session_help">To connect manually, enter the session code and PIN shown on the receiving device. Then confirm the details.</string>
-    <string name="shell_session_code">Session code</string>
-    <string name="shell_use_this_session">Use this session</string>
     <string name="shell_trust">Trust</string>
     <string name="shell_session_request">Session request · %1$s</string>
     <string name="shell_fingerprint">Fingerprint: %1$s</string>

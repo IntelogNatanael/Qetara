@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.wifidrop.presentation.isSessionSyncFailure
@@ -86,7 +88,8 @@ internal fun P2pConnectTab(
     onCancelScan: () -> Unit,
     onUsePeer: (String) -> Unit,
     onSyncSession: () -> Unit,
-    onConfirmManualSession: () -> Unit,
+    onConfirmManualSession: () -> Boolean,
+    onDiscardSessionChanges: () -> Unit,
     onRenewSession: () -> Unit,
     onTokenChange: (String) -> Unit,
     onPinChange: (String) -> Unit,
@@ -103,9 +106,11 @@ internal fun P2pConnectTab(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    var showManualAddress by rememberSaveable { mutableStateOf(false) }
     val selectPeer: (String) -> Unit = { ip ->
         focusManager.clearFocus()
-        onUsePeer(ip)
+        showManualAddress = false
+        onUsePeer(canonicalPeerAddress(ip) ?: ip)
         scope.launch { listState.animateScrollToItem(2) }
     }
     val direct = state.activeConnectionMode == ConnectionMode.WIFI_DIRECT
@@ -115,7 +120,6 @@ internal fun P2pConnectTab(
     val exchangeReady = ready && state.sessionReady
     val selectedLabel = if (direct) state.directTargetLabel ?: state.directTargetIp else state.resolvedTargetLabel ?: state.resolvedTargetIp
     var manualAddressDraft by rememberSaveable(state.targetIp) { mutableStateOf(state.targetIp) }
-    var showManualAddress by rememberSaveable { mutableStateOf(false) }
     var showCredentials by rememberSaveable { mutableStateOf(false) }
     var showConnectionHelp by rememberSaveable { mutableStateOf(false) }
     var showRememberedPeers by rememberSaveable { mutableStateOf(false) }
@@ -124,13 +128,15 @@ internal fun P2pConnectTab(
         isSessionSyncFailure(state.tokenSyncStatus)
     val sessionSyncing = state.sessionSyncing
     val validCredentials = FileTransfer.isValidToken(state.authToken) && TransferSecurity.isValidPin(state.sessionPin)
-    val invalidAddress = manualAddressDraft.isNotBlank() && !isValidManualConnectionAddress(manualAddressDraft)
+    val ownAddress = state.isLocalAddress(manualAddressDraft)
+    val invalidAddress = manualAddressDraft.isNotBlank() && (ownAddress || !isValidManualConnectionAddress(manualAddressDraft))
+    val canChoosePeer = state.canChoosePeer
     val peers = state.knownServicePeers.filter { com.example.wifidrop.presentation.isAutomaticConnectionAddress(it.ip, state.lanLocalIp) }
         .distinctBy { it.ip }.sortedWith(compareByDescending<KnownPeerSnapshot> { it.trusted }.thenBy { it.label })
 
     val showSessionSection = state.sessionEnabled && (ready || linked || (state.lanConnected && !direct) || sessionProblem)
     val lanPeersSectionIndex = 3 + if (showSessionSection) 1 else 0
-    val manualAddressIndex = lanPeersSectionIndex + 1 + peers.size + if (peers.isEmpty() && !state.lanScanning) 1 else 0
+    val manualAddressIndex = lanPeersSectionIndex + 1 + peers.size + if (peers.isEmpty() && !state.lanScanning && !ready) 1 else 0
 
     LaunchedEffect(manualPairing) {
         if (manualPairing) {
@@ -205,6 +211,9 @@ internal fun P2pConnectTab(
         }
         item("connection-action") {
             ConnectionStepSurface(active = state.sessionEnabled) {
+                if (state.sessionEnabled && direct && isDirectActionFailure(state.statusMessage)) {
+                    DirectActionFailure(state.statusMessage)
+                }
                 when {
                     !state.sessionEnabled -> {
                         Text(stringResource(R.string.conn_session_disabled), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
@@ -214,7 +223,9 @@ internal fun P2pConnectTab(
                         Text(stringResource(R.string.conn_allow_discovery), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                         Text(stringResource(R.string.conn_nearby_permission_hint))
                         Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.conn_allow_nearby_connection)) }
-                        Text(stringResource(R.string.conn_same_wifi_pc_hint), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { onModeChange(ConnectionMode.LAN) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.session_connect_pc))
+                        }
                     }
                     direct && !state.p2pEnabled -> {
                         Text(stringResource(R.string.conn_enable_wifi), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
@@ -232,13 +243,19 @@ internal fun P2pConnectTab(
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 Text(stringResource(R.string.conn_preparing_approval_hint))
                             }
+                            state.sessionExpired -> {
+                                Text(stringResource(R.string.conn_renew_continue))
+                                Button(onClick = onRenewSession, enabled = !state.transferBusy) {
+                                    Text(stringResource(R.string.conn_renew_session))
+                                }
+                            }
                             manualPairing -> {
                                 Text(stringResource(R.string.conn_enter_credentials_below))
                                 FilledTonalButton(onClick = { showCredentials = true; scope.launch { listState.animateScrollToItem(3) } }) { Text(stringResource(R.string.conn_enter_code_pin)) }
                             }
                             !state.sessionReady || sessionProblem || !validCredentials -> {
-                                Text(if (state.sessionExpired) stringResource(R.string.conn_renew_continue) else stringResource(R.string.conn_session_unconfirmed_hint), style = MaterialTheme.typography.bodyMedium)
-                                OutlinedButton(onClick = onSyncSession, enabled = !state.sessionExpired) { Text(stringResource(R.string.conn_retry_connection)) }
+                                Text(stringResource(R.string.conn_session_unconfirmed_hint), style = MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(onClick = onSyncSession, enabled = canChoosePeer) { Text(stringResource(R.string.conn_retry_connection)) }
                                 TextButton(onClick = { showCredentials = true; scope.launch { listState.animateScrollToItem(3) } }) { Text(stringResource(R.string.conn_enter_code_pin)) }
                             }
                             else -> {
@@ -279,7 +296,7 @@ internal fun P2pConnectTab(
                         Text(stringResource(R.string.conn_preparing_session), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Text(stringResource(R.string.conn_approve_host_hint))
-                        OutlinedButton(onClick = onSyncSession) { Text(stringResource(R.string.conn_sync_session)) }
+                        OutlinedButton(onClick = onSyncSession, enabled = canChoosePeer) { Text(stringResource(R.string.conn_sync_session)) }
                         TextButton(onClick = onDisconnect) { Text(stringResource(R.string.conn_disconnect)) }
                     }
                     direct && state.directDiscovering -> {
@@ -310,7 +327,11 @@ internal fun P2pConnectTab(
                         }
                     }
                 }
-                if (!direct && state.lanConnected) {
+                if (state.sessionEnabled && !direct && state.lanConnected) {
+                    if (!state.lanScanning && state.lanScanStatus.isNotBlank()) {
+                        Text(state.lanScanStatus, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (ready) {
                             TextButton(onClick = { scope.launch { listState.animateScrollToItem(lanPeersSectionIndex) } }) { Text(stringResource(R.string.conn_change_device)) }
@@ -332,30 +353,35 @@ internal fun P2pConnectTab(
                     }
                     if (state.sessionExpired) {
                         Text(stringResource(R.string.conn_session_ended_hint), color = MaterialTheme.colorScheme.error)
-                        Button(onClick = onRenewSession) { Text(stringResource(R.string.conn_renew_session)) }
-                    } else if (state.tokenSyncStatus.isNotBlank()) {
-                        Text(state.tokenSyncStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    } else {
-                        Text(stringResource(R.string.conn_credentials_or_approval_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!ready) Button(onClick = onRenewSession, enabled = !state.transferBusy && !state.sessionSyncing) { Text(stringResource(R.string.conn_renew_session)) }
+                    } else if (!(manualPairing && showCredentials)) {
+                        // The open manual editor already explains which codes to enter.
+                        if (state.tokenSyncStatus.isNotBlank()) {
+                            Text(state.tokenSyncStatus, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        } else {
+                            Text(stringResource(R.string.conn_credentials_or_approval_hint),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     if (ready && !state.sessionExpired && !manualPairing && !sessionSyncing) {
-                        OutlinedButton(onClick = onSyncSession) { Text(stringResource(R.string.conn_sync_session)) }
+                        OutlinedButton(onClick = onSyncSession, enabled = canChoosePeer) { Text(stringResource(R.string.conn_sync_session)) }
                     }
                     TextButton(onClick = { showCredentials = !showCredentials }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (showCredentials) stringResource(R.string.conn_hide_code_pin) else stringResource(R.string.conn_show_code_pin), Modifier.weight(1f))
                         Icon(if (showCredentials) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(20.dp))
                     }
+                    if (state.credentialDraft != null && !showCredentials) {
+                        Text(stringResource(R.string.session_review_changes), style = MaterialTheme.typography.bodySmall)
+                    }
                     if (showCredentials) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(stringResource(R.string.conn_matching_credentials_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedTextField(value = state.authToken, onValueChange = onTokenChange, enabled = !sessionSyncing, label = { Text(stringResource(R.string.conn_session_code)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        P2pSessionPinField(state = state, onValueChange = onPinChange, modifier = Modifier.fillMaxWidth())
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = onCopyToken) { Text(stringResource(R.string.conn_copy_code)) }
-                            TextButton(onClick = onPasteToken) { Text(stringResource(R.string.conn_paste_code)) }
-                        }
-                        if (ready && !state.sessionExpired) {
-                            Button(onClick = { onConfirmManualSession(); onOpenSend() }, enabled = validCredentials && !sessionSyncing, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.conn_use_session)) }
+                        SessionFieldEditor(state, ready, onTokenChange, onPinChange, onCopyToken,
+                            onPasteToken, onDiscardSessionChanges) {
+                            if (onConfirmManualSession()) {
+                                showCredentials = false
+                                if (ready) scope.launch { listState.animateScrollToItem(2) }
+                            }
                         }
                     }
                 }
@@ -377,7 +403,7 @@ internal fun P2pConnectTab(
                 }
             }
         }
-        if (!direct && state.lanConnected) {
+        if (state.sessionEnabled && !direct && state.lanConnected) {
             item("lan-peers-title") {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ConnectionSectionTitle(stringResource(R.string.conn_network_devices))
@@ -387,7 +413,7 @@ internal fun P2pConnectTab(
                     }
                 }
             }
-            if (peers.isEmpty() && !state.lanScanning) {
+            if (peers.isEmpty() && !state.lanScanning && !ready) {
                 item("no-lan-peers") {
                     EmptyStateBlock(
                         title = stringResource(R.string.conn_no_devices_yet),
@@ -409,7 +435,14 @@ internal fun P2pConnectTab(
                             Text(peer.label.ifBlank { peer.ip }, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Text(if (peer.trusted) stringResource(R.string.conn_remembered_ip, peer.ip) else peer.ip, style = MaterialTheme.typography.bodySmall, color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                        FilledTonalButton(onClick = { selectPeer(peer.ip) }, modifier = Modifier.fillMaxWidth()) {
+                        if (!canChoosePeer && !sessionSyncing) Text(
+                            stringResource(when {
+                                state.transferBusy -> R.string.session_wait_transfer
+                                state.sessionExpired -> R.string.conn_renew_continue
+                                else -> R.string.session_review_changes
+                            }),
+                            style = MaterialTheme.typography.bodySmall)
+                        FilledTonalButton(onClick = { selectPeer(peer.ip) }, enabled = canChoosePeer, modifier = Modifier.fillMaxWidth()) {
                             Text(if (state.resolvedTargetIp == peer.ip) stringResource(R.string.conn_sync_this_device) else stringResource(R.string.conn_connect_this_device))
                         }
                     }
@@ -424,17 +457,21 @@ internal fun P2pConnectTab(
                     if (showManualAddress) {
                         OutlinedTextField(
                             value = manualAddressDraft,
-                            onValueChange = { manualAddressDraft = it.trim() },
+                            onValueChange = { manualAddressDraft = it.trim().replace(',', '.').take(64) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.conn_other_device_ip)) },
                             placeholder = { Text(stringResource(R.string.conn_ip_example)) },
-                            supportingText = { Text(if (invalidAddress) stringResource(R.string.conn_invalid_ip_hint)
+                            supportingText = { Text(if (ownAddress) stringResource(R.string.session_own_address)
+                                else if (invalidAddress) stringResource(R.string.conn_invalid_ip_hint)
                                 else stringResource(R.string.conn_ip_location_hint)) },
                             isError = invalidAddress,
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = {
+                                if (manualAddressDraft.isNotBlank() && !invalidAddress && canChoosePeer) selectPeer(manualAddressDraft)
+                            })
                         )
-                        Button(onClick = { selectPeer(manualAddressDraft.trim()) }, enabled = isValidManualConnectionAddress(manualAddressDraft) && !sessionSyncing) { Text(stringResource(R.string.conn_connect_ip)) }
+                        Button(onClick = { selectPeer(manualAddressDraft.trim()) }, enabled = manualAddressDraft.isNotBlank() && !invalidAddress && canChoosePeer) { Text(stringResource(R.string.conn_connect_ip)) }
                     }
                 }
             }
@@ -459,7 +496,11 @@ internal fun P2pConnectTab(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(TrustedPeerStore.displayName(peer), fontWeight = FontWeight.SemiBold)
                         Text(stringResource(R.string.conn_last_ip, peer.lastKnownIp.orEmpty()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { selectPeer(peer.lastKnownIp.orEmpty()) }) { Text(stringResource(R.string.conn_connect_favorite)) }
+                        val ip = peer.lastKnownIp.orEmpty()
+                        TextButton(onClick = { selectPeer(ip) },
+                            enabled = canChoosePeer && isValidManualConnectionAddress(ip) && !state.isLocalAddress(ip)) {
+                            Text(stringResource(R.string.conn_connect_favorite))
+                        }
                     }
                 }
             }
@@ -562,9 +603,71 @@ private fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
     MaterialTextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled, content = content)
 }
 
-internal fun isValidManualConnectionAddress(value: String): Boolean {
+@Composable
+internal fun DirectActionFailure(status: String) {
+    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.session_direct_retry), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AdvancedDestinationEditor(
+    state: P2pScreenState,
+    edit: String?,
+    onEdit: (String?) -> Unit,
+    onApply: (String) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    val value = edit ?: state.targetIp
+    val own = state.isLocalAddress(value)
+    val invalid = value.isNotBlank() && (own || !isValidManualConnectionAddress(value))
+    val applyEnabled = edit != null && !invalid && state.canChoosePeer
+    val apply = { if (applyEnabled) { focus.clearFocus(); onApply(value) } }
+    OutlinedTextField(
+        value = value,
+        onValueChange = { input ->
+            val next = input.trim().replace(',', '.').take(64)
+            onEdit(next.takeUnless { it == state.targetIp })
+        },
+        label = { Text(stringResource(R.string.shell_destination_ip)) },
+        singleLine = true, readOnly = !state.canChoosePeer, isError = invalid,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { apply() }),
+        modifier = Modifier.fillMaxWidth()
+    )
+    val hint = when {
+        own -> R.string.session_own_address
+        invalid -> R.string.conn_invalid_ip_hint
+        state.transferBusy -> R.string.session_wait_transfer
+        state.credentialDraft != null -> R.string.session_review_changes
+        state.sessionExpired -> R.string.conn_renew_continue
+        else -> null
+    }
+    if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodySmall,
+        color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    if (edit != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = apply, enabled = applyEnabled) {
+                Text(stringResource(if (value.isEmpty()) R.string.session_clear_address else R.string.session_use_address))
+            }
+            TextButton(onClick = { focus.clearFocus(); onEdit(null) }) {
+                Text(stringResource(R.string.shell_cancel))
+            }
+        }
+    }
+}
+
+internal fun isOwnConnectionAddress(value: String, local: String?): Boolean =
+    local != null && canonicalPeerAddress(value)?.let { it == canonicalPeerAddress(local) } == true
+
+internal fun isValidManualConnectionAddress(value: String): Boolean = canonicalPeerAddress(value) != null
+
+internal fun canonicalPeerAddress(value: String): String? {
     val address = value.trim()
+    if (address.length !in 7..15 || !com.example.wifidrop.presentation.isAutomaticConnectionAddress(address)) return null
     val octets = address.split('.')
-    return octets.size == 4 && octets.all { it.isNotEmpty() && it.length <= 3 && it.all { character -> character in '0'..'9' } && (it.toIntOrNull() ?: -1) in 0..255 } &&
-        address != "0.0.0.0" && address != "255.255.255.255"
+    if (octets.any { it.length > 3 }) return null
+    return octets.joinToString(".") { it.toInt().toString() }
 }

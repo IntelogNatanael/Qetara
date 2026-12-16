@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_changes_saved">Your session code and PIN have been updated.</string>
+    <string name="session_save_changes">Save session changes</string>
+    <string name="session_discard_changes">Discard changes</string>
+    <string name="session_review_changes">Apply or discard your edits before changing connections.</string>
+    <string name="session_edits_only">Your current session stays active until you apply these changes.</string>
+    <string name="session_wait_transfer">Wait for the transfer to finish before changing sessions.</string>
+    <string name="session_edit_requirements">Enter the code and six-digit PIN shown on the receiving device.</string>
+    <string name="session_close_question">Close the session?</string>
+    <string name="session_close_warning">This will stop transfers and cancel queued sends. Files already received will stay on this device.</string>
+    <string name="session_local_open">Session open</string>
+    <string name="session_receiver_listening">Ready to receive</string>
+    <string name="session_connect_pc">Connect to a PC over Wi-Fi</string>
+    <string name="session_direct_retry">Try again or use Same Wi-Fi on both devices.</string>
+    <string name="session_own_address">This is your address. Enter the other device’s IP.</string>
+    <string name="session_copy_failed">Could not copy the code. Read it from this screen.</string>
+    <string name="session_wifi_listening">Receiving enabled on Wi-Fi</string>
+    <string name="session_address_pending">Apply or discard the new address before sending.</string>
+    <string name="session_use_address">Use address</string>
+    <string name="session_clear_address">Use automatic selection</string>
+</resources>

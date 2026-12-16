@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_copy_action">Guardar una copia</string>
+    <string name="download_copy_saving">Guardando una copia de %1$s…</string>
+    <string name="download_copy_cancel">Cancelar</string>
+    <string name="download_copy_canceling">Cancelando la copia…</string>
+    <string name="download_copy_saved">Copia guardada. El archivo recibido original sigue disponible.</string>
+    <string name="download_copy_canceled">Copia cancelada. El archivo recibido original sigue disponible.</string>
+    <string name="download_copy_failed">No se pudo guardar la copia. El archivo recibido original sigue disponible. Prueba otra ubicación.</string>
+    <string name="download_copy_source_unavailable">El archivo recibido ya no está disponible. Actualiza la lista de archivos.</string>
+    <string name="download_copy_destination_occupied">Ese documento ya contiene datos. No se sobrescribió nada. Elige un nombre nuevo.</string>
+    <string name="download_copy_partial">La copia no se completó. Puede quedar un documento incompleto en la ubicación elegida. El archivo recibido original sigue disponible.</string>
+    <string name="download_copy_interrupted">La copia se interrumpió. Puede quedar un documento incompleto en la ubicación elegida. El archivo recibido original sigue disponible.</string>
+    <string name="download_copy_picker_unavailable">No se pudo abrir el selector de documentos. Vuelve a intentarlo.</string>
+    <string name="download_copy_unverified">No se pudo verificar que el documento esté vacío. Elige otra ubicación. No se escribió nada.</string>
+    <string name="download_copy_local_only">Recibido en Qetara. No se creó la copia automática en Descargas.</string>
+    <string name="external_picker_unavailable">No se pudo abrir el selector. También puedes elegir archivos en otra aplicación y compartirlos con Qetara.</string>
+    <string name="external_share_unavailable">No se pudo compartir. Comprueba que haya una aplicación que admita este contenido.</string>
+    <string name="external_downloads_unavailable">No se pudo abrir la carpeta Descargas. Puedes abrir los archivos recibidos aquí en Qetara.</string>
+    <string name="external_file_missing">El archivo se movió o se eliminó. Revisa su ubicación original.</string>
+</resources>

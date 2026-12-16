@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_changes_saved">Se actualizaron el código y el PIN de tu sesión.</string>
+    <string name="session_save_changes">Guardar cambios de sesión</string>
+    <string name="session_discard_changes">Descartar cambios</string>
+    <string name="session_review_changes">Aplica o descarta los cambios antes de cambiar de conexión.</string>
+    <string name="session_edits_only">La sesión actual se mantiene hasta que apliques estos cambios.</string>
+    <string name="session_wait_transfer">Espera a que termine la transferencia para cambiar de sesión.</string>
+    <string name="session_edit_requirements">Escribe el código y el PIN de seis dígitos que aparecen en el receptor.</string>
+    <string name="session_close_question">¿Cerrar la sesión?</string>
+    <string name="session_close_warning">Se detendrán las transferencias y se cancelarán los envíos en cola. Los archivos ya recibidos se conservarán en este equipo.</string>
+    <string name="session_local_open">Sesión abierta</string>
+    <string name="session_receiver_listening">Listo para recibir</string>
+    <string name="session_connect_pc">Conectar con un PC por Wi-Fi</string>
+    <string name="session_direct_retry">Vuelve a intentarlo o elige «Misma Wi-Fi» en ambos equipos.</string>
+    <string name="session_own_address">Esta es tu dirección. Escribe la IP del otro equipo.</string>
+    <string name="session_copy_failed">No se pudo copiar el código. Puedes leerlo en esta pantalla.</string>
+    <string name="session_wifi_listening">Recepción por Wi-Fi activa</string>
+    <string name="session_address_pending">Aplica o descarta la dirección nueva antes de enviar.</string>
+    <string name="session_use_address">Usar dirección</string>
+    <string name="session_clear_address">Volver a la selección automática</string>
+</resources>

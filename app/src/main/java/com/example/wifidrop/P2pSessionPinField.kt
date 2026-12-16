@@ -70,8 +70,9 @@ internal fun P2pSessionPinField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val fields = state.sessionFields
     val sessionKey = P2pPinSessionKey(
-        token = state.authToken,
+        token = fields.token,
         expiresAtMs = state.sessionExpiresAtMs,
         mode = state.activeConnectionMode,
         targetIp = if (state.activeConnectionMode == ConnectionMode.WIFI_DIRECT) state.directTargetIp else state.resolvedTargetIp,
@@ -79,11 +80,11 @@ internal fun P2pSessionPinField(
         expired = state.sessionExpired,
         syncing = state.sessionSyncing
     )
-    var visibility by remember { mutableStateOf(P2pPinVisibilityState(sessionKey, state.sessionPin)) }
-    val currentVisibility = visibility.forSession(sessionKey, state.sessionPin)
+    var visibility by remember { mutableStateOf(P2pPinVisibilityState(sessionKey, fields.pin)) }
+    val currentVisibility = visibility.forSession(sessionKey, fields.pin)
     SideEffect {
         // Read the latest value so a lifecycle concealment cannot be overwritten by an old render.
-        visibility = visibility.forSession(sessionKey, state.sessionPin)
+        visibility = visibility.forSession(sessionKey, fields.pin)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -120,13 +121,13 @@ internal fun P2pSessionPinField(
     }
     Box(modifier = modifier.bringIntoViewRequester(bringIntoViewRequester).padding(top = 8.dp)) {
         OutlinedTextField(
-            value = state.sessionPin,
+            value = fields.pin,
             onValueChange = { raw ->
                 // A user's own edit preserves the reveal choice; a replaced PIN conceals itself.
-                visibility = visibility.forSession(sessionKey, state.sessionPin).edited(raw)
+                visibility = visibility.forSession(sessionKey, fields.pin).edited(raw)
                 onValueChange(raw)
             },
-            enabled = !state.sessionSyncing,
+            readOnly = !state.canChangeSession,
             label = { Text(appString(R.string.msg_pin_six_digits)) },
             modifier = Modifier.fillMaxWidth().onFocusChanged { hasFocus = it.isFocused },
             singleLine = true,
@@ -138,7 +139,7 @@ internal fun P2pSessionPinField(
             trailingIcon = {
                 TextButton(
                     onClick = {
-                        visibility = visibility.forSession(sessionKey, state.sessionPin).toggled(
+                        visibility = visibility.forSession(sessionKey, fields.pin).toggled(
                             isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
                             hasWindowFocus = view.hasWindowFocus()
                         )

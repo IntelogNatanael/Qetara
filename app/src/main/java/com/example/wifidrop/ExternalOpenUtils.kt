@@ -1,7 +1,6 @@
 package com.example.wifidrop
 
 import android.app.DownloadManager
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -43,7 +42,7 @@ object ExternalOpenUtils {
             return
         }
 
-        openDownloads(context)
+        throw java.io.FileNotFoundException()
     }
 
     private fun openUri(context: Context, uri: Uri, fileName: String? = null) {
@@ -57,10 +56,6 @@ object ExternalOpenUtils {
         val chooser = Intent.createChooser(intent, context.getString(R.string.rt_open_with)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        try {
-            context.startActivity(chooser)
-        } catch (_: ActivityNotFoundException) {
-            openDownloads(context)
-        }
+        context.startActivity(chooser)
     }
 }

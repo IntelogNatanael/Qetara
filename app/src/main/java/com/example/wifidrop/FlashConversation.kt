@@ -8,15 +8,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -42,6 +49,8 @@ internal fun FlashConversation(
     selected: FlashPeer?,
     livePeers: List<FlashPeer>,
     busy: Boolean,
+    searching: Boolean,
+    closeSearch: () -> Unit,
     feedback: String?,
     onDismissFeedback: (() -> Unit)?,
     onSelect: (FlashPeer) -> Unit,
@@ -54,20 +63,49 @@ internal fun FlashConversation(
     var showAll by remember(target?.id, target?.address, target?.port) { mutableStateOf(false) }
     val thread = remember(state.results, target) { state.results.forDestination(target) }
     val others = state.results.size - thread.size
-    val visible = if (showAll) state.results else thread
+    val source = if (showAll) state.results else thread
+    var query by remember(searching) { mutableStateOf("") }
+    val visible = remember(source, query) { source.matchingFlashResults(query) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val awayFromLatest by remember { derivedStateOf { list.canScrollBackward } }
     val operation = state.engine?.operations?.firstOrNull()?.id
-    LaunchedEffect(target?.id, target?.address, target?.port, showAll, operation) {
+    val newest = visible.firstOrNull()?.id
+    var lastRead by remember(target?.id, target?.address, target?.port, showAll) { mutableStateOf(newest) }
+    LaunchedEffect(target?.id, target?.address, target?.port, showAll, query) {
         list.scrollToItem(0)
     }
-    // Keep the reading position for someone looking at an older message.
-    val newest = visible.firstOrNull()?.id
-    LaunchedEffect(newest) {
-        if (list.firstVisibleItemIndex <= 1 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
+    // Capture the position before the keyed list lays out a new result. Follow the live end
+    // only when already there. A reader looking at older items keeps their anchor.
+    val followLatest = remember(newest, operation) {
+        !list.canScrollBackward && !list.isScrollInProgress
+    }
+    LaunchedEffect(newest, operation) {
+        if (followLatest && !list.isScrollInProgress) list.scrollToItem(0)
+    }
+    LaunchedEffect(newest, awayFromLatest) {
+        if (!awayFromLatest) lastRead = newest
     }
     Column(Modifier.fillMaxSize()) {
+        if (searching) {
+            val searchFocus = remember { FocusRequester() }
+            val focus = LocalFocusManager.current
+            OutlinedTextField(
+                value = query, onValueChange = { query = it.take(200) }, singleLine = true,
+                label = { Text(stringResource(R.string.flash_search_messages)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    IconButton(onClick = { focus.clearFocus(); closeSearch() }) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.flash_close))
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(searchFocus),
+                shape = RoundedCornerShape(16.dp)
+            )
+            LaunchedEffect(searchFocus) { searchFocus.requestFocus() }
+        }
         if (target != null && others > 0) {
             val other = state.results.firstOrNull()?.takeIf { it.kind == FlashResultKind.RECEIVED && it !in thread }?.peer
             TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -79,27 +117,25 @@ internal fun FlashConversation(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
-        Box(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f)) {
             LazyColumn(
                 state = list,
                 reverseLayout = true,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp, if (visible.isEmpty()) Alignment.CenterVertically else Alignment.Bottom),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 activeWork()
-                if (operation == null && feedback != null) item("feedback") {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(feedback, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (onDismissFeedback != null) IconButton(onClick = onDismissFeedback) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.flash_got_it))
-                        }
-                    }
+                if (operation == null && feedback != null && onDismissFeedback == null) item("feedback") {
+                    Text(feedback, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(visible, key = { "result:" + it.id }) { result(it, !showAll && selected != null) }
                 if (visible.isEmpty() && operation == null) item("start") {
-                    if (selected == null) {
+                    if (searching) {
+                        Text(stringResource(R.string.flash_no_match), style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    } else if (selected == null) {
                         FlashStartConversation(livePeers, state.vpnActive, busy, onSelect, onSearch, onManual)
                     } else if (state.selectedFiles.isEmpty() && state.textDraft.isEmpty()) {
                         Text(stringResource(R.string.flash_empty_chat), style = MaterialTheme.typography.bodyMedium,
@@ -107,10 +143,39 @@ internal fun FlashConversation(
                     }
                 }
             }
+            // Acknowledgements for actions on an older message must not scroll out of view
+            // or cover another action. Transfer progress stays in the timeline.
+            if (feedback != null && onDismissFeedback != null) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(feedback, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                    IconButton(onClick = onDismissFeedback) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.flash_got_it))
+                    }
+                }
+            }
             if (awayFromLatest && visible.isNotEmpty()) {
-                FilledTonalIconButton(onClick = { scope.launch { list.animateScrollToItem(0) } },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(48.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.flash_latest))
+                val label = when {
+                    operation != null -> R.string.flash_jump_to_transfer
+                    newest != lastRead -> when (visible.first().kind) {
+                        FlashResultKind.FAILED, FlashResultKind.CANCELLED -> R.string.flash_view_result
+                        else -> if (visible.first().isTextMessage) R.string.flash_new_activity else R.string.flash_new_file
+                    }
+                    else -> null
+                }
+                val jump: () -> Unit = { scope.launch { list.animateScrollToItem(0) } }
+                // Reserve the action’s touch target outside the list so no bubble or copy control is obscured.
+                val position = Modifier.align(Alignment.End).padding(horizontal = 12.dp)
+                if (label != null) {
+                    FilledTonalButton(onClick = jump, modifier = position.heightIn(min = 48.dp)) {
+                        Text(stringResource(label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+                    }
+                } else {
+                    FilledTonalIconButton(onClick = jump, modifier = position.size(48.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.flash_latest))
+                    }
                 }
             }
         }

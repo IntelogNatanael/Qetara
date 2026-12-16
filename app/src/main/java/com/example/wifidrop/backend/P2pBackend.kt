@@ -5,6 +5,7 @@ import android.net.Uri
 import com.example.wifidrop.ChatMessageScope
 import com.example.wifidrop.ChannelFileOffer
 import com.example.wifidrop.ChannelFileOfferStore
+import com.example.wifidrop.ExternalOpenUtils
 import com.example.wifidrop.FileTransfer
 import com.example.wifidrop.PeerDiscoveryPayload
 import com.example.wifidrop.SessionCredentialsPayload
@@ -459,7 +460,7 @@ class AndroidP2pBackend(
     }
 
     override fun openDownloads() {
-        TransferForegroundService.openDownloads(appContext)
+        ExternalOpenUtils.openDownloads(appContext)
     }
 
     override fun trustPeer(peerId: String, peerLabel: String) {

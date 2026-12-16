@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prepared_remove_one">Remove attachment %1$d, %2$s</string>
+    <string name="draft_retarget_title">Change recipients?</string>
+    <string name="draft_retarget_body">You prepared the message or attachments for %1$s. Review the new recipients before sending.</string>
+    <string name="draft_retarget_to">New recipients • %1$s</string>
+    <string name="draft_retarget_apply">Use these recipients</string>
+    <string name="draft_retarget_no_send">Nothing has been sent.</string>
+</resources>

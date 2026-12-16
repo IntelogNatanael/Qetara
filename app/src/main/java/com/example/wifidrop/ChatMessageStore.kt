@@ -296,7 +296,8 @@ data class ChatMessageEntry(
     val timestampMs: Long,
     val peerLabel: String?,
     val peerIp: String?,
-    val errorCause: String?
+    val errorCause: String?,
+    val channelDelivery: ChannelDeliverySummary? = null
 )
 
 object ChatMessageStore {
@@ -331,7 +332,8 @@ object ChatMessageStore {
                             timestampMs = obj.optLong("timestamp_ms", 0L),
                             peerLabel = sanitizeLabel(obj.optString("peer_label")).ifBlank { null },
                             peerIp = sanitizeIp(obj.optString("peer_ip")).ifBlank { null },
-                            errorCause = obj.optString("error").takeIf { it.isNotBlank() }?.take(240)
+                            errorCause = obj.optString("error").takeIf { it.isNotBlank() }?.take(240),
+                            channelDelivery = readChannelDelivery(obj.optJSONObject("channel_delivery"))
                         )
                     )
                 }
@@ -415,6 +417,31 @@ object ChatMessageStore {
     }
 
     @Synchronized
+    internal fun updateChannelDelivery(
+        context: Context,
+        messageId: String,
+        transform: (ChannelDeliverySummary) -> ChannelDeliverySummary
+    ) {
+        val current = list(context, limit = MAX_ITEMS)
+        val next = current.map { entry ->
+            if (entry.id == messageId && entry.direction == ChatMessageDirection.OUTGOING &&
+                entry.scope == ChatMessageScope.GLOBAL_LAN && entry.channelDelivery != null) {
+                entry.copy(channelDelivery = transform(entry.channelDelivery))
+            } else entry
+        }
+        if (next != current) persist(context, next)
+    }
+
+    /** Restore only outstanding work; a terminal receipt wins over an older pending-store write. */
+    @Synchronized
+    internal fun reconcileChannelDelivery(context: Context, pending: List<PendingMessageTask>): List<PendingMessageTask> {
+        val current = list(context, limit = MAX_ITEMS)
+        val restored = reconcileChannelDeliveryHistory(current, pending)
+        if (restored.messages != current) persist(context, restored.messages)
+        return restored.pending
+    }
+
+    @Synchronized
     fun remove(context: Context, messageIdRaw: String) {
         val messageId = messageIdRaw.trim()
         if (messageId.isBlank()) return
@@ -450,6 +477,11 @@ object ChatMessageStore {
                     .put("peer_label", item.peerLabel.orEmpty())
                     .put("peer_ip", item.peerIp.orEmpty())
                     .put("error", item.errorCause.orEmpty())
+                    .apply {
+                        item.channelDelivery?.let { delivery ->
+                            put("channel_delivery", delivery.toJson())
+                        }
+                    }
             )
         }
 
@@ -505,5 +537,5 @@ object ChatMessageStore {
 }
 
 private fun sanitizeChatText(raw: String): String {
-    return raw.trim().take(2_000)
+    return raw.trim().limitedChatText()
 }

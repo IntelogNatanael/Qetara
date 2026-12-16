@@ -1,6 +1,8 @@
 package com.example.wifidrop
 
 import java.io.File
+import com.example.wifidrop.presentation.SessionCredentialDraft
+import com.example.wifidrop.presentation.isSessionSyncManualPairingRequired
 
 enum class ChatChannel(private val titleResource: Int) {
     DIRECT(R.string.pr_chat_direct),
@@ -105,5 +107,23 @@ data class P2pScreenState(
     val chatSessionReady: Boolean = false,
     val sessionEnabled: Boolean = true,
     val sessionSyncing: Boolean = false,
-    val vpnActive: Boolean = false
-)
+    val vpnActive: Boolean = false,
+    val credentialDraft: SessionCredentialDraft? = null,
+    val transferBusy: Boolean = false,
+    val hasPendingMessages: Boolean = false,
+    val receiverListening: Boolean = false,
+    val localLanAddresses: Set<String> = emptySet(),
+    val downloadsRequest: Long = 0L
+) {
+    fun isLocalAddress(address: String): Boolean =
+        isOwnConnectionAddress(address, lanLocalIp) || localLanAddresses.any { isOwnConnectionAddress(address, it) }
+    val canChoosePeer: Boolean
+        get() = canChangeSession && credentialDraft == null
+
+    val sessionFields: SessionCredentialDraft
+        get() = credentialDraft ?: if (isSessionSyncManualPairingRequired(tokenSyncStatus)) {
+            SessionCredentialDraft("", "")
+        } else SessionCredentialDraft(authToken, sessionPin)
+    val canChangeSession: Boolean
+        get() = sessionEnabled && !sessionSyncing && !sessionExpired && !transferBusy
+}

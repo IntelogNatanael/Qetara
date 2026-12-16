@@ -1,6 +1,5 @@
 package com.example.wifidrop
 
-import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,6 +14,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -62,6 +62,7 @@ class TransferForegroundService : Service() {
     private val messageLock = Any()
     private val pendingMessageTasks = linkedMapOf<String, PendingMessageTask>()
     private var messageSenderJob: Job? = null
+    private var activeMessageTaskId: String? = null
     private var messageTickerJob: Job? = null
     private val deniedCredentialShareUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val credentialRequestPromptedAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -84,6 +85,7 @@ class TransferForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
     private val receiveTracker = ThroughputTracker()
+    private val receiveNotificationThrottle = ReceiveProgressNotificationThrottle()
 
     override fun onCreate() {
         super.onCreate()
@@ -97,7 +99,10 @@ class TransferForegroundService : Service() {
         }.also { it.start() }
         val trusted = TrustedPeerStore.all(applicationContext)
         val lastTarget = LastSendTargetStore.get(applicationContext)
-        val pending = PendingMessageStore.list(applicationContext)
+        val restoredPending = PendingMessageStore.list(applicationContext)
+        val pending = ChatMessageStore.reconcileChannelDelivery(applicationContext, restoredPending)
+        val retainedIds = pending.map { it.id }.toSet()
+        restoredPending.filterNot { it.id in retainedIds }.forEach { PendingMessageStore.remove(applicationContext, it.id) }
         synchronized(messageLock) {
             pendingMessageTasks.clear()
             pending.forEach { task ->
@@ -154,7 +159,6 @@ class TransferForegroundService : Service() {
             ACTION_PAUSE_TRANSFERS -> setPaused(true)
             ACTION_RESUME_TRANSFERS -> setPaused(false)
             ACTION_CANCEL_ACTIVE -> requestCancelActiveTransfer()
-            ACTION_OPEN_DOWNLOADS -> openDownloadsFolder()
             ACTION_TRUST_PEER -> trustPeer(intent)
             ACTION_FORGET_PEER -> forgetPeer(intent)
             ACTION_REPORT_DISCOVERED_PEER -> reportDiscoveredPeer(intent)
@@ -332,6 +336,7 @@ class TransferForegroundService : Service() {
     private suspend fun runReceiverLoop(token: String, pin: String, expiresAtMs: Long, dir: File) {
         val receiverContext = currentCoroutineContext()
         receiveTracker.reset()
+        receiveNotificationThrottle.reset()
 
         _state.update {
             it.copy(
@@ -367,8 +372,10 @@ class TransferForegroundService : Service() {
                         _state.update { it.copy(receiverListening = true, receiverFailureCause = null) }
                         updateForegroundNotification()
                     },
-                    onReceiveFailed = { error ->
+                    onReceiveFailed = { metadata, error ->
+                        val entry = metadata.failedHistory(error)
                         receiveTracker.reset()
+                        receiveNotificationThrottle.reset()
                         _state.update { state ->
                             state.copy(
                                 receiving = false,
@@ -377,10 +384,14 @@ class TransferForegroundService : Service() {
                                 receiverInstantBps = 0L,
                                 receiverAverageBps = 0L,
                                 receiverEtaSeconds = null,
-                                receiverFailureCause = if (error is CancellationException) null else error.message
+                                receiverFailureCause = entry.errorCause
                             )
                         }
-                        updateForegroundNotification()
+                        updateForegroundNotification(
+                            if (error is CancellationException) getString(R.string.rt_transfer_canceled_by_user)
+                            else getString(R.string.rt_error_file_error)
+                        )
+                        appendHistory(entry)
                     },
                     onStatus = { msg ->
                         // A discovery client's error must not replace an unrelated active file's status.
@@ -507,6 +518,13 @@ class TransferForegroundService : Service() {
                                 receiverEtaSeconds = snapshot.etaSeconds
                             )
                         }
+                        // Publish the first frame immediately (including the Cancel action), then
+                        // at most once a second. Terminal events publish directly and cannot be
+                        // overwritten by a delayed progress task because none is scheduled.
+                        if (receiverContext.isActive && !shuttingDown && !cancelCurrentTransfer &&
+                            receiveNotificationThrottle.shouldPublish(android.os.SystemClock.elapsedRealtime())) {
+                            updateForegroundNotification()
+                        }
                     },
                     onFileReceived = { file, _, peerAddress, peerLabel ->
                         val exportGeneration = receiveCancellationGeneration.get()
@@ -550,6 +568,7 @@ class TransferForegroundService : Service() {
                                 lastPeerLabel = peerLabel
                             )
                         }
+                        receiveNotificationThrottle.reset()
                         updateForegroundNotification(getString(R.string.rt_received_file, file.name))
                     },
                     awaitIfPaused = { awaitIfPaused() },
@@ -559,6 +578,7 @@ class TransferForegroundService : Service() {
             } catch (_: CancellationException) {
                 break
             } catch (e: Exception) {
+                receiveNotificationThrottle.reset()
                 _state.update {
                     it.copy(
                         receiving = false,
@@ -576,6 +596,7 @@ class TransferForegroundService : Service() {
             }
         }
 
+        receiveNotificationThrottle.reset()
         _state.update {
             it.copy(
                 receiving = false,
@@ -587,6 +608,9 @@ class TransferForegroundService : Service() {
                 receiverEtaSeconds = null
             )
         }
+        // A normal receiver exit must clear its progress/Cancel action. A stopped or replaced
+        // session owns its own final notification, so cancelled workers must not publish here.
+        if (receiverContext.isActive && !shuttingDown) updateForegroundNotification()
         syncWakeLockAndLifetime()
     }
 
@@ -689,7 +713,7 @@ class TransferForegroundService : Service() {
         val message = intent.getStringExtra(EXTRA_MESSAGE_TEXT)
             .orEmpty()
             .trim()
-            .take(2_000)
+            .limitedChatText()
 
         if (targetIp.isBlank()) {
             _state.update { it.copy(messageStatus = getString(R.string.rt_empty_message_destination_ip)) }
@@ -802,7 +826,7 @@ class TransferForegroundService : Service() {
         val message = intent.getStringExtra(EXTRA_MESSAGE_TEXT)
             .orEmpty()
             .trim()
-            .take(2_000)
+            .limitedChatText()
         val messageScope = parseMessageScope(intent.getStringExtra(EXTRA_MESSAGE_SCOPE))
         val channelLabel = intent.getStringExtra(EXTRA_CHANNEL_LABEL)
             ?.trim()
@@ -848,7 +872,7 @@ class TransferForegroundService : Service() {
             scope = messageScope,
             status = ChatMessageStatus.PUBLISHED,
             errorCause = null
-        )
+        ).copy(channelDelivery = if (messageScope == ChatMessageScope.GLOBAL_LAN) ChannelDeliverySummary() else null)
         ChatMessageStore.append(applicationContext, chatEntry)
         if (messageScope == ChatMessageScope.GLOBAL_LAN) {
             GlobalLanOutboxStore.upsert(
@@ -941,9 +965,20 @@ class TransferForegroundService : Service() {
     }
 
     private fun enqueuePendingMessageTask(task: PendingMessageTask) {
-        PendingMessageStore.upsert(applicationContext, task)
         synchronized(messageLock) {
+            if (!task.trackChatStatus && task.scope == ChatMessageScope.GLOBAL_LAN) {
+                // Record admission first: an interrupted enqueue becomes unconfirmed on restore.
+                ChatMessageStore.updateChannelDelivery(applicationContext, task.chatMessageId) { it.queued(task.id) }
+            }
+            PendingMessageStore.upsert(applicationContext, task)
             pendingMessageTasks[task.id] = task
+        }
+    }
+
+    private fun completeChannelDelivery(task: PendingMessageTask, outcome: ChannelDeliveryOutcome) {
+        if (!task.trackChatStatus && task.scope == ChatMessageScope.GLOBAL_LAN) {
+            // Persist the receipt before removing the task, so restore never resends a completed task.
+            ChatMessageStore.updateChannelDelivery(applicationContext, task.chatMessageId) { it.completed(task.id, outcome) }
         }
     }
 
@@ -998,7 +1033,7 @@ class TransferForegroundService : Service() {
                 pendingMessageTasks[refreshed.id] = refreshed
             }
             PendingMessageStore.upsert(applicationContext, refreshed)
-            ChatMessageStore.updateStatus(
+            if (refreshed.trackChatStatus) ChatMessageStore.updateStatus(
                 applicationContext,
                 messageIdRaw = messageId,
                 status = ChatMessageStatus.QUEUED,
@@ -1065,26 +1100,37 @@ class TransferForegroundService : Service() {
         val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID).orEmpty().trim()
         if (messageId.isBlank()) return
 
+        var workerToCancel: Job? = null
         val removed = synchronized(messageLock) {
-            val ids = pendingMessageTasks.values
+            val tasks = pendingMessageTasks.values
                 .filter { it.chatMessageId == messageId }
-                .map { it.id }
+            val ids = tasks.map { it.id }
             ids.forEach { pendingMessageTasks.remove(it) }
+            if (activeMessageTaskId in ids) {
+                workerToCancel = messageSenderJob
+            }
+            tasks.forEach { completeChannelDelivery(it, ChannelDeliveryOutcome.CANCELED) }
+            PendingMessageStore.removeByChatMessageId(applicationContext, messageId)
+            GlobalLanOutboxStore.remove(applicationContext, messageId)
+            if (tasks.any { it.trackChatStatus }) {
+                ChatMessageStore.updateStatus(
+                    applicationContext,
+                    messageIdRaw = messageId,
+                    status = ChatMessageStatus.CANCELED,
+                    errorCause = "cancelado por usuario"
+                )
+            }
             ids.isNotEmpty()
         }
-        PendingMessageStore.removeByChatMessageId(applicationContext, messageId)
-        GlobalLanOutboxStore.remove(applicationContext, messageId)
+        // Cancellation can synchronously run completion callbacks; keep both queue locks free.
+        workerToCancel?.cancel(CancellationException("mensaje cancelado por usuario"))
         if (removed) {
-            ChatMessageStore.updateStatus(
-                applicationContext,
-                messageIdRaw = messageId,
-                status = ChatMessageStatus.CANCELED,
-                errorCause = "cancelado por usuario"
-            )
             refreshMessageState(getString(R.string.rt_message_canceled))
         } else {
             refreshMessageState(getString(R.string.rt_message_not_queued))
         }
+        pumpMessageQueue()
+        syncWakeLockAndLifetime()
     }
 
     private fun deleteChatMessage(intent: Intent) {
@@ -1732,10 +1778,7 @@ class TransferForegroundService : Service() {
                     createdAtMs = now,
                     lastError = null
                 )
-                synchronized(messageLock) {
-                    pendingMessageTasks[task.id] = task
-                }
-                PendingMessageStore.upsert(applicationContext, task)
+                enqueuePendingMessageTask(task)
                 queuedAny = true
             }
             GlobalLanOutboxStore.upsert(
@@ -1942,7 +1985,7 @@ class TransferForegroundService : Service() {
 
         val intent = Intent(this, TransferForegroundService::class.java).apply {
             action = ACTION_SEND_FILE
-            putExtra(EXTRA_FILE_URI, Uri.parse(uriRaw))
+            putExtra(EXTRA_FILE_URI, uriRaw.toUri())
             putExtra(EXTRA_FILE_NAME, offer.fileName)
             putExtra(EXTRA_TARGET_IP, targetIp)
             putExtra(EXTRA_TOKEN, currentToken)
@@ -2089,6 +2132,7 @@ class TransferForegroundService : Service() {
             affected
         }
         canceledMessages.forEach { task ->
+            completeChannelDelivery(task, ChannelDeliveryOutcome.CANCELED)
             PendingMessageStore.remove(applicationContext, task.id)
             if (task.trackChatStatus) ChatMessageStore.updateStatus(
                 applicationContext, task.chatMessageId, ChatMessageStatus.CANCELED, "equipo olvidado"
@@ -2424,17 +2468,6 @@ class TransferForegroundService : Service() {
         }
     }
 
-    private fun openDownloadsFolder() {
-        try {
-            val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-            // ignored
-        }
-    }
-
     private suspend fun awaitIfPaused() {
         while (pausedTransfers) {
             currentCoroutineContext().ensureActive()
@@ -2483,9 +2516,13 @@ class TransferForegroundService : Service() {
                 runPendingMessageTask(candidate.id)
             }.also { admittedJob ->
                 messageSenderJob = admittedJob
+                activeMessageTaskId = candidate.id
                 admittedJob.invokeOnCompletion {
                     synchronized(messageLock) {
-                        if (messageSenderJob === admittedJob) messageSenderJob = null
+                        if (messageSenderJob === admittedJob) {
+                            messageSenderJob = null
+                            activeMessageTaskId = null
+                        }
                     }
                     refreshMessageState(sourceTask = candidate)
                     syncWakeLockAndLifetime()
@@ -2500,16 +2537,19 @@ class TransferForegroundService : Service() {
     private suspend fun runPendingMessageTask(taskId: String) {
         val task = synchronized(messageLock) { pendingMessageTasks[taskId] } ?: return
         val publishFeedback = isUserVisibleMessageTask(task)
-        if (task.trackChatStatus) {
-            ChatMessageStore.updateStatus(
-                applicationContext,
-                messageIdRaw = task.chatMessageId,
-                status = ChatMessageStatus.SENDING,
-                errorCause = null
-            )
-        }
-        refreshMessageState(getString(R.string.rt_sending_message_to, task.peerLabel ?: task.targetIp), task)
+        withCurrentMessageTask(messageLock, pendingMessageTasks, taskId, task) {
+            if (task.trackChatStatus) {
+                ChatMessageStore.updateStatus(
+                    applicationContext,
+                    messageIdRaw = task.chatMessageId,
+                    status = ChatMessageStatus.SENDING,
+                    errorCause = null
+                )
+            }
+            refreshMessageState(getString(R.string.rt_sending_message_to, task.peerLabel ?: task.targetIp), task)
+        } ?: return
 
+        currentCoroutineContext().ensureActive()
         val directDelivery = requiresDirectGroupDelivery(task.message, task.scope, task.clientId)
         val groupAtSend = _state.value.directGroup
         val validationError = runCatching { validateDirectGroupDelivery(task, _state.value) }.exceptionOrNull()
@@ -2526,104 +2566,107 @@ class TransferForegroundService : Service() {
             localBindAddress = if (directDelivery) {
                 if (groupAtSend?.isOwner == true) groupAtSend.ownerIp else groupAtSend?.localAddresses?.sorted()?.firstOrNull()
             } else null,
-            validateDestination = { validateDirectGroupDelivery(task, _state.value) }
-        )
-
-        result.fold(
-            onSuccess = {
-                synchronized(messageLock) {
-                    pendingMessageTasks.remove(taskId)
-                }
-                PendingMessageStore.remove(applicationContext, taskId)
-                if (task.trackChatStatus) {
-                    ChatMessageStore.updateStatus(
-                        applicationContext,
-                        messageIdRaw = task.chatMessageId,
-                        status = ChatMessageStatus.SENT,
-                        errorCause = null
-                    )
-                }
-                if (publishFeedback) {
-                    LastSendTargetStore.set(
-                        applicationContext,
-                        ipRaw = task.targetIp,
-                        labelRaw = task.peerLabel ?: task.targetIp
-                    )
-                    _state.update {
-                        it.copy(
-                            lastSendTargetIp = task.targetIp,
-                            lastSendTargetLabel = task.peerLabel ?: task.targetIp,
-                            lastSendTargetAtMs = System.currentTimeMillis()
-                        )
-                    }
-                }
-                refreshMessageState(getString(R.string.rt_message_sent_to, task.peerLabel ?: task.targetIp), task)
-                if (publishFeedback) updateForegroundNotification(getString(R.string.rt_message_sent))
-            },
-            onFailure = { error ->
-                val cause = error.message ?: error::class.java.simpleName
-                val retryable = isRetryableSendError(error)
-                val now = System.currentTimeMillis()
-                val maxRetries = minOf(task.maxRetries, MAX_MESSAGE_RETRIES)
-                val retryDeadlineAtMs = task.createdAtMs + MAX_MESSAGE_RETRY_AGE_MS
-                val withinRetryWindow = now < retryDeadlineAtMs
-                val hasRetriesLeft = task.retriesUsed < maxRetries
-                val willRetry = retryable && withinRetryWindow && hasRetriesLeft
-
-                if (willRetry) {
-                    val nextRetries = task.retriesUsed + 1
-                    val retryDelayMs = (2_000L * nextRetries).coerceAtMost(45_000L)
-                    val nextAttemptAt = (now + retryDelayMs).coerceAtMost(retryDeadlineAtMs)
-                    val nextTask = task.copy(
-                        retriesUsed = nextRetries,
-                        nextAttemptAtMs = nextAttemptAt,
-                        lastError = cause
-                    )
-                    synchronized(messageLock) {
-                        pendingMessageTasks[taskId] = nextTask
-                    }
-                    PendingMessageStore.upsert(applicationContext, nextTask)
-                    if (task.trackChatStatus) {
-                        ChatMessageStore.updateStatus(
-                            applicationContext,
-                            messageIdRaw = task.chatMessageId,
-                            status = ChatMessageStatus.QUEUED,
-                            errorCause = cause
-                        )
-                    }
-                    refreshMessageState(
-                        getString(R.string.rt_connection_retry_in, task.peerLabel ?: task.targetIp, (nextAttemptAt - now).coerceAtLeast(0L) / 1000),
-                        task
-                    )
-                    if (publishFeedback) updateForegroundNotification(getString(R.string.rt_message_queued))
-                } else {
-                    synchronized(messageLock) {
-                        pendingMessageTasks.remove(taskId)
-                    }
-                    PendingMessageStore.remove(applicationContext, taskId)
-                    val finalCause = when {
-                        !retryable -> cause
-                        !withinRetryWindow -> "vencido: mas de 24h en cola"
-                        !hasRetriesLeft -> "agotado: maximo 4 reintentos"
-                        else -> cause
-                    }
-                    if (task.trackChatStatus) {
-                        ChatMessageStore.updateStatus(
-                            applicationContext,
-                            messageIdRaw = task.chatMessageId,
-                            status = ChatMessageStatus.FAILED,
-                            errorCause = finalCause
-                        )
-                    }
-                    refreshMessageState(getString(R.string.rt_message_send_error, runtimeFailureText(finalCause)), task)
-                    if (publishFeedback) {
-                        updateForegroundNotification(getString(R.string.rt_message_error))
-                    } else {
-                        android.util.Log.w("QetaraMessageQueue", "Direct roster delivery failed: $finalCause")
-                    }
-                }
+            validateDestination = {
+                withCurrentMessageTask(messageLock, pendingMessageTasks, taskId, task) {
+                    validateDirectGroupDelivery(task, _state.value)
+                } ?: throw CancellationException("mensaje retirado de la cola")
             }
         )
+
+        currentCoroutineContext().ensureActive()
+        withCurrentMessageTask(messageLock, pendingMessageTasks, taskId, task) {
+            result.fold(
+                onSuccess = {
+                    completeChannelDelivery(task, ChannelDeliveryOutcome.DELIVERED)
+                    pendingMessageTasks.remove(taskId)
+                    PendingMessageStore.remove(applicationContext, taskId)
+                    if (task.trackChatStatus) {
+                        ChatMessageStore.updateStatus(
+                            applicationContext,
+                            messageIdRaw = task.chatMessageId,
+                            status = ChatMessageStatus.SENT,
+                            errorCause = null
+                        )
+                    }
+                    if (publishFeedback) {
+                        LastSendTargetStore.set(
+                            applicationContext,
+                            ipRaw = task.targetIp,
+                            labelRaw = task.peerLabel ?: task.targetIp
+                        )
+                        _state.update {
+                            it.copy(
+                                lastSendTargetIp = task.targetIp,
+                                lastSendTargetLabel = task.peerLabel ?: task.targetIp,
+                                lastSendTargetAtMs = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                    refreshMessageState(getString(R.string.rt_message_sent_to, task.peerLabel ?: task.targetIp), task)
+                    if (publishFeedback) updateForegroundNotification(getString(R.string.rt_message_sent))
+                },
+                onFailure = { error ->
+                    val cause = error.message ?: error::class.java.simpleName
+                    val retryable = isRetryableSendError(error)
+                    val now = System.currentTimeMillis()
+                    val maxRetries = minOf(task.maxRetries, MAX_MESSAGE_RETRIES)
+                    val retryDeadlineAtMs = task.createdAtMs + MAX_MESSAGE_RETRY_AGE_MS
+                    val withinRetryWindow = now < retryDeadlineAtMs
+                    val hasRetriesLeft = task.retriesUsed < maxRetries
+                    val willRetry = retryable && withinRetryWindow && hasRetriesLeft
+
+                    if (willRetry) {
+                        val nextRetries = task.retriesUsed + 1
+                        val retryDelayMs = (2_000L * nextRetries).coerceAtMost(45_000L)
+                        val nextAttemptAt = (now + retryDelayMs).coerceAtMost(retryDeadlineAtMs)
+                        val nextTask = task.copy(
+                            retriesUsed = nextRetries,
+                            nextAttemptAtMs = nextAttemptAt,
+                            lastError = cause
+                        )
+                        pendingMessageTasks[taskId] = nextTask
+                        PendingMessageStore.upsert(applicationContext, nextTask)
+                        if (task.trackChatStatus) {
+                            ChatMessageStore.updateStatus(
+                                applicationContext,
+                                messageIdRaw = task.chatMessageId,
+                                status = ChatMessageStatus.QUEUED,
+                                errorCause = cause
+                            )
+                        }
+                        refreshMessageState(
+                            getString(R.string.rt_connection_retry_in, task.peerLabel ?: task.targetIp, (nextAttemptAt - now).coerceAtLeast(0L) / 1000),
+                            task
+                        )
+                        if (publishFeedback) updateForegroundNotification(getString(R.string.rt_message_queued))
+                    } else {
+                        completeChannelDelivery(task, ChannelDeliveryOutcome.FAILED)
+                        pendingMessageTasks.remove(taskId)
+                        PendingMessageStore.remove(applicationContext, taskId)
+                        val finalCause = when {
+                            !retryable -> cause
+                            !withinRetryWindow -> "vencido: mas de 24h en cola"
+                            !hasRetriesLeft -> "agotado: maximo 4 reintentos"
+                            else -> cause
+                        }
+                        if (task.trackChatStatus) {
+                            ChatMessageStore.updateStatus(
+                                applicationContext,
+                                messageIdRaw = task.chatMessageId,
+                                status = ChatMessageStatus.FAILED,
+                                errorCause = finalCause
+                            )
+                        }
+                        refreshMessageState(getString(R.string.rt_message_send_error, runtimeFailureText(finalCause)), task)
+                        if (publishFeedback) {
+                            updateForegroundNotification(getString(R.string.rt_message_error))
+                        } else {
+                            android.util.Log.w("QetaraMessageQueue", "Direct roster delivery failed: $finalCause")
+                        }
+                    }
+                }
+            )
+        }
     }
 
     private fun refreshMessageState(statusOverride: String? = null, sourceTask: PendingMessageTask? = null) {
@@ -2822,7 +2865,9 @@ class TransferForegroundService : Service() {
         val downloadsAction = NotificationCompat.Action(
             0,
             getString(R.string.rt_downloads),
-            servicePendingIntent(ACTION_OPEN_DOWNLOADS, 24)
+            // A notification action must open its activity directly on Android 12+.
+            PendingIntent.getActivity(this, 24, MainActivity.receivedFilesIntent(this),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -2894,7 +2939,6 @@ class TransferForegroundService : Service() {
         private const val ACTION_PAUSE_TRANSFERS = "com.example.wifidrop.action.PAUSE_TRANSFERS"
         private const val ACTION_RESUME_TRANSFERS = "com.example.wifidrop.action.RESUME_TRANSFERS"
         private const val ACTION_CANCEL_ACTIVE = "com.example.wifidrop.action.CANCEL_ACTIVE"
-        private const val ACTION_OPEN_DOWNLOADS = "com.example.wifidrop.action.OPEN_DOWNLOADS"
         private const val ACTION_TRUST_PEER = "com.example.wifidrop.action.TRUST_PEER"
         private const val ACTION_FORGET_PEER = "com.example.wifidrop.action.FORGET_PEER"
         private const val ACTION_REPORT_DISCOVERED_PEER = "com.example.wifidrop.action.REPORT_DISCOVERED_PEER"
@@ -3163,13 +3207,6 @@ class TransferForegroundService : Service() {
         fun cancelActive(context: Context) {
             val intent = Intent(context, TransferForegroundService::class.java).apply {
                 action = ACTION_CANCEL_ACTIVE
-            }
-            ContextCompat.startForegroundService(context, intent)
-        }
-
-        fun openDownloads(context: Context) {
-            val intent = Intent(context, TransferForegroundService::class.java).apply {
-                action = ACTION_OPEN_DOWNLOADS
             }
             ContextCompat.startForegroundService(context, intent)
         }

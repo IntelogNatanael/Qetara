@@ -180,6 +180,7 @@ fun deriveP2pScreenRouteState(
             lanScanStatus = input.lanDiscoveryState.scanStatus,
             lanScanning = input.lanDiscoveryState.scanning,
             vpnActive = input.lanDiscoveryState.vpnActive,
+            localLanAddresses = localAddresses,
             session = P2pScreenSessionState(
                 authToken = input.sessionState.token,
                 sessionPin = input.sessionState.pin,
@@ -190,6 +191,7 @@ fun deriveP2pScreenRouteState(
                 tokenSyncStatus = input.sessionState.syncStatus,
                 sessionReady = sessionReady,
                 chatSessionReady = chatSessionReady,
+                credentialDraft = input.sessionState.credentialDraft,
                 sessionSyncing = input.uxPreferences.sessionEnabled && input.sessionState.syncing
             ),
             draft = P2pScreenDraftState(

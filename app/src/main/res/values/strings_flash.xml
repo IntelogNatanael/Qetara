@@ -9,34 +9,25 @@
     <string name="flash_active">Flash is on. Share text or files with another device.</string>
     <string name="flash_active_title">Flash is on</string>
     <string name="flash_add_files">Add files</string>
-    <string name="flash_add_files_to_continue">Add the files you want to share</string>
     <string name="flash_address_requested">Address requested. Wait for the device to appear or check its connection.</string>
     <string name="flash_allow_notifications">Allow notifications</string>
     <string name="flash_android_stopped">Android stopped Flash. You can turn it on again whenever you need it.</string>
     <string name="flash_available_duration">Available for 30 minutes</string>
     <string name="flash_back_to_qetara">Back to Qetara</string>
-    <string name="flash_batch_delivery_progress">Delivery %1$d of %2$d confirmed. Preparing the next file.</string>
-    <string name="flash_batch_verification_help">Compare the code and accept once on each device for the entire batch.</string>
-    <string name="flash_cancel_selection">Cancel selection</string>
+    <string name="flash_batch_delivery_progress">Confirmed delivery of file %1$d of %2$d. Preparing the next file.</string>
     <string name="flash_cancel_transfer">Cancel transfer</string>
     <string name="flash_cancelled_title">Cancelled</string>
-    <string name="flash_change_device">Change device</string>
     <string name="flash_change_name">Change name</string>
     <string name="flash_channel_description">Status and requests for the Flash session you turn on.</string>
     <string name="flash_channel_name">Temporary Flash session</string>
     <string name="flash_check_address">Check the other device’s address and try again.</string>
     <string name="flash_check_same_wifi">Check that both devices are on the same Wi-Fi and tap “Search again”.</string>
     <string name="flash_choose_available_device">Choose an available device and at least one file again.</string>
-    <string name="flash_choose_device_to_continue">Choose a device to continue</string>
-    <string name="flash_choose_files">Choose files</string>
-    <string name="flash_choose_files_description">Choose one or more files from your phone.</string>
     <string name="flash_choose_receiver">Choose receiver</string>
     <string name="flash_closing_session">Closing this session’s connections.</string>
     <string name="flash_closing_title">Closing Flash</string>
     <string name="flash_compare_groups">Compare these four groups on both devices. They must match exactly.</string>
     <string name="flash_compare_verification">Compare the verification on both devices.</string>
-    <string name="flash_copy_failed">Could not save the copy. The original is still in Qetara.</string>
-    <string name="flash_copy_saved">Copy saved to your chosen location.</string>
     <string name="flash_deactivate">Turn off</string>
     <string name="flash_delivery_confirmed">Delivery confirmed by the other device.</string>
     <string name="flash_delivery_confirmed_detail">The other device confirmed that the file was received and verified.</string>
@@ -64,9 +55,7 @@
     <string name="flash_file_preparation_failed">Could not prepare the file. Check that it is available and there is enough space, or choose another.</string>
     <string name="flash_file_prepared">File prepared. Choose the receiving device and send the request.</string>
     <string name="flash_file_with_size">%1$s · %2$s</string>
-    <string name="flash_files_to_share">Files to share</string>
     <string name="flash_got_it">Got it</string>
-    <string name="flash_hide_address">Hide address</string>
     <string name="flash_hide_manual_address">Hide manual address</string>
     <string name="flash_intro_description">Send and receive text and files with another device on the same Wi-Fi.</string>
     <string name="flash_intro_step_activate">Turn on Flash on both devices</string>
@@ -78,7 +67,6 @@
     <string name="flash_manual_address_help">In Flash on the other device, open “Details” to see its address. Keep Flash active there.</string>
     <string name="flash_matches_receive">Matches: receive file</string>
     <string name="flash_matches_send">Matches: send</string>
-    <string name="flash_my_address">My address</string>
     <string name="flash_no_app_to_open">No app is available to open this file. You can save a copy.</string>
     <string name="flash_notification_available">Temporarily available. Open Flash or turn it off.</string>
     <string name="flash_notification_title">Qetara Flash</string>
@@ -86,7 +74,6 @@
     <string name="flash_notification_verification">Compare the verification and decide whether to transfer.</string>
     <string name="flash_notifications_denied">You can keep using Flash here. To see requests after leaving, allow notifications in Android Settings.</string>
     <string name="flash_notifications_description">Without notifications, return to this screen to check requests.</string>
-    <string name="flash_notifications_title">Notifications after leaving Flash</string>
     <string name="flash_off">Flash is off.</string>
     <string name="flash_open">Open</string>
     <string name="flash_open_flash">Open Flash</string>
@@ -94,8 +81,6 @@
     <string name="flash_other_device_ip">Other device’s IP</string>
     <string name="flash_preparing_file_progress">Preparing file %1$d of %2$d…</string>
     <string name="flash_preparing_files">Preparing files…</string>
-    <string name="flash_preparing_files_description">Preparing the files…</string>
-    <string name="flash_preparing_selection">Preparing your selection…</string>
     <string name="flash_preparing_send">Preparing to send. Compare the verification on both devices.</string>
     <string name="flash_preparing_session">Preparing a 30-minute session.</string>
     <string name="flash_progress_bytes">%1$s of %2$s</string>
@@ -113,13 +98,10 @@
     <string name="flash_remove_all">Remove all</string>
     <string name="flash_request_ended">The request has ended. Ask the other device to try again.</string>
     <string name="flash_request_remaining">Request valid for %1$s</string>
-    <string name="flash_request_send">Request to send</string>
     <string name="flash_requesting_connection">Requesting a connection. Compare the verification on both devices.</string>
-    <string name="flash_save_copy">Save a copy</string>
     <string name="flash_save_name">Save name</string>
     <string name="flash_saved_downloads">Saved to Downloads / Qetara.</string>
     <string name="flash_saved_downloads_unconfirmed">Saved to Downloads / Qetara. Could not confirm delivery to the other device.</string>
-    <string name="flash_saving">Saving…</string>
     <string name="flash_search_address">Search this address</string>
     <string name="flash_search_again">Search again</string>
     <string name="flash_search_by_ip">Search by IP address</string>
@@ -201,10 +183,6 @@
     <plurals name="flash_verify_batch">
         <item quantity="one">Batch of %1$d file: compare the verification on both devices.</item>
         <item quantity="other">Batch of %1$d files: compare the verification on both devices.</item>
-    </plurals>
-    <plurals name="flash_view_files">
-        <item quantity="one">View %1$d file</item>
-        <item quantity="other">View all %1$d files</item>
     </plurals>
     <string name="flash_text_to_device">To: %1$s</string>
     <string name="flash_change_short">Change</string>

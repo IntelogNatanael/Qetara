@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_delivery_local_only">Published on this device. Not yet sent to other devices.</string>
+    <string name="channel_delivery_retry_advice">Check with the other devices before publishing again. Some may receive the message twice.</string>
+    <plurals name="channel_delivery_confirmed">
+        <item quantity="one">Confirmed on %1$d device</item>
+        <item quantity="other">Confirmed on %1$d devices</item>
+    </plurals>
+    <plurals name="channel_delivery_pending">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+    <plurals name="channel_delivery_unconfirmed">
+        <item quantity="one">%1$d unconfirmed</item>
+        <item quantity="other">%1$d unconfirmed</item>
+    </plurals>
+    <plurals name="channel_delivery_canceled">
+        <item quantity="one">%1$d canceled</item>
+        <item quantity="other">%1$d canceled</item>
+    </plurals>
+</resources>

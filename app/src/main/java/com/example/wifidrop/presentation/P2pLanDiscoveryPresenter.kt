@@ -11,7 +11,6 @@ import com.example.wifidrop.TransferSecurity
 import com.example.wifidrop.WifiHotspotMonitor
 import com.example.wifidrop.WifiLanSnapshot
 import com.example.wifidrop.backend.P2pBackend
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +24,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -54,7 +52,7 @@ class P2pLanDiscoveryPresenter(
     private val _state = MutableStateFlow(initialSnapshot.toDiscoveryState())
     val state: StateFlow<P2pLanDiscoveryState> = _state.asStateFlow()
 
-    private var scanJob: Job? = null
+    private val scanCoordinator = P2pLanScanCoordinator()
     private var lastLanScannedPrefix: String? = null
     // Effect restarts can overlap while the previous coroutine finishes cancellation.
     // Unregister its callback before starting the replacement, without locking manual scans.
@@ -88,11 +86,12 @@ class P2pLanDiscoveryPresenter(
 
                 if (shouldAutoScan) {
                     lastLanScannedPrefix = prefix
-                    startScanInternal(
+                    launchScan(
+                        scope = CoroutineScope(currentCoroutineContext()),
                         manual = false,
                         deviceLabel = deviceLabelProvider(),
                         onSuggestedTarget = onSuggestedTarget
-                    )
+                    )?.join()
                 }
 
                 delay(2_500)
@@ -108,88 +107,92 @@ class P2pLanDiscoveryPresenter(
         deviceLabel: String,
         onSuggestedTarget: (String) -> Unit
     ) {
-        if (scanJob?.isActive == true) return
-        scanJob = scope.launch {
-            try {
-                startScanInternal(
-                    manual = manual,
-                    deviceLabel = deviceLabel,
-                    onSuggestedTarget = onSuggestedTarget
+        launchScan(scope, manual, deviceLabel, onSuggestedTarget)
+    }
+
+    fun cancelScan() {
+        scanCoordinator.cancel {
+            _state.update {
+                it.copy(
+                    scanStatus = appString(R.string.pr_scan_canceled),
+                    scanning = false
                 )
-            } finally {
-                scanJob = null
             }
         }
     }
 
-    fun cancelScan() {
-        val currentJob = scanJob ?: return
-        if (!currentJob.isActive) {
-            scanJob = null
-            return
+    private fun launchScan(
+        scope: CoroutineScope,
+        manual: Boolean,
+        deviceLabel: String,
+        onSuggestedTarget: (String) -> Unit
+    ): Job? = scanCoordinator.start(
+        scope = scope,
+        onFinished = { cancelled ->
+            _state.update {
+                it.copy(
+                    scanning = false,
+                    scanStatus = if (cancelled) appString(R.string.pr_scan_canceled) else it.scanStatus
+                )
+            }
         }
-        _state.update {
-            it.copy(
-                scanStatus = appString(R.string.pr_scan_canceled),
-                scanning = false
-            )
-        }
-        scanJob = null
-        currentJob.cancel(CancellationException("cancelado por usuario"))
+    ) { attempt ->
+        startScanInternal(attempt, manual, deviceLabel, onSuggestedTarget)
     }
 
     private suspend fun startScanInternal(
+        attempt: P2pLanScanCoordinator.Attempt,
         manual: Boolean,
         deviceLabel: String,
         onSuggestedTarget: (String) -> Unit
     ): Int {
-        if (_state.value.scanning) return 0
-
-        val snapshot = refreshSnapshot()
+        val snapshot = refreshSnapshot(attempt)
         val localIp = snapshot.ipv4
         if (!snapshot.connected || localIp.isNullOrBlank()) {
-            _state.update {
-                it.copy(scanStatus = appString(R.string.pr_scan_wifi_required))
+            scanCoordinator.publish(attempt) {
+                _state.update { it.copy(scanStatus = appString(R.string.pr_scan_wifi_required)) }
             }
             return 0
         }
 
-        _state.update {
-            it.copy(
-                scanning = true,
-                scanStatus = if (manual) {
-                    appString(R.string.pr_scanning)
-                } else {
-                    appString(R.string.pr_scanning_auto)
-                }
-            )
+        if (!scanCoordinator.publish(attempt) {
+            _state.update {
+                it.copy(
+                    scanning = true,
+                    scanStatus = if (manual) {
+                        appString(R.string.pr_scanning)
+                    } else {
+                        appString(R.string.pr_scanning_auto)
+                    }
+                )
+            }
+        }) return 0
+
+        val candidates = NetworkUtils.subnetCandidates(localIp).filter {
+            isAutomaticConnectionAddress(it, localIp) && it !in _state.value.localIpv4Addresses
+        }
+        if (candidates.isEmpty()) {
+            scanCoordinator.publish(attempt) {
+                _state.update { it.copy(scanStatus = appString(R.string.pr_scan_range_missing)) }
+            }
+            return 0
         }
 
-        return try {
-            val candidates = NetworkUtils.subnetCandidates(localIp).filter {
-                isAutomaticConnectionAddress(it, localIp) && it !in _state.value.localIpv4Addresses
-            }
-            if (candidates.isEmpty()) {
-                _state.update {
-                    it.copy(scanStatus = appString(R.string.pr_scan_range_missing))
-                }
-                return 0
-            }
-
-            val semaphore = Semaphore(24)
-            val sanitizedLabel = deviceLabel.ifBlank { appString(R.string.pr_client) }
-            val foundIps = mutableListOf<String>()
-            val foundLock = Any()
-            val found = coroutineScope {
-                candidates.map { ip ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val result = backend.probePeer(
-                                hostAddress = ip,
-                                clientId = localDeviceId,
-                                deviceLabel = sanitizedLabel
-                            )
-                            result.getOrNull()?.takeIf { it.peerId != localDeviceId }?.let { payload ->
+        val semaphore = Semaphore(24)
+        val sanitizedLabel = deviceLabel.ifBlank { appString(R.string.pr_client) }
+        val foundIps = mutableListOf<String>()
+        val foundLock = Any()
+        val found = coroutineScope {
+            candidates.map { ip ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val result = backend.probePeer(
+                            hostAddress = ip,
+                            clientId = localDeviceId,
+                            deviceLabel = sanitizedLabel
+                        )
+                        result.getOrNull()?.takeIf { it.peerId != localDeviceId }?.let { payload ->
+                            val published = scanCoordinator.publish(attempt) {
                                 backend.reportDiscoveredPeer(
                                     peerId = payload.peerId,
                                     peerLabel = payload.peerLabel,
@@ -197,18 +200,16 @@ class P2pLanDiscoveryPresenter(
                                     trusted = payload.trustedByHost,
                                     globalLanJoined = payload.globalLanJoined
                                 )
-                                synchronized(foundLock) {
-                                    foundIps.add(ip)
-                                }
-                                1
-                            } ?: 0
-                        }
+                                synchronized(foundLock) { foundIps.add(ip) }
+                            }
+                            if (published) 1 else 0
+                        } ?: 0
                     }
-                }.awaitAll().sum()
-            }
+                }
+            }.awaitAll().sum()
+        }
 
-            foundIps.firstOrNull()?.let(onSuggestedTarget)
-
+        scanCoordinator.publish(attempt) {
             _state.update {
                 it.copy(
                     scanStatus = if (found > 0) {
@@ -218,18 +219,12 @@ class P2pLanDiscoveryPresenter(
                     }
                 )
             }
-            found
-        } catch (_: CancellationException) {
-            _state.update {
-                it.copy(scanStatus = appString(R.string.pr_scan_canceled))
-            }
-            0
-        } finally {
-            _state.update { it.copy(scanning = false) }
         }
+        scanCoordinator.publish(attempt) { foundIps.firstOrNull()?.let(onSuggestedTarget) }
+        return found
     }
 
-    private suspend fun refreshSnapshot(): WifiLanSnapshot {
+    private suspend fun refreshSnapshot(attempt: P2pLanScanCoordinator.Attempt? = null): WifiLanSnapshot {
         val snapshot = withContext(Dispatchers.IO) { readSnapshot() }
         val localAddresses = withContext(Dispatchers.IO) {
             runCatching {
@@ -240,14 +235,17 @@ class P2pLanDiscoveryPresenter(
                     .toSet()
             }.getOrDefault(emptySet())
         }
-        _state.update { current ->
-            current.copy(
-                connected = snapshot.connected,
-                localIp = snapshot.ipv4,
-                vpnActive = snapshot.vpnActive,
-                localIpv4Addresses = localAddresses + listOfNotNull(snapshot.ipv4)
-            )
+        val publishSnapshot = {
+            _state.update { current ->
+                current.copy(
+                    connected = snapshot.connected,
+                    localIp = snapshot.ipv4,
+                    vpnActive = snapshot.vpnActive,
+                    localIpv4Addresses = localAddresses + listOfNotNull(snapshot.ipv4)
+                )
+            }
         }
+        if (attempt == null) publishSnapshot() else scanCoordinator.publish(attempt, publishSnapshot)
         return snapshot
     }
 

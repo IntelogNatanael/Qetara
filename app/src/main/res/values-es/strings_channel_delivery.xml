@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_delivery_local_only">Publicado en este equipo. Aún no se ha enviado a otros equipos.</string>
+    <string name="channel_delivery_retry_advice">Comprueba con los otros equipos antes de volver a publicar. Algunos podrían recibir el mensaje dos veces.</string>
+    <plurals name="channel_delivery_confirmed">
+        <item quantity="one">Confirmado en %1$d equipo</item>
+        <item quantity="many">Confirmado en %1$d equipos</item>
+        <item quantity="other">Confirmado en %1$d equipos</item>
+    </plurals>
+    <plurals name="channel_delivery_pending">
+        <item quantity="one">%1$d pendiente</item>
+        <item quantity="many">%1$d pendientes</item>
+        <item quantity="other">%1$d pendientes</item>
+    </plurals>
+    <plurals name="channel_delivery_unconfirmed">
+        <item quantity="one">%1$d sin confirmar</item>
+        <item quantity="many">%1$d sin confirmar</item>
+        <item quantity="other">%1$d sin confirmar</item>
+    </plurals>
+    <plurals name="channel_delivery_canceled">
+        <item quantity="one">%1$d cancelado</item>
+        <item quantity="many">%1$d cancelados</item>
+        <item quantity="other">%1$d cancelados</item>
+    </plurals>
+</resources>

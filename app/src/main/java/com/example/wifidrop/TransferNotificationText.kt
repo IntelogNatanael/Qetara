@@ -22,8 +22,15 @@ internal fun buildTransferNotificationText(
         }
 
         state.receiving -> {
-            val pct = state.receiverProgress?.let { (it * 100).toInt().coerceIn(0, 100) } ?: 0
-            appString(R.string.rt_notification_receiving, pct, formatTransferRate(state.receiverAverageBps))
+            val progress = state.receiverProgress
+            if (progress != null) {
+                val pct = (progress * 100).toInt().coerceIn(0, 100)
+                appString(R.string.rt_notification_receiving, pct, formatTransferRate(state.receiverAverageBps))
+            } else {
+                state.receiverFileName?.takeIf { it.isNotBlank() }
+                    ?.let { appString(R.string.rt_receiving_file, it) }
+                    ?: appString(R.string.rt_preparing_receive)
+            }
         }
 
         state.receiverListening -> appString(R.string.rt_waiting_files)
@@ -33,6 +40,28 @@ internal fun buildTransferNotificationText(
         }
 
         else -> appString(R.string.rt_qetara_ready)
+    }
+}
+
+/** A synchronous gate: completion/cancellation never leaves queued progress to publish later. */
+internal class ReceiveProgressNotificationThrottle(private val intervalMs: Long = 1_000L) {
+    private var lastPublishedAtMs: Long? = null
+
+    init {
+        require(intervalMs > 0L)
+    }
+
+    @Synchronized
+    fun shouldPublish(nowMs: Long): Boolean {
+        val previous = lastPublishedAtMs
+        if (previous != null && nowMs >= previous && nowMs - previous < intervalMs) return false
+        lastPublishedAtMs = nowMs
+        return true
+    }
+
+    @Synchronized
+    fun reset() {
+        lastPublishedAtMs = null
     }
 }
 

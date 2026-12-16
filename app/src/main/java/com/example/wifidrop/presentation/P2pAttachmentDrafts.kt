@@ -5,7 +5,16 @@ enum class P2pAttachmentContext { FILES, DIRECT_CHAT, CHANNEL }
 data class P2pAttachmentDraft<T>(
     val files: List<T> = emptyList(),
     val status: String = ""
-)
+) {
+    /** Remove the item that was shown, never a new neighbour that moved into its index. */
+    fun without(item: T, selectedLabel: (Int) -> String): P2pAttachmentDraft<T> {
+        val index = files.indexOf(item)
+        if (index < 0) return this
+        val remaining = files.toMutableList().apply { removeAt(index) }
+        return if (remaining.isEmpty()) P2pAttachmentDraft()
+            else copy(files = remaining, status = selectedLabel(remaining.size))
+    }
+}
 
 internal fun <T, K> mergeAttachmentFiles(
     existing: List<T>,

@@ -40,7 +40,6 @@
     <string name="conn_allow_discovery">Permite encontrar equipos</string>
     <string name="conn_nearby_permission_hint">Android necesita tu permiso para detectar dispositivos cercanos y crear un enlace Wi-Fi Direct.</string>
     <string name="conn_allow_nearby_connection">Permitir conexión cercana</string>
-    <string name="conn_same_wifi_pc_hint">También puedes elegir Misma Wi-Fi para compartir con un PC.</string>
     <string name="conn_enable_wifi">Activa Wi-Fi</string>
     <string name="conn_enable_wifi_hint">Abre los ajustes de Android, activa Wi-Fi y vuelve a Qetara. No hace falta tener internet.</string>
     <string name="conn_open_wifi_settings">Abrir ajustes Wi-Fi</string>

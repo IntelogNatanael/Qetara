@@ -290,7 +290,6 @@ private val presentationStatusCopy = intArrayOf(
     R.string.pr_session_connecting,
     R.string.pr_attachments_restoring,
     R.string.pr_attachments_adding,
-    R.string.pr_network_connected,
     R.string.pr_error_session_closed,
     R.string.pr_error_direct_unconfirmed,
     R.string.pr_error_direct_changed,

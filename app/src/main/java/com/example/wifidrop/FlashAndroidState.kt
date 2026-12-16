@@ -132,6 +132,16 @@ internal fun FlashPeer.sameDestination(other: FlashPeer?): Boolean =
 internal fun List<FlashAndroidResult>.forDestination(peer: FlashPeer?): List<FlashAndroidResult> =
     if (peer == null) this else filter { peer.sameDestination(it.peer) }
 
+/** Search only the displayed session results. File contents are never opened or indexed. */
+internal fun List<FlashAndroidResult>.matchingFlashResults(query: String): List<FlashAndroidResult> {
+    val needle = normalizeLibrarySearch(query.trim())
+    if (needle.isEmpty()) return this
+    return filter { result ->
+        listOfNotNull(result.textBody, result.fileName.takeUnless { result.isTextMessage },
+            result.peer?.label, result.peer?.address).any { normalizeLibrarySearch(it).contains(needle) }
+    }
+}
+
 internal fun FlashAndroidState.needsDestinationConfirmation(next: FlashPeer): Boolean =
     selectedPeer != null && !next.sameDestination(selectedPeer) &&
         (textDraft.isNotEmpty() || selectedFiles.isNotEmpty())

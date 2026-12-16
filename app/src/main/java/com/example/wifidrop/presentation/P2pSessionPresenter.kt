@@ -30,6 +30,7 @@ data class P2pSessionState(
     val lastAutoSyncedPeerIp: String? = null,
     val localDeviceIdShort: String,
     val confirmation: P2pSessionConfirmation? = null,
+    val credentialDraft: SessionCredentialDraft? = null,
     val connectionNetworkKey: String = "",
     val connectionTargetIp: String? = null,
     val connectionTargetPeerId: String? = null,
@@ -66,29 +67,19 @@ class P2pSessionPresenter(
     }
 
     fun normalizeAndSetToken(raw: String) {
-        val token = normalizeSessionToken(raw)
-        _state.update { current -> if (current.token == token) current else current.copy(
-            token = token, confirmation = null, lastAutoSyncedPeerIp = null, readinessChangedAtMs = System.currentTimeMillis()
-        ) }
+        _state.update { current -> current.editCredentials { it.copy(token = normalizeSessionToken(raw)) } }
     }
 
     fun normalizeAndSetPin(raw: String) {
-        val pin = normalizeSessionPin(raw)
-        _state.update { current -> if (current.pin == pin) current else current.copy(
-            pin = pin, confirmation = null, lastAutoSyncedPeerIp = null, readinessChangedAtMs = System.currentTimeMillis()
-        ) }
+        _state.update { current -> current.editCredentials { it.copy(pin = normalizeSessionPin(raw)) } }
+    }
+
+    fun discardCredentialDraft() {
+        _state.update { it.copy(credentialDraft = null) }
     }
 
     fun renewSession(minutes: Int = 30, nowMs: Long = System.currentTimeMillis()) {
-        _state.update { current ->
-            current.copy(
-                expiresAtMs = computeRenewedSessionExpiry(nowMs, minutes),
-                syncStatus = buildSessionRenewedStatus(minutes),
-                confirmation = null,
-                lastAutoSyncedPeerIp = null,
-                readinessChangedAtMs = nowMs
-            )
-        }
+        _state.update { it.renewLocalSession(minutes, nowMs) }
     }
 
     fun generateToken() {
@@ -113,6 +104,7 @@ class P2pSessionPresenter(
         lastSyncNeedsUserAction = false
         _state.update { it.copy(
             confirmation = null,
+            credentialDraft = null,
             lastAutoSyncedPeerIp = null,
             readinessChangedAtMs = System.currentTimeMillis(),
             syncStatus = if (it.syncing) it.syncStatus else ""
@@ -121,33 +113,32 @@ class P2pSessionPresenter(
 
     fun confirmManualSession(target: P2pResolvedTarget?, networkKey: String): P2pSessionFeedback {
         val current = _state.value
-        if (target == null || !com.example.wifidrop.FileTransfer.isValidToken(current.token) ||
-            !TransferSecurity.isValidPin(current.pin) || isSessionExpired(System.currentTimeMillis())) {
-            return P2pSessionFeedback(appString(R.string.pr_session_review), isError = true)
+        val busy = backend.transferState.value.hasTransferInProgress
+        val status = if (target == null) appString(R.string.session_changes_saved)
+            else appString(R.string.pr_session_confirmed, target.label ?: target.ip)
+        val next = current.applyCredentialDraft(target, networkKey, busy,
+            System.currentTimeMillis(), SystemClock.elapsedRealtime(), status)
+        if (next == null || !_state.compareAndSet(current, next)) {
+            return P2pSessionFeedback(appString(if (busy) R.string.session_wait_transfer
+                else R.string.pr_session_review), isError = true)
         }
-        observeConnectionContext(networkKey, target)
-        _state.update { state -> state.copy(
-            confirmation = P2pSessionConfirmation(
-                target.ip, target.peerId, networkKey, state.token, state.pin, SystemClock.elapsedRealtime()
-            ),
-            lastAutoSyncedPeerIp = target.ip,
-            syncStatus = appString(R.string.pr_session_confirmed, target.label ?: target.ip)
-        ) }
-        return P2pSessionFeedback(appString(R.string.pr_session_prepared))
+        return P2pSessionFeedback(if (target == null) status else appString(R.string.pr_session_prepared))
     }
 
     fun copyToken(): P2pSessionFeedback {
-        copySensitiveText(appContext, appString(R.string.pr_session_code_label), _state.value.token)
-        return P2pSessionFeedback(appString(R.string.pr_session_code_copied))
+        val code = _state.value.editorValues.token
+        if (code.isBlank()) return P2pSessionFeedback(appString(R.string.pr_session_review), isError = true)
+        return runCatching {
+            copySensitiveText(appContext, appString(R.string.pr_session_code_label), code)
+            P2pSessionFeedback(appString(R.string.pr_session_code_copied))
+        }.getOrElse { P2pSessionFeedback(appString(R.string.session_copy_failed), isError = true) }
     }
 
     fun pasteToken(): P2pSessionFeedback {
-        val pasted = clipboard.primaryClip
-            ?.getItemAt(0)
-            ?.coerceToText(appContext)
-            ?.toString()
-            .orEmpty()
-        return if (pasted.isNotBlank()) {
+        val pasted = runCatching {
+            clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        }.getOrNull().orEmpty()
+        return if (normalizeSessionToken(pasted).isNotEmpty()) {
             normalizeAndSetToken(pasted)
             P2pSessionFeedback(appString(R.string.pr_session_code_pasted))
         } else {
@@ -198,6 +189,10 @@ class P2pSessionPresenter(
             _state.update { current -> current.copy(syncStatus = buildMissingSyncHostStatus()) }
             return false
         }
+        if (backend.transferState.value.hasTransferInProgress || _state.value.credentialDraft != null) {
+            lastSyncNeedsUserAction = true
+            return false
+        }
         val endpoint = P2pSessionSyncEndpoint(_state.value.connectionNetworkKey, hostIp)
         val attempt = syncCoordinator.syncEndpointOnce(endpoint, manual) {
             val currentState = _state.value
@@ -215,6 +210,9 @@ class P2pSessionPresenter(
                     onSuccess = { payload ->
                         var applied = false
                         _state.update { current ->
+                            if (backend.transferState.value.hasTransferInProgress) {
+                                return@update current.copy(syncStatus = appString(R.string.session_wait_transfer))
+                            }
                             val next = applySessionSyncResult(current, currentState, hostIp, payload)
                             applied = next !== current
                             next

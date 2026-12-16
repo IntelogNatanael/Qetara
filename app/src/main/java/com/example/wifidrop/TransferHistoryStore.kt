@@ -30,6 +30,16 @@ data class TransferHistoryEntry(
     val errorCause: String?
 )
 
+internal fun IncomingFileMetadata.failedHistory(error: Throwable): TransferHistoryEntry {
+    val canceled = error is java.util.concurrent.CancellationException
+    return TransferHistoryStore.newEntry(
+        direction = TransferDirection.RECEIVED, fileName = name, bytes = bytes,
+        outcome = if (canceled) TransferOutcome.CANCELED else TransferOutcome.FAILED,
+        peerLabel = peerLabel, peerIp = peerIp, route = null,
+        errorCause = if (canceled) null else error.message?.takeIf { it.isNotBlank() } ?: "file_error"
+    )
+}
+
 object TransferHistoryStore {
 
     private const val PREFS_NAME = "wifidrop_history"

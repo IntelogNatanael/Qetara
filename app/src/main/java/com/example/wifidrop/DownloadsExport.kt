@@ -22,6 +22,10 @@ object DownloadsExport {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 exportWithMediaStore(context, source, checkActive)
             } else {
+                check(context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    context.getString(R.string.download_copy_local_only)
+                }
                 exportLegacy(source, checkActive)
             }
         }

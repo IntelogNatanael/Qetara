@@ -29,6 +29,9 @@ internal fun selectFlashNetworkSnapshot(
     return FlashNetworkSnapshot(addresses, targets, vpn)
 }
 
+internal fun isFlashManualAddress(value: String): Boolean =
+    isFlashLanAddress(value.trim())
+
 private fun isFlashLanAddress(value: String): Boolean {
     val parts = value.split('.')
     if (parts.size != 4) return false

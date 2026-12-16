@@ -82,12 +82,11 @@
     <string name="pr_session_connecting">Connecting to the other device and preparing to sync…</string>
     <string name="pr_attachments_restoring">Restoring selection…</string>
     <string name="pr_attachments_adding">Adding files…</string>
-    <string name="pr_network_connected">Network connection established.</string>
     <string name="pr_error_session_closed">The session is closed. Tap Enable session to connect or send again.</string>
     <string name="pr_error_direct_unconfirmed">The device has not been confirmed on this Wi-Fi Direct link yet. Keep Qetara open on both devices. If it does not progress, disconnect and reconnect them.</string>
     <string name="pr_error_direct_changed">The Wi-Fi Direct link changed. Return to Connect, check the destination device and send again.</string>
     <string name="pr_error_direct_outside">That device is not part of the current Wi-Fi Direct link. Choose a device in the group or switch to Same Wi-Fi to connect over the local network.</string>
-    <string name="pr_error_manual_pairing">This device needs manual pairing. In Connect, open Credentials and enter the session code and PIN shown on the other device.</string>
+    <string name="pr_error_manual_pairing">In Connect, enter the session code and PIN shown on the other device.</string>
     <string name="pr_error_approval_required">The other device must approve the connection. Compare the fingerprint, wait for approval and try again.</string>
     <string name="pr_error_untrusted">The other device is not trusted yet. Accept the trust request in Qetara and try again.</string>
     <string name="pr_error_identity_changed">This device\'s identity changed. Check its fingerprint in About Qetara. If it is your device, go to Connect, Manage remembered devices and forget it before connecting again.</string>

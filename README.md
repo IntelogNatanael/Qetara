@@ -13,6 +13,8 @@ individual de adjuntos y compositor compacto. Esta candidata conserva la versió
 interna 1.4.5; se distingue por su commit y los hashes de sus artefactos. No sustituye
 la entrega Android estable `v1.4.5` ni su APK en F-Droid.
 
+La [revisión de uso de diciembre](docs/EXPERIENCE-2026-12-16.md) recoge los cambios posteriores, los recorridos probados y sus límites. El [estado de distribución](docs/FLASH_UX-2026-12-16.md) compara el paquete disponible en F-Droid con GitLab y GitHub.
+
 ## Empezar
 
 1. Abre Qetara en ambos dispositivos y conéctalos a la misma red Wi-Fi.

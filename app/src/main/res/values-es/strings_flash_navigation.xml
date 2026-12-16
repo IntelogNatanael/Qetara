@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="flash_new_activity">Nuevo mensaje</string>
+    <string name="flash_jump_to_transfer">Ver transferencia</string>
+    <string name="flash_no_match">No hay resultados en esta conversación.</string>
+    <string name="flash_search_messages">Buscar en Flash</string>
+    <string name="flash_new_file">Nuevo archivo</string>
+    <string name="flash_view_result">Ver resultado</string>
+</resources>

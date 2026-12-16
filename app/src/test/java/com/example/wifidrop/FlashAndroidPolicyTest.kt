@@ -22,6 +22,32 @@ class FlashAndroidPolicyTest : LocalizedResourcesTest() {
         assertEquals("", sent.editDraft("Hola").completeTextDraft(sent.textDraft, sent.draftRevision).textDraft)
     }
 
+    @Test fun flashSearchUsesOnlyThisConversationAndSkipsTransportFileNames() {
+        val laptop = peer.copy(label = "Portátil")
+        val text = FlashAndroidResult("m", "hidden-wire-name.txt", FlashResultKind.RECEIVED,
+            flashText(R.string.flash_text_received_verified), textBody = "Reunión a las dos", peer = laptop)
+        val file = FlashAndroidResult("f", "Índice.pdf", FlashResultKind.RECEIVED,
+            flashText(R.string.flash_received_verified), peer = laptop)
+        val other = text.copy(id = "unrelated", peer = peer.copy(id = "other"))
+        val visible = listOf(text, file, other).forDestination(laptop)
+        assertEquals(listOf(text), visible.matchingFlashResults(" reunion "))
+        assertEquals(listOf(file), visible.matchingFlashResults("INDICE"))
+        assertEquals(visible, visible.matchingFlashResults("portatil"))
+        assertEquals(visible, visible.matchingFlashResults("192.168.1.5"))
+        assertTrue(visible.matchingFlashResults("hidden-wire-name").isEmpty())
+        assertEquals(visible, visible.matchingFlashResults("  "))
+    }
+
+    @Test fun flashManualAddressAcceptsLocalDestinationsAndRejectsWildcardLoopbackAndInternet() {
+        for (address in listOf("10.1.2.3", "172.16.0.1", "172.31.255.18", "192.168.1.20", "169.254.4.7")) {
+            assertTrue(address, isFlashManualAddress(address))
+        }
+        for (address in listOf("127.0.0.1", "172.32.0.1", "10.300.0.1", "192.168.0", "0.0.0.0",
+            "192.0.2.1", "224.0.0.1", "8.8.8.8", "example.org")) {
+            assertFalse(address, isFlashManualAddress(address))
+        }
+    }
+
     @Test fun conversationsUseTheActivationAndEndpointEvenWhenNamesMatch() {
         val entries = listOf(peer, peer.copy(id = "other"), peer.copy(port = 8990),
             peer.copy(address = "192.168.1.6"), null).mapIndexed { i, destination ->

@@ -67,6 +67,13 @@ private val runtimeWifiReasonArgument = setOf(
     R.string.rt_wifi_search_failed, R.string.rt_wifi_join_failed, R.string.rt_wifi_cancel_failed,
     R.string.rt_wifi_create_failed, R.string.rt_wifi_close_failed
 )
+internal fun isDirectActionFailure(status: String): Boolean =
+    runtimeWifiReasonArgument.any { matchesLocalizedStatus(status, it) } ||
+        matchesLocalizedStatus(status, R.string.rt_wifi_unavailable_device) ||
+        matchesLocalizedStatus(status, R.string.rt_wifi_unavailable) ||
+        matchesLocalizedStatus(status, R.string.rt_wifi_permission_denied) ||
+        matchesLocalizedStatus(status, R.string.rt_wifi_invalid_peer_address)
+
 private val runtimeWifiReasonStrings = intArrayOf(
     R.string.rt_wifi_unsupported, R.string.rt_wifi_busy, R.string.rt_wifi_error, R.string.rt_wifi_unknown_error
 )

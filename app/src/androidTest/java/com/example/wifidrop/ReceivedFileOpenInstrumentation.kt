@@ -28,6 +28,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
     private var flashFileSendUi = false
     private var flashComposerUi = false
     private var flashBilingualUi = false
+    private var connectionUi = false
     private var shareUi = false
     private var flashTextServiceSockets = false
     private var flashPcHost = "127.0.0.1"
@@ -46,6 +47,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         flashFileSendUi = arguments?.getString("scenario") == "flash-file-send-ui"
         flashComposerUi = arguments?.getString("scenario") == "flash-composer-ui"
         flashBilingualUi = arguments?.getString("scenario") == "flash-bilingual-ui"
+        connectionUi = arguments?.getString("scenario") == "connection-ui"
         shareUi = arguments?.getString("scenario") == "share_ui"
         flashTextServiceSockets = arguments?.getString("scenario") == "flash-text-service-sockets"
         flashPcHost = arguments?.getString("pc-host")?.trim()?.takeIf { it.isNotEmpty() } ?: "127.0.0.1"
@@ -67,6 +69,10 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
         }
         if (mobileMessagesUi) {
             MobileMessagesUiScenario(this, localizationExpectedLanguage, mobileMessagesFontScale).run()
+            return
+        }
+        if (connectionUi) {
+            MobileConnectionUiScenario(this, localizationExpectedLanguage).run()
             return
         }
         if (shareUi) {
@@ -136,6 +142,14 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
                 ExternalOpenUtils.openRoute(recorder, Uri.fromFile(png).toString())
                 recorder.assertChooser("image/png")
             }
+            verify("missing_private_original_is_not_shared_or_silently_redirected") {
+                val missing = File(png.parentFile, "missing-${System.nanoTime()}.png")
+                check(!missing.exists())
+                check(runCatching { ExternalOpenUtils.openRoute(recorder, missing.absolutePath) }
+                    .exceptionOrNull() is java.io.FileNotFoundException)
+                check(runCatching { FileShareUtils.shareFile(recorder, missing) }
+                    .exceptionOrNull() is java.io.FileNotFoundException)
+            }
             verify("public_provider_root_is_limited_to_qetara_downloads") {
                 val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 val allowed = File(downloads, "Qetara/test.png")
@@ -155,6 +169,7 @@ class ReceivedFileOpenInstrumentation : Instrumentation() {
                 FileShareUtils.shareFile(recorder, png)
                 val target = recorder.chooserTarget()
                 check(target.action == Intent.ACTION_SEND && target.type == "image/png")
+                check(target.clipData?.getItemAt(0)?.uri?.scheme == "content")
                 check(target.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
                 check(target.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0)
             }

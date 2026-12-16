@@ -111,6 +111,7 @@ internal fun P2pMessagesTab(
     onDownloadChannelFileOffer: (ChatMessageEntry) -> Unit,
     onPickFile: () -> Unit,
     onClearSelectedFiles: () -> Unit,
+    onReviewSelectedFiles: () -> Unit,
     onSendMessage: () -> Unit,
     onRetryMessage: (String) -> Unit,
     onCancelQueuedMessage: (String) -> Unit,
@@ -130,10 +131,10 @@ internal fun P2pMessagesTab(
     var channelOptionsExpanded by rememberSaveable(activeChannel) { mutableStateOf(false) }
     var newMessagesCount by remember(activeChannel) { mutableIntStateOf(0) }
     var previousNewestMessageId by remember(activeChannel) { mutableStateOf<String?>(null) }
-    val atLatestMessage by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 } }
-    var composerMoreExpanded by rememberSaveable { mutableStateOf(false) }
-    var confirmClearChat by rememberSaveable { mutableStateOf(false) }
-    var pendingDeleteMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    val atLatestMessage by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 } }
+    var composerMoreExpanded by remember(activeChannel) { mutableStateOf(false) }
+    var confirmClearChat by rememberSaveable(activeChannel) { mutableStateOf(false) }
+    var pendingDeleteMessageId by rememberSaveable(activeChannel) { mutableStateOf<String?>(null) }
     val closeSearch = {
         focusManager.clearFocus()
         messageQuery = ""
@@ -428,8 +429,8 @@ internal fun P2pMessagesTab(
             val composerMaxHeight = if (compactImeViewport) maxHeight
                 else (maxHeight * 0.62f).coerceAtLeast(128.dp).coerceAtMost(maxHeight)
             Column(
-                modifier = Modifier.fillMaxSize().padding(if (keyboardVisible) 8.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (keyboardVisible) 8.dp else 16.dp)
+                modifier = Modifier.fillMaxSize().padding(if (keyboardVisible || largeText) 8.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (keyboardVisible || largeText) 8.dp else 16.dp)
             ) {
                 // Keep this field in the same composition slot when the keyboard opens.
                 // The regular header is collapsed for both message writing and search.
@@ -520,13 +521,19 @@ internal fun P2pMessagesTab(
                     }
 
                 } else if (!compactImeViewport && !searchVisible) {
-                    Text(
-                        if (isGlobalChat) channelTitle else directTargetLabel ?: chatHeaderTitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (isGlobalChat) channelTitle else directTargetLabel ?: chatHeaderTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.chatDraft.length >= CHAT_COUNT_THRESHOLD) {
+                            ChatLengthCounter(state.chatDraft.length)
+                        }
+                    }
                 }
                 val chatContext: @Composable () -> Unit = {
                     Column(
@@ -877,6 +884,13 @@ internal fun P2pMessagesTab(
                     }
                 }
                 if (!searchVisible && !showDirectSetupCard && !showChannelJoinPrompt) {
+                    val canAttach = !state.sessionExpired && if (isGlobalChat) {
+                        state.lanConnected && globalLanJoined
+                    } else {
+                        directChannelReady && (directChatMode == ConnectionMode.LAN || isP2pHost ||
+                            (state.chatDirectTargetIps.size == 1 &&
+                                state.chatDirectTargetIps.first() == state.connection?.groupOwnerAddress))
+                    }
                     ChatComposerPanel(
                         draft = state.chatDraft,
                         maxHeight = composerMaxHeight,
@@ -893,97 +907,82 @@ internal fun P2pMessagesTab(
                             directChannelReady && !state.sessionExpired
                         },
                         sendEnabled = sendDisabledReason == null,
-                        attachEnabled = if (isGlobalChat) {
-                            state.lanConnected && globalLanJoined && !state.sessionExpired
-                        } else {
-                            directChannelReady &&
-                                !state.sessionExpired &&
-                                when (directChatMode) {
-                                    ConnectionMode.LAN -> true
-                                    ConnectionMode.WIFI_DIRECT -> {
-                                        if (isP2pHost) {
-                                            true
-                                        } else {
-                                            state.chatDirectTargetIps.size == 1 &&
-                                                state.chatDirectTargetIps.firstOrNull() == state.connection?.groupOwnerAddress
-                                        }
-                                    }
-                                }
-                        },
-                        onDraftChange = { onChatDraftChange(it.take(2_000)) },
+                        attachEnabled = canAttach,
+                        onDraftChange = onChatDraftChange,
                         onPickFile = onPickFile,
                         onClearSelectedFiles = onClearSelectedFiles,
+                        onReviewSelectedFiles = onReviewSelectedFiles,
                         onSend = onSendMessage,
                         onOpenMore = { composerMoreExpanded = true }
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = composerMoreExpanded,
-                    onDismissRequest = { composerMoreExpanded = false }
-                ) {
-                    if (hasMessages && channelReady && !atLatestMessage && messageQuery.isBlank()) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(if (newMessagesCount > 0)
-                                    appQuantityString(R.plurals.msg_new_messages_count, newMessagesCount, newMessagesCount)
-                                else appString(R.string.msg_latest_message))
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            onClick = {
-                                composerMoreExpanded = false
-                                newMessagesCount = 0
-                                chatCoroutineScope.launch { listState.animateScrollToItem(0) }
+                    ) {
+                        DropdownMenu(
+                            expanded = composerMoreExpanded,
+                            onDismissRequest = { composerMoreExpanded = false }
+                        ) {
+                            if (hasMessages && channelReady && !atLatestMessage && messageQuery.isBlank()) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (newMessagesCount > 0)
+                                            appQuantityString(R.plurals.msg_new_messages_count, newMessagesCount, newMessagesCount)
+                                        else appString(R.string.msg_latest_message))
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    onClick = {
+                                        composerMoreExpanded = false
+                                        newMessagesCount = 0
+                                        chatCoroutineScope.launch { listState.animateScrollToItem(0) }
+                                    }
+                                )
                             }
-                        )
+                            DropdownMenuItem(
+                                text = { Text(appString(R.string.msg_attach_files)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AttachFile,
+                                        contentDescription = null
+                                    )
+                                },
+                                enabled = canAttach,
+                                onClick = {
+                                    composerMoreExpanded = false
+                                    onPickFile()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(appString(R.string.msg_clear_text)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = null
+                                    )
+                                },
+                                enabled = state.chatDraft.isNotBlank(),
+                                onClick = {
+                                    composerMoreExpanded = false
+                                    onChatDraftChange("")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (state.selectedFilesCount > 1)
+                                        appQuantityString(R.plurals.shell_review_files, state.selectedFilesCount, state.selectedFilesCount)
+                                    else appString(R.string.msg_remove_attachments))
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (state.selectedFilesCount > 1) Icons.Rounded.AttachFile else Icons.Rounded.Close,
+                                        contentDescription = null
+                                    )
+                                },
+                                enabled = state.selectedFilesCount > 0,
+                                onClick = {
+                                    composerMoreExpanded = false
+                                    if (state.selectedFilesCount > 1) onReviewSelectedFiles() else onClearSelectedFiles()
+                                }
+                            )
+                        }
                     }
-                    DropdownMenuItem(
-                        text = { Text(appString(R.string.msg_attach_files)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.AttachFile,
-                                contentDescription = null
-                            )
-                        },
-                        enabled = if (isGlobalChat) {
-                            state.lanConnected && globalLanJoined && !state.sessionExpired
-                        } else {
-                            directChannelReady && !state.sessionExpired
-                        },
-                        onClick = {
-                            composerMoreExpanded = false
-                            onPickFile()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(appString(R.string.msg_clear_text)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = null
-                            )
-                        },
-                        enabled = state.chatDraft.isNotBlank(),
-                        onClick = {
-                            composerMoreExpanded = false
-                            onChatDraftChange("")
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(appString(R.string.msg_remove_attachments)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = null
-                            )
-                        },
-                        enabled = state.selectedFilesCount > 0,
-                        onClick = {
-                            composerMoreExpanded = false
-                            onClearSelectedFiles()
-                        }
-                    )
                 }
             }
         }
@@ -1268,6 +1267,18 @@ private fun ChatEmptyIcon(icon: androidx.compose.ui.graphics.vector.ImageVector)
 }
 
 @Composable
+private fun ChatLengthCounter(length: Int) {
+    val description = appString(R.string.msg_character_count, length)
+    Text(
+        text = appString(R.string.msg_character_fraction, length, CHAT_MAX_LENGTH),
+        modifier = Modifier.semantics { contentDescription = description },
+        style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        color = if (length >= CHAT_MAX_LENGTH) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
 private fun ChatComposerPanel(
     draft: String,
     maxHeight: Dp,
@@ -1284,8 +1295,10 @@ private fun ChatComposerPanel(
     onDraftChange: (String) -> Unit,
     onPickFile: () -> Unit,
     onClearSelectedFiles: () -> Unit,
+    onReviewSelectedFiles: () -> Unit,
     onSend: () -> Unit,
-    onOpenMore: () -> Unit
+    onOpenMore: () -> Unit,
+    moreMenu: @Composable () -> Unit
 ) {
     val attachmentsLabel = appQuantityString(R.plurals.msg_files_ready_count, selectedFilesCount, selectedFilesCount)
     val largeText = LocalDensity.current.fontScale >= 1.5f
@@ -1299,7 +1312,7 @@ private fun ChatComposerPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = if (keyboardVisible) 8.dp else 12.dp),
+                .padding(horizontal = 12.dp, vertical = if (keyboardVisible || largeText) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if ((selectedFilesCount > 0 || recoveryIncomplete) && !keyboardVisible) {
@@ -1317,6 +1330,8 @@ private fun ChatComposerPanel(
                     )
                     if (recoveryIncomplete) {
                         TextButton(onClick = onPickFile, modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.msg_choose)) }
+                    } else if (selectedFilesCount > 1) {
+                        TextButton(onClick = onReviewSelectedFiles, modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.flash_review)) }
                     } else {
                         TextButton(onClick = onClearSelectedFiles, modifier = Modifier.heightIn(min = 48.dp)) { Text(appString(R.string.msg_remove)) }
                     }
@@ -1339,7 +1354,11 @@ private fun ChatComposerPanel(
                     .heightIn(min = 56.dp)
                     .semantics { contentDescription = appString(R.string.msg_write_destination, destinationDescription) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                supportingText = if (draft.length >= 1_800) { { Text(appString(R.string.msg_character_count, draft.length)) } } else null,
+                // At high font scales the full counter wrapped to two lines and displaced the caret.
+                // With the IME open the compact counter shares the destination row above the list.
+                supportingText = if (!keyboardVisible && draft.length >= CHAT_COUNT_THRESHOLD) {
+                    { ChatLengthCounter(draft.length) }
+                } else null,
                 maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge,
                 shape = RoundedCornerShape(12.dp),
@@ -1386,11 +1405,14 @@ private fun ChatComposerPanel(
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
-                IconButton(onClick = onOpenMore, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreHoriz,
-                        contentDescription = appString(R.string.msg_more_actions)
-                    )
+                Box {
+                    IconButton(onClick = onOpenMore, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = appString(R.string.msg_more_actions)
+                        )
+                    }
+                    moreMenu()
                 }
             }
         }
@@ -1508,6 +1530,16 @@ private fun ChatMessageCard(
 ) {
     var itemMoreExpanded by rememberSaveable(item.id) { mutableStateOf(false) }
     val clipboardContext = LocalContext.current
+    var actionError by remember(item.id) { mutableStateOf<Int?>(null) }
+    actionError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { actionError = null },
+            text = { Text(appString(message)) },
+            confirmButton = {
+                TextButton(onClick = { actionError = null }) { Text(appString(R.string.shell_done)) }
+            }
+        )
+    }
     val outgoing = item.direction == ChatMessageDirection.OUTGOING
     val failed = item.status == ChatMessageStatus.FAILED
     val pending = item.status == ChatMessageStatus.QUEUED || item.status == ChatMessageStatus.SENDING
@@ -1563,14 +1595,19 @@ private fun ChatMessageCard(
                                     leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         itemMoreExpanded = false
-                                        copySensitiveText(clipboardContext, appString(R.string.msg_qetara_message), item.text)
+                                        runCatching {
+                                            copySensitiveText(clipboardContext, appString(R.string.msg_qetara_message), item.text)
+                                        }.onFailure { actionError = R.string.flash_text_copy_failed }
                                     }
                                 )
                             }
                             DropdownMenuItem(
                                 text = { Text(appString(R.string.msg_share_message)) },
                                 leadingIcon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
-                                onClick = { itemMoreExpanded = false; onShareMessage() }
+                                onClick = {
+                                    itemMoreExpanded = false
+                                    runCatching { onShareMessage() }.onFailure { actionError = R.string.external_share_unavailable }
+                                }
                             )
                             if (outgoing && failed) {
                                 DropdownMenuItem(
@@ -1627,6 +1664,16 @@ private fun ChatMessageCard(
                     color = contentColor,
                     modifier = Modifier.padding(top = 6.dp)
                 )
+                if (outgoing && item.status == ChatMessageStatus.PUBLISHED) {
+                    item.channelDelivery?.let { distribution ->
+                        Text(channelDeliverySummaryText(distribution),
+                            style = MaterialTheme.typography.bodySmall, color = contentColor)
+                        if (distribution.failedCount > 0) {
+                            Text(appString(R.string.channel_delivery_retry_advice),
+                                style = MaterialTheme.typography.bodySmall, color = contentColor)
+                        }
+                    }
+                }
                 val friendlyIssue = friendlyMessageIssue(item.errorCause)
                 if (!friendlyIssue.isNullOrBlank()) {
                     Text(friendlyIssue, style = MaterialTheme.typography.bodySmall, color = contentColor)

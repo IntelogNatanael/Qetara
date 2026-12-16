@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_copy_action">Save a copy</string>
+    <string name="download_copy_saving">Saving a copy of %1$s…</string>
+    <string name="download_copy_cancel">Cancel</string>
+    <string name="download_copy_canceling">Canceling the copy…</string>
+    <string name="download_copy_saved">Copy saved. The received original is still available.</string>
+    <string name="download_copy_canceled">Copy canceled. The received original is still available.</string>
+    <string name="download_copy_failed">Could not save the copy. The received original is still available. Try another location.</string>
+    <string name="download_copy_source_unavailable">The received file is no longer available. Refresh the file list.</string>
+    <string name="download_copy_destination_occupied">That document already contains data. Nothing was overwritten. Choose a new name.</string>
+    <string name="download_copy_partial">The copy did not finish. An incomplete document may remain at the chosen location. The received original is still available.</string>
+    <string name="download_copy_interrupted">The copy was interrupted. An incomplete document may remain at the chosen location. The received original is still available.</string>
+    <string name="download_copy_picker_unavailable">Could not open the document picker. Try again.</string>
+    <string name="download_copy_unverified">Cannot verify that this document is empty. Choose a different location. Nothing was written.</string>
+    <string name="download_copy_local_only">Received in Qetara. The automatic copy to Downloads was not created.</string>
+    <string name="external_picker_unavailable">Could not open the file picker. You can also select files in another app and share them with Qetara.</string>
+    <string name="external_share_unavailable">Sharing is unavailable. Check that an app can open this content.</string>
+    <string name="external_downloads_unavailable">Could not open the Downloads folder. You can open received files here in Qetara.</string>
+    <string name="external_file_missing">The file was moved or deleted. Check the original location.</string>
+</resources>

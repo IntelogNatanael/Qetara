@@ -24,7 +24,7 @@
     <string name="msg_keep_other_link_open">"Mantén abierto el enlace en el otro equipo. La lista se actualizará sola."</string>
     <string name="msg_create_link_first">"Primero crea o busca un enlace para habilitar el chat directo."</string>
     <string name="msg_choose_chat_device_first">"Primero elige el equipo con el que vas a chatear."</string>
-    <string name="msg_optional_message">"Añade un mensaje opcional..."</string>
+    <string name="msg_optional_message">"Añade un mensaje opcional…"</string>
     <string name="msg_channel_message">"Mensaje para el canal Wi‑Fi"</string>
     <string name="msg_direct_ready_placeholder">"Directo se habilita cuando el enlace esté listo"</string>
     <string name="msg_this_device">"este equipo"</string>
@@ -63,7 +63,6 @@
     <string name="msg_queue_active">"Cola activa"</string>
     <string name="msg_needs_attention">"Requiere atención"</string>
     <string name="msg_queue_ready">"Cola lista"</string>
-    <string name="msg_recent_history">"Historial reciente"</string>
     <string name="msg_saved_results">"Resultados guardados"</string>
     <string name="msg_messages">"Mensajes"</string>
     <string name="msg_direct_history">"Historial de chats directos"</string>
@@ -332,4 +331,6 @@
     <string name="msg_saved_history_connect_wifi">"Conéctate a una red Wi‑Fi para volver a escribir. Tus mensajes siguen guardados."</string>
     <string name="msg_saved_history_join_channel">"Estos mensajes están guardados en este equipo. Entra al canal para volver a escribir."</string>
     <string name="msg_saved_history_choose_device">"Tus mensajes siguen guardados. Elige un equipo para volver a escribir."</string>
+    <string name="msg_character_fraction">%1$d/%2$d</string>
+    <string name="msg_edit_too_long">Máximo 2000 caracteres. Se conservó el borrador anterior.</string>
 </resources>

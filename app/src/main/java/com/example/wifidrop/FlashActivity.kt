@@ -6,8 +6,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,17 +19,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +46,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Density
@@ -52,7 +59,6 @@ import com.example.wifidrop.protocol.flash.FlashApproval
 import com.example.wifidrop.protocol.flash.FLASH_TEXT_MAX_BYTES
 import com.example.wifidrop.protocol.flash.FlashText as FlashTextAttachment
 import kotlinx.coroutines.*
-import java.io.File
 import java.util.Locale
 
 class FlashActivity : ComponentActivity() {
@@ -104,52 +110,31 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
     var showSessionDetails by rememberSaveable { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf<Int?>(null) }
-    var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
-    var savingCopy by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val copy = rememberDownloadCopyActions(snackbar)
     var notificationsAllowed by remember {
         mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { while (isActive) { delay(1_000); now = System.currentTimeMillis() } }
     val chooseFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) FlashForegroundService.chooseFiles(uris)
+    }
+    fun pickFiles() {
+        notice = null
+        runCatching { chooseFiles.launch(arrayOf("*/*")) }
+            .onFailure { notice = R.string.external_picker_unavailable }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         notificationsAllowed = allowed
         if (!allowed) notice = R.string.flash_notifications_denied
     }
-    val saveCopy = rememberLauncherForActivityResult(CreateReceivedDocument()) { uri ->
-        val path = pendingSavePath
-        pendingSavePath = null
-        if (uri != null && path != null) {
-            savingCopy = true
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        File(path).inputStream().use { input ->
-                            activity.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    ensureActive()
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    output.write(buffer, 0, count)
-                                }
-                            } ?: error("Output stream unavailable")
-                        }
-                    }
-                    notice = R.string.flash_copy_saved
-                } catch (_: Exception) {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
-                    }
-                    notice = R.string.flash_copy_failed
-                } finally { savingCopy = false }
-            }
-        }
-    }
     val selectedPeer = resolveSelectedFlashPeer(state.selectedPeer, state.engine?.peers.orEmpty(), now)
+    val editorFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var replyTarget by remember(state.engine?.localId) { mutableStateOf<FlashPeer?>(null) }
+    var searching by remember(state.engine?.localId) { mutableStateOf(false) }
+    BackHandler(enabled = searching) { searching = false }
     val operations = state.engine?.operations.orEmpty()
     val busy = state.importing || state.sendingText || operations.isNotEmpty()
     val selectedBytes = remember(state.selectedFiles) { state.selectedFiles.sumOf { it.length() } }
@@ -204,6 +189,17 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     val livePeers = state.engine?.peers.orEmpty().filter { it.expiresAtMs > now }
     LaunchedEffect(choosingPeer) { if (!choosingPeer) missingReply = null }
     var pendingDestination by remember(state.engine?.localId) { mutableStateOf<FlashPeer?>(null) }
+    LaunchedEffect(replyTarget, selectedPeer, pendingDestination, approval, searching) {
+        val reply = replyTarget ?: return@LaunchedEffect
+        if (pendingDestination != null || approval != null || searching) return@LaunchedEffect
+        if (reply.sameDestination(selectedPeer) && state.active) {
+            // Let the selection dialog release window focus before opening the editor.
+            withFrameNanos { }
+            editorFocus.requestFocus()
+            keyboard?.show()
+        }
+        replyTarget = null
+    }
     fun selectDestination(peer: FlashPeer) {
         choosingPeer = false
         manualExpanded = false
@@ -216,7 +212,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     if (state.active && pending != null && approval == null) {
         val live = resolveSelectedFlashPeer(pending, livePeers, now)
         AlertDialog(
-            onDismissRequest = { pendingDestination = null },
+            onDismissRequest = { pendingDestination = null; replyTarget = null },
             title = { Text(stringResource(R.string.flash_confirm_destination, pending.label)) },
             text = {
                 Text(if (live == null) stringResource(R.string.flash_picker_offline)
@@ -232,7 +228,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                 }) { Text(stringResource(R.string.flash_confirm_change)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDestination = null }) { Text(stringResource(R.string.flash_cancel)) }
+                TextButton(onClick = { pendingDestination = null; replyTarget = null }) { Text(stringResource(R.string.flash_cancel)) }
             }
         )
     }
@@ -326,14 +322,30 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall)
                     }
                     if (manualExpanded) {
-                        OutlinedTextField(value = manualAddress, onValueChange = { manualAddress = it.take(64) },
+                        val focus = LocalFocusManager.current
+                        val own = state.localAddresses.any { isOwnConnectionAddress(manualAddress, it) }
+                        val validAddress = isFlashManualAddress(manualAddress)
+                        val searchAddress = {
+                            if (!busy && validAddress && !own) {
+                                focus.clearFocus()
+                                FlashForegroundService.discoverPeers(canonicalPeerAddress(manualAddress) ?: manualAddress)
+                            }
+                        }
+                        OutlinedTextField(value = manualAddress, onValueChange = { manualAddress = it.trim().replace(',', '.').take(64) },
                             label = { Text(stringResource(R.string.flash_other_device_ip)) }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                            isError = own || manualAddress.isNotBlank() && !validAddress,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { searchAddress() }),
                             enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                        Text(stringResource(R.string.flash_manual_address_help),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = { FlashForegroundService.discoverPeers(manualAddress) },
-                            enabled = !busy && manualAddress.isNotBlank(),
+                        val error = own || manualAddress.isNotBlank() && !validAddress
+                        Text(stringResource(when {
+                            own -> R.string.session_own_address
+                            error -> R.string.flash_error_invalid_address
+                            else -> R.string.flash_manual_address_help
+                        }), style = MaterialTheme.typography.bodySmall,
+                            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick = searchAddress,
+                            enabled = !busy && validAddress && !own,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
                             Text(stringResource(R.string.flash_search_address), textAlign = TextAlign.Center)
                         }
@@ -383,8 +395,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
             dismissButton = {
                 TextButton(onClick = {
                     reviewingFiles = false
-                    notice = null
-                    chooseFiles.launch(arrayOf("*/*"))
+                    pickFiles()
                 }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.flash_add_files)) }
             }
         )
@@ -397,9 +408,11 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.flash_text_message)) },
             text = {
-                SelectionContainer {
-                    Text(viewingText, modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    if (notice == R.string.flash_text_copy_failed) {
+                        Text(stringResource(R.string.flash_text_copy_failed), color = MaterialTheme.colorScheme.error)
+                    }
+                    SelectionContainer { Text(viewingText, style = MaterialTheme.typography.bodyMedium) }
                 }
             },
             confirmButton = {
@@ -421,6 +434,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         modifier = Modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             if (!imeVisible) TopAppBar(
                 title = {
@@ -429,6 +443,11 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                         style = if (state.active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                 },
                 actions = {
+                    if (state.active && !searching && state.results.isNotEmpty()) {
+                        IconButton(onClick = { searching = true }) {
+                            Icon(Icons.Rounded.Search, stringResource(R.string.flash_search_messages))
+                        }
+                    }
                     if (state.active) TextButton(onClick = { showSessionDetails = true }) {
                         Text(stringResource(R.string.flash_details))
                     }
@@ -443,8 +462,9 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            if (state.active) {
+            if (state.active && !searching) {
                 FlashTextComposer(
+                    editorFocus = editorFocus,
                     draft = state.textDraft,
                     readCurrentDraft = { FlashAndroidRuntime.state.value.textDraft },
                     importing = state.importing,
@@ -476,7 +496,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                         choosingPeer = true
                         FlashForegroundService.discoverPeers()
                     },
-                    onChooseFiles = { notice = null; chooseFiles.launch(arrayOf("*/*")) },
+                    onChooseFiles = ::pickFiles,
                     onReviewFiles = { reviewingFiles = true },
                     onCancelImport = FlashForegroundService::cancelImport,
                     onSend = { notice = null; FlashForegroundService.sendText() },
@@ -504,25 +524,37 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                         missingReply = peer
                         choosingPeer = true
                         FlashForegroundService.discoverPeers()
-                    } else selectDestination(live)
+                    } else {
+                        searching = false
+                        replyTarget = live
+                        selectDestination(live)
+                    }
                 }) else null,
                 onView = { viewingTextId = result.id },
                 onCopy = { body ->
                     runCatching {
                         copySensitiveText(activity, activity.getString(R.string.flash_text_clipboard_label), body)
                     }.onSuccess { notice = R.string.flash_text_copied }
-                        .onFailure { notice = R.string.flash_text_copy_failed }
+                        .onFailure {
+                            notice = R.string.flash_text_copy_failed
+                            viewingTextId = result.id
+                        }
                 }
             ) {
                 result.file?.takeIf { result.textBody == null }?.let { file ->
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedButton(onClick = {
-                            runCatching { ExternalOpenUtils.openRoute(activity, result.downloadUri ?: file.absolutePath) }
-                                .onFailure { notice = R.string.flash_no_app_to_open }
+                            runCatching {
+                                ExternalOpenUtils.openRoute(activity, if (file.isFile) file.absolutePath
+                                    else result.downloadUri ?: file.absolutePath)
+                            }.onFailure {
+                                notice = if (it is java.io.FileNotFoundException) R.string.external_file_missing
+                                    else R.string.flash_no_app_to_open
+                            }
                         }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) { Text(stringResource(R.string.flash_open)) }
-                        TextButton(onClick = { pendingSavePath = file.absolutePath; saveCopy.launch(file.name) }, enabled = !savingCopy,
+                        TextButton(onClick = { copy.save(file) }, enabled = copy.enabled,
                             modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(if (savingCopy) stringResource(R.string.flash_saving) else stringResource(R.string.flash_save_copy))
+                            Text(stringResource(R.string.download_copy_action))
                         }
                     }
                 }
@@ -542,6 +574,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
             Box(content) {
                 FlashConversation(
                     state = state, selected = selectedPeer, livePeers = livePeers, busy = busy || approval != null,
+                    searching = searching, closeSearch = { searching = false },
                     feedback = feedback, onDismissFeedback = if (notice != null) ({ notice = null }) else null,
                     onSelect = ::selectDestination,
                     onSearch = { notice = null; FlashForegroundService.discoverPeers() },
@@ -690,6 +723,7 @@ private fun FlashApprovalDialog(approval: FlashApproval, nowMs: Long, onAnswer: 
                 Surface(color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shape = RoundedCornerShape(16.dp)) {
                     Text(approval.verificationCode, fontFamily = FontFamily.Monospace,
+                        style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
                         fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 34.sp, textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { contentDescription = verificationDescription })

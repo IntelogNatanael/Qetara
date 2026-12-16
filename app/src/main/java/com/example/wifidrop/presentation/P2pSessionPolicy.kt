@@ -209,7 +209,7 @@ internal fun applySessionSyncResult(
     hostIp: String,
     payload: SessionCredentialsPayload
 ): P2pSessionState {
-    if (current.connectionNetworkKey != started.connectionNetworkKey ||
+    if (current.credentialDraft != null || current.connectionNetworkKey != started.connectionNetworkKey ||
         current.connectionTargetIp != hostIp ||
         current.token != started.token || current.pin != started.pin ||
         current.expiresAtMs != started.expiresAtMs) return current

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -51,6 +53,9 @@ internal class MobileMessagesUiScenario(
     private var viewport = Rect()
     private var historyCharacterBounds = emptyList<RectF>()
     private var recipientCharacterBounds = emptyList<RectF>()
+    private var draftLineHeightPx = 0
+    private var draftColor = 0
+    private var rejectedEdits = 0
     private var actionCharacterBounds = emptyMap<String, List<RectF>>()
     private var connectActions = 0
     private var sendActions = 0
@@ -419,8 +424,28 @@ internal class MobileMessagesUiScenario(
         }
         ui.click(checkNotNull(ui.nodes().firstOrNull { it.isEditable && it.isVisibleToUser }))
         ui.await("real IME for long composer", 7_000) { imeVisible(activity) }
+        ui.edit(LAST_LINE)
+        var sample: EditorInk? = null
+        ui.await("short reference line is rendered in the editor") {
+            sample = readEditorInk(activity, LAST_LINE)
+            (sample?.inkHeight ?: 0) > draftLineHeightPx / 2
+        }
+        val reference = checkNotNull(sample)
         ui.edit(LONG_DRAFT)
         ui.await("all 2000 characters retained") { fixture.value.chatDraft == LONG_DRAFT }
+        ui.visible(appString(R.string.msg_character_fraction, 2_000, CHAT_MAX_LENGTH))
+        ui.await("last line is visible in the 2000-character editor") {
+            readEditorInk(activity, LONG_DRAFT)?.containsLine(reference) == true
+        }
+        val beforeRejection = rejectedEdits
+        ui.edit("x" + LONG_DRAFT)
+        ui.await("over-limit paste preserves full existing draft") {
+            rejectedEdits > beforeRejection && fixture.value.chatDraft == LONG_DRAFT
+        }
+        // Rejecting an edit must not remove focus or displace the text being edited.
+        ui.await("last line is visible in the 2000-character editor") {
+            readEditorInk(activity, LONG_DRAFT)?.containsLine(reference) == true
+        }
         val frame = ui.visibleAppFrame(activity)
         val editor = checkNotNull(ui.nodes().firstOrNull { it.isEditable && it.isVisibleToUser })
         check(viewport.contains(ui.bounds(editor)) && frame.contains(ui.bounds(editor))) {
@@ -439,9 +464,18 @@ internal class MobileMessagesUiScenario(
         check(imeVisible(activity)) { "Real IME disappeared before the long-composer capture" }
         ui.capture(activity, directory, "${if (global) "channel" else "direct"}-2000-attachments-ime-${scale}x")
         ui.click(appString(R.string.msg_more_actions))
+        val reviewLabel = appQuantityString(R.plurals.shell_review_files, attachments.size, attachments.size)
+        // A focusable popup can dismiss the IME. Measure against the current window after
+        // the transition rather than the old editor frame, and still require both actions.
+        ui.await("composer popup fits above keyboard or after dismissal") {
+            val frameNow = ui.visibleAppFrame(activity)
+            listOf(appString(R.string.msg_clear_text), reviewLabel).all { label ->
+                ui.matching(label)?.let { frameNow.contains(ui.bounds(it)) } == true
+            }
+        }
         val menuFrame = ui.visibleAppFrame(activity)
         ui.assertInside(appString(R.string.msg_clear_text), menuFrame)
-        ui.assertInside(appString(R.string.msg_remove_attachments), menuFrame)
+        ui.assertInside(reviewLabel, menuFrame)
         ui.capture(activity, directory, "${if (global) "channel" else "direct"}-2000-attachments-menu-${scale}x")
         // Dismiss only our menu; do not activate a destructive menu item or operate the keyboard app.
         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -488,6 +522,19 @@ internal class MobileMessagesUiScenario(
 
     private fun assertActionText(label: String, frame: Rect) {
         ui.assertFullyVisibleText(label, frame, actionCharacterBounds.getValue(label))
+    }
+
+    private fun readEditorInk(activity: Activity, text: String): EditorInk? {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val editor = ui.nodes().firstOrNull { it.isEditable && it.isVisibleToUser && it.isFocused }
+            ?: return null
+        if (editor.text?.toString() != text) return null
+        val rect = ui.bounds(editor)
+        if (rect.isEmpty || !viewport.contains(rect) || !ui.visibleAppFrame(activity).contains(rect)) return null
+        val origin = IntArray(2)
+        instrumentation.runOnMainSync { activity.window.decorView.getLocationOnScreen(origin) }
+        rect.offset(-origin[0], -origin[1])
+        return EditorInk.read(activity, rect, draftColor)
     }
 
     private fun imeVisible(activity: Activity): Boolean {
@@ -552,9 +599,14 @@ internal class MobileMessagesUiScenario(
                             AnnotatedString(HISTORY_TEXT), style = MaterialTheme.typography.bodyLarge,
                             softWrap = false
                         )
+                        val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
+                        val lineHeight = textMeasurer.measure(AnnotatedString(LAST_LINE),
+                            style = MaterialTheme.typography.bodyLarge, softWrap = false).size.height
                         val measuredRecipient = textMeasurer.measure(AnnotatedString("Equipo QA"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), softWrap = false)
                         SideEffect {
+                            draftColor = foreground
+                            draftLineHeightPx = lineHeight
                             historyCharacterBounds = List(HISTORY_TEXT.length) { index ->
                                 measuredHistory.getBoundingBox(index).let {
                                     RectF(it.left, it.top, it.right, it.bottom)
@@ -620,9 +672,13 @@ internal class MobileMessagesUiScenario(
                                         experience = P2pChatExperienceState(appString(R.string.conn_standard_wifi), "", "", false),
                                         onSetGlobalLanJoined = { if (it) joinActions++ }, onAutoDownloadChannelFilesChange = {},
                                         onOpenConnectTab = { connectActions++ },
-                                        onChatDraftChange = { fixture.value = fixture.value.copy(chatDraft = it) },
+                                        onChatDraftChange = { edited ->
+                                            applyChatEdit(edited, { fixture.value = fixture.value.copy(chatDraft = it) }) {
+                                                rejectedEdits++
+                                            }
+                                        },
                                         onSelectChatDirectPeer = {}, onDownloadChannelFileOffer = {},
-                                        onPickFile = {}, onClearSelectedFiles = {},
+                                        onPickFile = {}, onClearSelectedFiles = {}, onReviewSelectedFiles = {},
                                         onSendMessage = { sendActions++; lastSent = fixture.value.chatDraft },
                                         onRetryMessage = {}, onCancelQueuedMessage = {}, onDeleteMessage = { lastDeleted = it },
                                         onClearMessages = {}, onSyncToken = {},
@@ -672,7 +728,9 @@ internal class MobileMessagesUiScenario(
         private val FONT_SCALES = listOf(1f, 1.6f, 2f)
         private const val HISTORY_TEXT = "Mensaje guardado de prueba"
         private const val DRAFT_TEXT = "Hola, Perú 👋\nSegunda línea: ñ, 漢字."
-        private val LONG_DRAFT = "Línea Perú ñ 漢字 — texto sin cambios.\n".repeat(80).take(2_000)
+        private const val LAST_LINE = "Ágj9"
+        private val LONG_DRAFT = "Línea Perú ñ 漢字 — texto sin cambios.\n".repeat(80)
+            .take(1_999 - LAST_LINE.length) + "\n" + LAST_LINE
         private val MULTILINE_MESSAGE = (1..80).joinToString("\n") { "L$it" }
         internal fun chatFixture(connected: Boolean): P2pScreenState {
             val now = System.currentTimeMillis()

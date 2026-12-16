@@ -16,6 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -104,7 +106,8 @@ internal fun FlashTextComposer(
     onCancelImport: () -> Unit,
     onSend: () -> Unit,
     onSendFiles: () -> Unit,
-    selectedFileSize: String = ""
+    selectedFileSize: String = "",
+    editorFocus: FocusRequester = remember { FocusRequester() }
 ) {
     var editing by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
     var inputError by remember { mutableStateOf<FlashText?>(null) }
@@ -125,7 +128,9 @@ internal fun FlashTextComposer(
     Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-      Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+      // In landscape the IME can leave less space than the editor and its actions need.
+      Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 8.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onChoosePeer, enabled = !busy,
             shape = RoundedCornerShape(12.dp),
@@ -159,7 +164,7 @@ internal fun FlashTextComposer(
                 }
             },
             label = { Text(stringResource(R.string.flash_text_placeholder)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(editorFocus),
             shape = RoundedCornerShape(16.dp),
             minLines = 1,
             maxLines = if (compact) 2 else 3,
@@ -205,6 +210,7 @@ internal fun FlashTextComposer(
             }
             if (hasFiles) {
                 Button(onClick = onSendFiles, enabled = canSend,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
                     Text(pluralStringResource(R.plurals.flash_send_files, selectedFileCount, selectedFileCount),
                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)

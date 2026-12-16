@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.VideoFile
@@ -96,11 +97,12 @@ internal fun P2pDownloadsTab(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
-    var query by rememberSaveable { mutableStateOf("") }
+    val copy = rememberDownloadCopyActions(snackbar)
+    var section by rememberSaveable(initialSection, state.downloadsRequest) { mutableStateOf(initialSection) }
+    var query by rememberSaveable(state.downloadsRequest) { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(DownloadFileSort.NEWEST) }
     var historyFilter by rememberSaveable { mutableStateOf(DownloadHistoryFilter.ALL) }
-    var showSortMenu by rememberSaveable { mutableStateOf(false) }
+    var showSortMenu by rememberSaveable(state.downloadsRequest) { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     val compactSearch = searchFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val listState = rememberLazyListState()
@@ -109,6 +111,7 @@ internal fun P2pDownloadsTab(
             state.receivedFiles.filter { it.isFile }.map { DownloadFileSnapshot(it, it.length(), it.lastModified()) }
         }
     }
+    val localReceipts = remember(state.history) { state.history.localReceiptPaths() }
     val visibleFiles = remember(files, query, sort) { filterDownloadFiles(files, query, sort) }
     val visibleHistory = remember(state.history, query, historyFilter) {
         filterDownloadHistory(state.history, query, historyFilter)
@@ -122,12 +125,17 @@ internal fun P2pDownloadsTab(
     LaunchedEffect(compactSearch) {
         if (compactSearch) listState.scrollToItem(0)
     }
-    LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(state.downloadsRequest) {
+        if (state.downloadsRequest > 0) listState.scrollToItem(0)
+        onRefresh()
+    }
 
     fun openFile(file: File) {
         runCatching { ExternalOpenUtils.openRoute(context, file.absolutePath) }
             .onFailure {
-                scope.launch { snackbar.showSnackbar(appString(R.string.msg_open_failed_hint)) }
+                val message = if (it is java.io.FileNotFoundException) R.string.download_copy_source_unavailable
+                    else R.string.msg_open_failed_hint
+                scope.launch { snackbar.showSnackbar(appString(message)) }
             }
     }
 
@@ -302,7 +310,11 @@ internal fun P2pDownloadsTab(
                         }
                     }
                     items(visibleFiles, key = { "file:${it.file.absolutePath}" }) { item ->
-                        ReceivedFileRow(item = item, onOpen = { openFile(item.file) }, onShare = { onShareFile(item.file) })
+                        ReceivedFileRow(
+                            item = item, onOpen = { openFile(item.file) }, onShare = { onShareFile(item.file) },
+                            savedInApp = item.file.absolutePath in localReceipts,
+                            onSaveCopy = { copy.save(item.file) }, copyEnabled = copy.enabled
+                        )
                     }
                 } else {
                     if (visibleHistory.isEmpty()) {
@@ -364,7 +376,10 @@ private fun DownloadEmptyState(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReceivedFileRow(item: DownloadFileSnapshot, onOpen: () -> Unit, onShare: () -> Unit) {
+private fun ReceivedFileRow(
+    item: DownloadFileSnapshot, onOpen: () -> Unit, onShare: () -> Unit,
+    savedInApp: Boolean, onSaveCopy: () -> Unit, copyEnabled: Boolean
+) {
     var moreExpanded by rememberSaveable(item.file.absolutePath) { mutableStateOf(false) }
     Surface(
         onClick = onOpen,
@@ -425,7 +440,22 @@ private fun ReceivedFileRow(item: DownloadFileSnapshot, onOpen: () -> Unit, onSh
                             leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                             onClick = { moreExpanded = false; onShare() }
                         )
+                        DropdownMenuItem(
+                            text = { Text(appString(R.string.download_copy_action)) },
+                            leadingIcon = { Icon(Icons.Rounded.SaveAlt, contentDescription = null) },
+                            enabled = copyEnabled,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = { moreExpanded = false; onSaveCopy() }
+                        )
                     }
+                }
+            }
+            if (savedInApp) {
+                Text(appString(R.string.download_copy_local_only), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onSaveCopy, enabled = copyEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.SaveAlt, contentDescription = null)
+                    Text(appString(R.string.download_copy_action), Modifier.padding(start = 8.dp))
                 }
             }
         }

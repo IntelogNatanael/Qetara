@@ -41,6 +41,7 @@ internal fun observeSessionConnectionContext(
         // Only a fresh authenticated route can bind it; a subsequent identity change clears it.
         return current.copy(
             connectionTargetPeerId = target.peerId,
+            credentialDraft = null,
             confirmation = if (authenticated) confirmation.copy(peerId = target.peerId, awaitingAuthenticatedIdentity = false)
                 else confirmation.copy(awaitingAuthenticatedIdentity = true)
         )
@@ -50,6 +51,8 @@ internal fun observeSessionConnectionContext(
         connectionNetworkKey = networkKey,
         connectionTargetIp = target?.ip,
         connectionTargetPeerId = target?.peerId,
+        credentialDraft = null,
+        syncStatus = if ((addressChanged || networkChanged) && !current.syncing) "" else current.syncStatus,
         confirmation = null,
         lastAutoSyncedPeerIp = null,
         readinessChangedAtMs = if (networkChanged) nowMs else current.readinessChangedAtMs

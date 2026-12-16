@@ -80,7 +80,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun P2pScreenRoute() {
+fun P2pScreenRoute(downloadsRequest: Long = 0L) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val appContext = remember(context) { context.applicationContext }
@@ -106,7 +106,7 @@ fun P2pScreenRoute() {
     val shareImportState by shareImportPresenter.state.collectAsState()
 
     val receiveDir = remember {
-        File(appContext.getExternalFilesDir(null), "WifiDropReceived").apply { mkdirs() }
+        File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "WifiDropReceived").apply { mkdirs() }
     }
     val flashTextReceipts = remember {
         FlashTextReceiptStore(File(appContext.filesDir, FlashTextReceiptStore.DIRECTORY_NAME))
@@ -325,7 +325,7 @@ fun P2pScreenRoute() {
     val pickFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        presenters.importPickedFiles(uris, pendingPickerContext)
+        if (uris.isNotEmpty()) presenters.importPickedFiles(uris, pendingPickerContext)
     }
 
     fun handleOutboundResult(result: P2pOutboundOrchestrationResult) {
@@ -414,6 +414,7 @@ fun P2pScreenRoute() {
             nowMs = nowMs,
             uxPreferences = uxPreferences,
             shareImportStatus = routeState.shareImportStatus,
+            sessionReady = routeState.uiState.sessionReady,
             directChatAvailablePeers = routeState.uiState.chatDirectAvailablePeers,
             resolvedTarget = routeState.routing.targets.resolvedTarget,
             sessionNetworkKey = routeState.sessionNetworkKey,
@@ -491,7 +492,9 @@ fun P2pScreenRoute() {
             },
             pickFiles = { attachmentContext ->
                 pendingPickerContext = attachmentContext
-                pickFileLauncher.launch(arrayOf("*/*"))
+                runCatching { pickFileLauncher.launch(arrayOf("*/*")) }.onFailure {
+                    pushFeedback(appString(R.string.external_picker_unavailable), true)
+                }
             }
         )
     )
@@ -661,8 +664,13 @@ fun P2pScreenRoute() {
         }
     ) { padding ->
         RenderP2pScreen(
-            state = routeState.uiState,
-            wiring = screenWiring,
+            state = routeState.uiState.copy(downloadsRequest = downloadsRequest),
+            wiring = protectDirectDraft(
+                screenWiring, routeState.routing.targets.chatDirectTargets, routeState.effectiveChatChannel,
+                directChatDraft.isNotEmpty() || shareImportState.attachments.draft(
+                    com.example.wifidrop.presentation.P2pAttachmentContext.DIRECT_CHAT
+                ).files.isNotEmpty()
+            ),
             snackbarHost = {
                 if (snackbarHostState.currentSnackbarData != null) {
                     SnackbarHost(hostState = snackbarHostState)

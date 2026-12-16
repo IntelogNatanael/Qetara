@@ -130,6 +130,13 @@ class P2pShareImportPresenter(
         IncomingShareBus.consume(sharePayload.eventId)
     }
 
+    fun removeSelectedFile(context: P2pAttachmentContext, item: P2pOutboundSelection) {
+        // Additions still in progress merge into the latest draft. Do not cancel other files.
+        updateDraft(context) { draft ->
+            draft.without(item) { count -> appQuantityString(R.plurals.pr_files_selected, count, count) }
+        }
+    }
+
     fun clearSelectedFiles(context: P2pAttachmentContext) {
         imports.getValue(context).replace()
         updateDraft(context) { P2pAttachmentDraft() }

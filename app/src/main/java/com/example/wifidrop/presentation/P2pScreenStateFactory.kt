@@ -42,7 +42,8 @@ data class P2pScreenSessionState(
     val tokenSyncStatus: String,
     val sessionReady: Boolean = false,
     val chatSessionReady: Boolean = false,
-    val sessionSyncing: Boolean = false
+    val sessionSyncing: Boolean = false,
+    val credentialDraft: SessionCredentialDraft? = null
 )
 
 data class P2pScreenDraftState(
@@ -76,7 +77,8 @@ data class P2pScreenStateInput(
     val favoriteSuggestion: P2pFavoriteSuggestionState,
     val uxPreferences: UxPreferences,
     val targets: P2pScreenTargetsState,
-    val vpnActive: Boolean = false
+    val vpnActive: Boolean = false,
+    val localLanAddresses: Set<String> = emptySet()
 )
 
 fun buildP2pScreenState(input: P2pScreenStateInput): P2pScreenState {
@@ -91,6 +93,7 @@ fun buildP2pScreenState(input: P2pScreenStateInput): P2pScreenState {
         lanScanStatus = localizePresentationStatus(input.lanScanStatus),
         lanScanning = input.lanScanning,
         vpnActive = input.vpnActive,
+        localLanAddresses = input.localLanAddresses,
         statusMessage = localizeRuntimeStatus(input.wifiState.statusMessage),
         quickHint = buildQuickHint(
             permissionGranted = input.permissionGranted,
@@ -188,7 +191,11 @@ fun buildP2pScreenState(input: P2pScreenStateInput): P2pScreenState {
         sessionReady = input.session.sessionReady,
         chatSessionReady = input.session.chatSessionReady,
         sessionEnabled = input.uxPreferences.sessionEnabled,
-        sessionSyncing = input.session.sessionSyncing
+        sessionSyncing = input.session.sessionSyncing,
+        credentialDraft = input.session.credentialDraft,
+        transferBusy = input.transferState.hasTransferInProgress,
+        hasPendingMessages = input.transferState.pendingMessageCount > 0,
+        receiverListening = input.transferState.receiverListening
     )
 }
 

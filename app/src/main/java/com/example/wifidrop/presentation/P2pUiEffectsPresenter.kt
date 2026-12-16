@@ -1,7 +1,5 @@
 package com.example.wifidrop.presentation
 
-import com.example.wifidrop.R
-import com.example.wifidrop.appString
 import com.example.wifidrop.localizeRuntimeStatus
 
 data class P2pTransientUiEffect(
@@ -10,22 +8,17 @@ data class P2pTransientUiEffect(
 )
 
 class P2pUiEffectsPresenter {
-    private var wasConnected: Boolean = false
+    private var wasReady: Boolean = false
     private var lastTokenSyncFeedback: String = ""
     private var lastShareFeedback: String = ""
     private var lastMessageFeedback: String = ""
 
-    fun onConnectionChanged(connectedNow: Boolean): P2pTransientUiEffect? {
-        val shouldAnnounce = connectedNow && !wasConnected
-        wasConnected = connectedNow
-        return if (shouldAnnounce) {
-            P2pTransientUiEffect(
-                feedback = P2pFeedbackMessage(appString(R.string.pr_network_connected)),
-                triggerSuccessHaptic = true
-            )
-        } else {
-            null
-        }
+    // LAN availability alone is not a peer connection. The session already has its own
+    // localized status, so do not add a second success message at every Wi-Fi change.
+    fun onSessionReadyChanged(ready: Boolean): P2pTransientUiEffect? {
+        val becameReady = ready && !wasReady
+        wasReady = ready
+        return if (becameReady) P2pTransientUiEffect(triggerSuccessHaptic = true) else null
     }
 
     fun relaySyncStatus(rawMessage: String): P2pFeedbackMessage? {

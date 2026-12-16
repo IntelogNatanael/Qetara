@@ -8,6 +8,7 @@ import com.example.wifidrop.presentation.P2pFeedbackMessage
 import com.example.wifidrop.presentation.P2pOutboundOrchestrationResult
 import com.example.wifidrop.presentation.P2pUndoFeedbackPlan
 import com.example.wifidrop.presentation.normalizeRequestedChatChannel
+import com.example.wifidrop.presentation.hasTransferInProgress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -80,12 +81,14 @@ data class P2pScreenEventWiring(
     val onCopyToken: () -> Unit,
     val onPasteToken: () -> Unit,
     val onSyncToken: () -> Unit,
-    val onConfirmManualSession: () -> Unit,
+    val onConfirmManualSession: () -> Boolean,
+    val onDiscardSessionChanges: () -> Unit,
     val onSyncFromPeerIp: (String) -> Unit,
     val onTargetIpChange: (String) -> Unit,
     val onUseSuggestedTarget: () -> Unit,
     val onPickFile: (P2pAttachmentContext) -> Unit,
     val onClearSelectedFiles: (P2pAttachmentContext) -> Unit,
+    val onRemoveSelectedFile: (P2pAttachmentContext, Int) -> Unit,
     val onAttachmentContextChange: (P2pAttachmentContext) -> Unit,
     val onSendFile: () -> Unit,
     val onRefreshReceived: () -> Unit,
@@ -277,10 +280,12 @@ fun buildP2pScreenEventWiring(
         onConfirmManualSession = {
             val feedback = sessionPresenter.confirmManualSession(connectionTarget, input.routeState.sessionNetworkKey)
             input.pushFeedback(feedback.message, feedback.isError)
+            !feedback.isError
         },
+        onDiscardSessionChanges = sessionPresenter::discardCredentialDraft,
         onSyncFromPeerIp = { peerIp ->
-            val normalized = peerIp.trim()
-            if (normalized.isBlank()) {
+            val normalized = canonicalPeerAddress(peerIp)
+            if (normalized == null || input.routeState.uiState.isLocalAddress(normalized)) {
                 sessionPresenter.markInvalidPeerIp()
             } else {
                 val peer = input.transferState.knownPeers.firstOrNull { it.ip == normalized }
@@ -298,10 +303,16 @@ fun buildP2pScreenEventWiring(
             }
         },
         onTargetIpChange = { value ->
-            val target = value.trim()
-            input.setTargetIpInput(target)
-            if (input.uxPreferences.activeConnectionMode == ConnectionMode.LAN) {
-                input.setChatDirectLanTargetIp(target.takeIf { it.isNotBlank() })
+            val target = if (value.isBlank()) "" else canonicalPeerAddress(value)
+            when {
+                target == null -> input.pushFeedback(appString(R.string.conn_invalid_ip_hint), true)
+                input.routeState.uiState.isLocalAddress(target) -> input.pushFeedback(appString(R.string.session_own_address), true)
+                else -> {
+                    input.setTargetIpInput(target)
+                    if (input.uxPreferences.activeConnectionMode == ConnectionMode.LAN) {
+                        input.setChatDirectLanTargetIp(target.takeIf { it.isNotBlank() })
+                    }
+                }
             }
         },
         onUseSuggestedTarget = {
@@ -311,6 +322,11 @@ fun buildP2pScreenEventWiring(
         },
         onPickFile = input.pickFiles,
         onClearSelectedFiles = shareImportPresenter::clearSelectedFiles,
+        onRemoveSelectedFile = { context, index ->
+            if (context == input.routeState.uiState.attachmentContext) {
+                input.routeState.selectedFiles.getOrNull(index)?.let { shareImportPresenter.removeSelectedFile(context, it) }
+            }
+        },
         onAttachmentContextChange = shareImportPresenter::selectContext,
         onSendFile = {
             input.handleOutboundResult(
@@ -318,7 +334,12 @@ fun buildP2pScreenEventWiring(
             )
         },
         onRefreshReceived = input.refreshReceivedFiles,
-        onShareReceivedFile = { file -> FileShareUtils.shareFile(input.context, file) },
+        onShareReceivedFile = { file ->
+            runCatching { FileShareUtils.shareFile(input.context, file) }.onFailure {
+                input.pushFeedback(appString(if (it is java.io.FileNotFoundException) R.string.download_copy_source_unavailable
+                    else R.string.external_share_unavailable), true)
+            }
+        },
         onPauseTransfers = { backend.pauseTransfers() },
         onResumeTransfers = { backend.resumeTransfers() },
         onCancelActiveTransfer = { backend.cancelActiveTransfer() },
@@ -376,7 +397,11 @@ fun buildP2pScreenEventWiring(
         onAutoDownloadChannelFilesChange = { enabled ->
             input.persistUxPreferences(input.uxPreferences.copy(autoDownloadChannelFiles = enabled))
         },
-        onChatDraftChange = input.setChatDraft,
+        onChatDraftChange = { edited ->
+            applyChatEdit(edited, input.setChatDraft) {
+                input.pushFeedback(appString(R.string.msg_edit_too_long), true)
+            }
+        },
         onSelectChatDirectPeer = { ip ->
             if (input.uxPreferences.activeConnectionMode == ConnectionMode.WIFI_DIRECT) {
                 val normalized = ip.trim()
@@ -472,7 +497,11 @@ fun buildP2pScreenEventWiring(
         onSkipSuggestedFavorite = { peerId ->
             input.pushFeedbackMessage(peerActionsPresenter.skipSuggestedFavorite(peerId))
         },
-        onOpenDownloads = { backend.openDownloads() },
+        onOpenDownloads = {
+            runCatching { backend.openDownloads() }.onFailure {
+                input.pushFeedback(appString(R.string.external_downloads_unavailable), true)
+            }
+        },
         onTrustPeer = { req -> input.pushFeedbackMessage(trustPresenter.trustPeer(req)) },
         onApproveCredentialShare = { req ->
             input.pushFeedbackMessage(trustPresenter.approveCredentialShare(req))
@@ -480,12 +509,28 @@ fun buildP2pScreenEventWiring(
         onRejectCredentialShare = { req ->
             input.pushFeedbackMessage(trustPresenter.rejectCredentialShare(req))
         },
-        onOpenHistoryItem = { item -> ExternalOpenUtils.openRoute(input.appContext, item.route) }
+        onOpenHistoryItem = { item ->
+            runCatching { ExternalOpenUtils.openRoute(input.appContext, item.route) }.onFailure {
+                input.pushFeedback(appString(if (it is java.io.FileNotFoundException) R.string.external_file_missing
+                    else R.string.msg_open_failed_hint), true)
+            }
+        }
     )
     fun sessionAllowed(): Boolean {
         val enabled = UxPreferencesStore.load(input.appContext).sessionEnabled
         if (!enabled) input.pushFeedback(appString(R.string.pr_enable_session_hint), true)
         return enabled
+    }
+    fun canReplaceSession(preservesDraft: Boolean = false): Boolean {
+        if (!sessionAllowed()) return false
+        val reason = when {
+            backend.transferState.value.hasTransferInProgress -> R.string.session_wait_transfer
+            !preservesDraft && sessionPresenter.state.value.credentialDraft != null -> R.string.session_review_changes
+            sessionPresenter.state.value.syncing -> R.string.pr_sync_busy
+            else -> return true
+        }
+        input.pushFeedback(appString(reason), true)
+        return false
     }
     fun guardAction(action: () -> Unit): () -> Unit = { if (sessionAllowed()) action() }
     fun <T> guardValueAction(action: (T) -> Unit): (T) -> Unit = { value -> if (sessionAllowed()) action(value) }
@@ -495,9 +540,11 @@ fun buildP2pScreenEventWiring(
         onScanLanPeers = guardAction(wiring.onScanLanPeers),
         onRefreshState = guardAction(wiring.onRefreshState),
         onConnectToPeer = guardValueAction(wiring.onConnectToPeer),
-        onSyncToken = guardAction(wiring.onSyncToken),
-        onConfirmManualSession = guardAction(wiring.onConfirmManualSession),
-        onSyncFromPeerIp = guardValueAction(wiring.onSyncFromPeerIp),
+        onRenewSession = { if (canReplaceSession(preservesDraft = true)) wiring.onRenewSession() },
+        onSyncToken = { if (canReplaceSession()) wiring.onSyncToken() },
+        onConfirmManualSession = { sessionAllowed() && wiring.onConfirmManualSession() },
+        onSyncFromPeerIp = { if (canReplaceSession()) wiring.onSyncFromPeerIp(it) },
+        onTargetIpChange = { if (canReplaceSession()) wiring.onTargetIpChange(it) },
         onSendFile = guardAction(wiring.onSendFile),
         onSendToLastTarget = guardAction(wiring.onSendToLastTarget),
         onResumeTransfers = guardAction(wiring.onResumeTransfers),
@@ -548,11 +595,13 @@ fun RenderP2pScreen(
         onPasteToken = wiring.onPasteToken,
         onSyncToken = wiring.onSyncToken,
         onConfirmManualSession = wiring.onConfirmManualSession,
+        onDiscardSessionChanges = wiring.onDiscardSessionChanges,
         onSyncFromPeerIp = wiring.onSyncFromPeerIp,
         onTargetIpChange = wiring.onTargetIpChange,
         onUseSuggestedTarget = wiring.onUseSuggestedTarget,
         onPickFile = wiring.onPickFile,
         onClearSelectedFiles = wiring.onClearSelectedFiles,
+        onRemoveSelectedFile = wiring.onRemoveSelectedFile,
         onAttachmentContextChange = wiring.onAttachmentContextChange,
         onSendFile = wiring.onSendFile,
         onRefreshReceived = wiring.onRefreshReceived,

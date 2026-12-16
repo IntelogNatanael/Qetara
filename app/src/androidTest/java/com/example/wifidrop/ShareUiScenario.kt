@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -42,6 +43,7 @@ internal class ShareUiScenario(
     private var nameCharacterBounds = emptyMap<String, List<RectF>>()
     private var actionCharacterBounds = emptyMap<String, List<RectF>>()
     private var sendActions = 0
+    private var shownNames: List<String> = emptyList()
     private var originalActivityConfiguration: Configuration? = null
 
     fun run() {
@@ -94,6 +96,24 @@ internal class ShareUiScenario(
                     checks += "share_${count}_files_${scale}x_review_full_names_glyphs_done_and_send_reachable"
                 }
             }
+            val originals = listOf("Uno.pdf", "Dos.pdf", "Uno.pdf")
+            render(host, 1f, originals)
+            val review = appQuantityString(R.plurals.shell_review_files, 3, 3)
+            ui.scrollUntilTextFullyVisible(review, viewport, actionCharacterBounds.getValue(review))
+            val sentBeforeRemoval = sendActions
+            ui.click(review)
+            fun removeLabel(position: Int, name: String) = appString(R.string.prepared_remove_one, position, name)
+            ui.click(removeLabel(2, "Dos.pdf"))
+            ui.visible(removeLabel(1, "Uno.pdf"))
+            ui.visible(removeLabel(2, "Uno.pdf"))
+            check(ui.matching("Dos.pdf") == null && ui.matching(removeLabel(3, "Uno.pdf")) == null)
+            ui.capture(host, directory, "remove-middle-preserves-both-duplicates")
+            ui.click(removeLabel(1, "Uno.pdf"))
+            ui.await("only the last attachment remains") { ui.matching(removeLabel(2, "Uno.pdf")) == null }
+            ui.click(removeLabel(1, "Uno.pdf"))
+            ui.await("last removal closes review") { ui.matching(appString(R.string.shell_prepared_files)) == null }
+            check(shownNames.isEmpty() && sendActions == sentBeforeRemoval)
+            checks += "share_remove_middle_and_each_duplicate_by_position_no_dispatch"
             result.putString("result", "PASS")
         } catch (failure: Throwable) {
             result.putString("result", "FAIL")
@@ -138,6 +158,7 @@ internal class ShareUiScenario(
     }
 
     private fun render(activity: FlashActivity, scale: Float, names: List<String>) {
+        val selection = mutableStateOf(names)
         val state = MobileMessagesUiScenario.chatFixture(connected = true).copy(
             authToken = "QETARAQA", sessionPin = "123456", targetIp = "192.0.2.20",
             resolvedTargetIp = "192.0.2.20", resolvedTargetLabel = "Equipo QA",
@@ -182,11 +203,16 @@ internal class ShareUiScenario(
                                 RectF(it.left, it.top, it.right, it.bottom)
                             } }
                         }
-                        SideEffect { nameCharacterBounds = nameMetrics; actionCharacterBounds = actionMetrics }
+                        val displayed = selection.value
+                        SideEffect {
+                            nameCharacterBounds = nameMetrics
+                            actionCharacterBounds = actionMetrics
+                            shownNames = displayed
+                        }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                             key(scale, names) {
                                 P2pScreen(
-                                    screenState = state,
+                                    screenState = state.copy(selectedFileNames = displayed, selectedFilesCount = displayed.size),
                                     onRequestPermission = {}, onOpenWifiSettings = {}, onFontScaleChange = {},
                                     onCompactModeChange = {}, onVibrateOnConnectChange = {}, onVibrateOnErrorChange = {},
                                     onSilentSuccessFeedbackChange = {}, initialFocusStage = FocusStage.SEND,
@@ -196,9 +222,12 @@ internal class ShareUiScenario(
                                     onDisconnect = {}, onRefreshState = {}, onCancelConnect = {}, onConnectToPeer = {},
                                     onTokenChange = {}, onPinChange = {}, onGenerateToken = {}, onGeneratePin = {},
                                     onRenewSession = {}, onSetSessionEnabled = {}, onCopyToken = {}, onPasteToken = {},
-                                    onSyncToken = {}, onConfirmManualSession = {}, onSyncFromPeerIp = {},
+                                    onSyncToken = {}, onConfirmManualSession = { true }, onDiscardSessionChanges = {}, onSyncFromPeerIp = {},
                                     onTargetIpChange = {}, onUseSuggestedTarget = {}, onPickFile = {},
-                                    onClearSelectedFiles = {}, onAttachmentContextChange = {}, onSendFile = { sendActions++ },
+                                    onClearSelectedFiles = {}, onRemoveSelectedFile = { context, index ->
+                                        check(context == P2pAttachmentContext.FILES)
+                                        selection.value = selection.value.filterIndexed { position, _ -> position != index }
+                                    }, onAttachmentContextChange = {}, onSendFile = { sendActions++ },
                                     onRefreshReceived = {}, onShareReceivedFile = {}, onPauseTransfers = {},
                                     onResumeTransfers = {}, onCancelActiveTransfer = {}, onSendToLastTarget = {},
                                     onSetPeerFavorite = { _, _ -> }, onSetPeerAlias = { _, _ -> }, onForgetPeer = {},
@@ -227,7 +256,7 @@ internal class ShareUiScenario(
         }
         instrumentation.waitForIdleSync()
         ui.await("Compartir viewport and real font metrics") {
-            !viewport.isEmpty && nameCharacterBounds.size == names.size && actionCharacterBounds.size == 3
+            !viewport.isEmpty && nameCharacterBounds.keys == names.toSet() && actionCharacterBounds.size == 3
         }
     }
 

@@ -153,7 +153,7 @@ internal class MobileUiScenarioSupport(private val instrumentation: Instrumentat
         assertFullyVisibleText(text, viewport, referenceCharacterBounds)
     }
 
-    fun click(node: AccessibilityNodeInfo) {
+    fun enabledClickTarget(node: AccessibilityNodeInfo): AccessibilityNodeInfo {
         var clickable: AccessibilityNodeInfo? = null
         // Parents may still contain a disabled snapshot after the label has refreshed.
         // Refresh the entire ancestry, then dispatch exactly one click after it is ready.
@@ -171,7 +171,11 @@ internal class MobileUiScenarioSupport(private val instrumentation: Instrumentat
                 action.id == AccessibilityNodeInfo.ACTION_CLICK
             } } == true
         }
-        check(clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
+        return checkNotNull(clickable)
+    }
+
+    fun click(node: AccessibilityNodeInfo) {
+        check(enabledClickTarget(node).performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             "No enabled click action for ${node.text ?: node.contentDescription}"
         }
         instrumentation.waitForIdleSync()

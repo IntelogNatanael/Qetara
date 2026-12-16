@@ -72,7 +72,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -148,12 +150,14 @@ fun P2pScreen(
     onCopyToken: () -> Unit,
     onPasteToken: () -> Unit,
     onSyncToken: () -> Unit,
-    onConfirmManualSession: () -> Unit,
+    onConfirmManualSession: () -> Boolean,
+    onDiscardSessionChanges: () -> Unit,
     onSyncFromPeerIp: (String) -> Unit,
     onTargetIpChange: (String) -> Unit,
     onUseSuggestedTarget: () -> Unit,
     onPickFile: (com.example.wifidrop.presentation.P2pAttachmentContext) -> Unit,
     onClearSelectedFiles: (com.example.wifidrop.presentation.P2pAttachmentContext) -> Unit,
+    onRemoveSelectedFile: (com.example.wifidrop.presentation.P2pAttachmentContext, Int) -> Unit,
     onAttachmentContextChange: (com.example.wifidrop.presentation.P2pAttachmentContext) -> Unit,
     onSendFile: () -> Unit,
     onRefreshReceived: () -> Unit,
@@ -226,6 +230,7 @@ fun P2pScreen(
     var downloadsInitialSection by rememberSaveable { mutableStateOf(DownloadLibrarySection.FILES) }
     var dismissedSupportCardKey by rememberSaveable { mutableStateOf<String?>(null) }
     var lastHandledShareEventId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var openedDownloadsRequest by rememberSaveable { mutableLongStateOf(0L) }
     val focusEnabled = focusStage != FocusStage.OFF
     val selectedTab = when (focusStage) {
         FocusStage.CONNECT -> P2pMainTab.CONNECTION
@@ -248,6 +253,15 @@ fun P2pScreen(
     LaunchedEffect(selectionContext) { onAttachmentContextChange(selectionContext) }
     val contentScroll = rememberScrollState()
     var showAdvancedTargetOptions by rememberSaveable { mutableStateOf(false) }
+    // Editing must never retarget a send or start automatic sync for a partial IPv4 address.
+    var addressEdit by rememberSaveable(state.targetIp, state.activeConnectionMode, state.lanLocalIp,
+        state.connectionViewMode) { mutableStateOf<String?>(null) }
+    val addressPending = state.connectionViewMode == ConnectionViewMode.ADVANCED && addressEdit != null
+    fun chooseAddress(ip: String) {
+        if (!state.canChoosePeer) return
+        onTargetIpChange(ip)
+        addressEdit = null
+    }
     var showQueueDetails by rememberSaveable { mutableStateOf(false) }
     var aliasEditorPeerId by rememberSaveable { mutableStateOf<String?>(null) }
     var aliasEditorValue by rememberSaveable { mutableStateOf("") }
@@ -255,7 +269,16 @@ fun P2pScreen(
     var previousConnectionReady by rememberSaveable { mutableStateOf(false) }
     var securityExpanded by rememberSaveable { mutableStateOf(false) }
     var showSendActivityDetails by rememberSaveable { mutableStateOf(false) }
-    var showSelectedFilesReview by rememberSaveable { mutableStateOf(false) }
+    var showSelectedFilesReview by rememberSaveable(selectionContext) { mutableStateOf(false) }
+    var confirmClose by remember(state.sessionEnabled) { mutableStateOf(false) }
+    val sessionHeadline = stringResource(when {
+        !state.sessionEnabled -> R.string.shell_session_closed
+        state.sessionExpired -> R.string.shell_session_expired
+        state.receiverListening && (state.connection?.groupFormed == true ||
+            (state.activeConnectionMode == ConnectionMode.LAN && state.lanConnected)) -> R.string.session_receiver_listening
+        state.receiverListening && state.lanConnected -> R.string.session_wifi_listening
+        else -> R.string.session_local_open
+    })
     var sessionDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     var trustExpanded by rememberSaveable { mutableStateOf(false) }
     var showUxPreferences by rememberSaveable { mutableStateOf(false) }
@@ -286,6 +309,15 @@ fun P2pScreen(
         if (com.example.wifidrop.presentation.shouldNavigateToIncomingShare(screenState.incomingShareEventId, lastHandledShareEventId)) {
             lastHandledShareEventId = screenState.incomingShareEventId
             selectedTabIndex = allTabs.indexOf(P2pMainTab.SEND)
+            applyFocusStage(FocusStage.OFF)
+        }
+    }
+    LaunchedEffect(screenState.downloadsRequest) {
+        // Consume the explicit action once. Rotation or a later share must not steal the active tab.
+        if (screenState.downloadsRequest > openedDownloadsRequest) {
+            openedDownloadsRequest = screenState.downloadsRequest
+            downloadsInitialSection = DownloadLibrarySection.FILES
+            selectedTabIndex = allTabs.indexOf(P2pMainTab.HISTORY)
             applyFocusStage(FocusStage.OFF)
         }
     }
@@ -434,7 +466,10 @@ fun P2pScreen(
 
             P2pExperienceCommand.SEND_NOW -> {
                 selectedTabIndex = allTabs.indexOf(P2pMainTab.SEND)
-                onSendFile()
+                if (addressPending) {
+                    showAdvancedTargetOptions = true
+                    applyFocusStage(FocusStage.SEND)
+                } else onSendFile()
             }
 
             P2pExperienceCommand.CONTINUE_FLOW -> openNextStage()
@@ -819,21 +854,27 @@ fun P2pScreen(
                     dismissButton = { TextButton(onClick = { pendingForgetPeerId = null }) { Text(stringResource(R.string.shell_cancel)) } }
                 )
             }
-            if (showSelectedFilesReview) {
+            if (confirmClose && state.sessionEnabled) {
                 AlertDialog(
-                    onDismissRequest = { showSelectedFilesReview = false },
-                    title = { Text(stringResource(R.string.shell_prepared_files)) },
-                    text = {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(state.selectedFileNames) { name ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Text(name, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
+                    onDismissRequest = { confirmClose = false },
+                    title = { Text(stringResource(R.string.session_close_question)) },
+                    text = { Text(stringResource(R.string.session_close_warning)) },
+                    confirmButton = {
+                        TextButton(onClick = { confirmClose = false; onSetSessionEnabled(false) }) {
+                            Text(stringResource(R.string.shell_close_session), color = MaterialTheme.colorScheme.error)
                         }
                     },
-                    confirmButton = { TextButton(onClick = { showSelectedFilesReview = false }) { Text(stringResource(R.string.shell_done)) } }
+                    dismissButton = { TextButton(onClick = { confirmClose = false }) { Text(stringResource(R.string.shell_cancel)) } }
+                )
+            }
+            if (showSelectedFilesReview && state.selectedFileNames.isNotEmpty()) {
+                PreparedFilesDialog(
+                    names = state.selectedFileNames,
+                    onRemove = { index ->
+                        onRemoveSelectedFile(selectionContext, index)
+                        if (state.selectedFileNames.size == 1) showSelectedFilesReview = false
+                    },
+                    onDismiss = { showSelectedFilesReview = false }
                 )
             }
             if (showUxPreferences) {
@@ -1262,8 +1303,8 @@ fun P2pScreen(
             }
 
 
-            if ((selectedTab == P2pMainTab.CONNECTION || !state.sessionEnabled) &&
-                !(keyboardVisible && (selectedTab == P2pMainTab.MESSAGES || selectedTab == P2pMainTab.CHANNEL))) {
+            if ((selectedTab == P2pMainTab.CONNECTION || (!state.sessionEnabled && selectedTab != P2pMainTab.HISTORY)) &&
+                !(keyboardVisible && (selectedTab == P2pMainTab.CONNECTION || selectedTab == P2pMainTab.MESSAGES || selectedTab == P2pMainTab.CHANNEL))) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -1273,16 +1314,20 @@ fun P2pScreen(
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                if (state.sessionEnabled) stringResource(R.string.shell_session_active) else stringResource(R.string.shell_session_closed),
+                                sessionHeadline,
                                 modifier = Modifier.align(Alignment.CenterVertically),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            TextButton(onClick = { onSetSessionEnabled(!state.sessionEnabled) }) {
+                            TextButton(onClick = {
+                                if (state.sessionEnabled && (state.transferBusy || state.hasPendingMessages)) {
+                                    confirmClose = true
+                                } else onSetSessionEnabled(!state.sessionEnabled)
+                            }) {
                                 Text(if (state.sessionEnabled) stringResource(R.string.shell_close_session) else stringResource(R.string.shell_activate_session))
                             }
                         }
-                        Text(
+                        if (!state.sessionEnabled || state.transferBusy || state.hasPendingMessages) Text(
                             if (state.sessionEnabled) stringResource(R.string.shell_close_stops_transfers)
                             else stringResource(R.string.shell_activate_session_help),
                             style = MaterialTheme.typography.bodySmall
@@ -1328,8 +1373,7 @@ fun P2pScreen(
             }
 
             if (!keyboardVisible && activeSupportCard != null &&
-                selectedTab != P2pMainTab.MESSAGES && selectedTab != P2pMainTab.CHANNEL &&
-                (selectedTab != P2pMainTab.SEND || activeSupportCard.isError)) {
+                (selectedTab == P2pMainTab.CONNECTION || (selectedTab == P2pMainTab.SEND && activeSupportCard.isError))) {
                 val currentSupportCardKey = supportCardKey.orEmpty()
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -1441,6 +1485,7 @@ fun P2pScreen(
                     onDownloadChannelFileOffer = onDownloadChannelFileOffer,
                     onPickFile = pickFilesForContext,
                     onClearSelectedFiles = clearFilesForContext,
+                    onReviewSelectedFiles = { showSelectedFilesReview = true },
                     onSendMessage = onSendMessage,
                     onRetryMessage = onRetryMessage,
                     onCancelQueuedMessage = onCancelQueuedMessage,
@@ -1671,6 +1716,7 @@ fun P2pScreen(
                     onUsePeer = onSyncFromPeerIp,
                     onSyncSession = onSyncToken,
                     onConfirmManualSession = onConfirmManualSession,
+                    onDiscardSessionChanges = onDiscardSessionChanges,
                     onRenewSession = onRenewSession,
                     onTokenChange = onTokenChange,
                     onPinChange = onPinChange,
@@ -1693,6 +1739,13 @@ fun P2pScreen(
             }
 
             if (selectedTab == P2pMainTab.CONNECTION && connectionViewMode == ConnectionViewMode.ADVANCED) {
+                if (state.sessionEnabled && isDirectActionFailure(state.statusMessage)) {
+                    DirectActionFailure(state.statusMessage)
+                }
+                if (state.sessionEnabled && state.lanConnected && !state.lanScanning && state.lanScanStatus.isNotBlank()) {
+                    Text(state.lanScanStatus, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
                 if (!state.favoriteSuggestionPeerId.isNullOrBlank() && !state.favoriteSuggestionLabel.isNullOrBlank()) {
                     ElevatedCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -1976,7 +2029,7 @@ fun P2pScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    if (state.sessionEnabled) stringResource(R.string.shell_session_active) else stringResource(R.string.shell_session_closed),
+                                    sessionHeadline,
                                     fontWeight = FontWeight.SemiBold,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
@@ -2107,6 +2160,7 @@ fun P2pScreen(
                                         ) {
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.shell_renew_thirty_minutes)) },
+                                                enabled = !state.sessionSyncing && !state.transferBusy,
                                                 onClick = {
                                                     securityMoreExpanded = false
                                                     onRenewSession()
@@ -2114,6 +2168,7 @@ fun P2pScreen(
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.shell_copy_token)) },
+                                                enabled = state.sessionFields.token.isNotEmpty(),
                                                 onClick = {
                                                     securityMoreExpanded = false
                                                     onCopyToken()
@@ -2121,22 +2176,28 @@ fun P2pScreen(
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.shell_paste_token)) },
+                                                enabled = state.canChangeSession,
                                                 onClick = {
                                                     securityMoreExpanded = false
+                                                    sessionDetailsExpanded = true
                                                     onPasteToken()
                                                 }
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.shell_new_token)) },
+                                                enabled = state.canChangeSession,
                                                 onClick = {
                                                     securityMoreExpanded = false
+                                                    sessionDetailsExpanded = true
                                                     onGenerateToken()
                                                 }
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.shell_new_pin)) },
+                                                enabled = state.canChangeSession,
                                                 onClick = {
                                                     securityMoreExpanded = false
+                                                    sessionDetailsExpanded = true
                                                     onGeneratePin()
                                                 }
                                             )
@@ -2145,27 +2206,14 @@ fun P2pScreen(
                                 }
 
                                 if (sessionDetailsExpanded) {
-                                    Text(
-                                        stringResource(R.string.shell_manual_session_help),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    OutlinedTextField(
-                                        value = state.authToken,
-                                        onValueChange = onTokenChange,
-                                        singleLine = true,
-                                        label = { Text(stringResource(R.string.shell_session_code)) },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
-                                    P2pSessionPinField(state = state, onValueChange = onPinChange, modifier = Modifier.fillMaxWidth())
-                                    Button(
-                                        onClick = onConfirmManualSession,
-                                        enabled = !state.sessionExpired &&
-                                            !state.sessionSyncing &&
-                                            FileTransfer.isValidToken(state.authToken) && TransferSecurity.isValidPin(state.sessionPin) &&
-                                            (if (state.activeConnectionMode == ConnectionMode.WIFI_DIRECT) !state.directTargetIp.isNullOrBlank() else !state.resolvedTargetIp.isNullOrBlank())
-                                    ) { Text(stringResource(R.string.shell_use_this_session)) }
+                                    val target = if (state.activeConnectionMode == ConnectionMode.WIFI_DIRECT)
+                                        state.directTargetIp else state.resolvedTargetIp
+                                    SessionFieldEditor(
+                                        state, !target.isNullOrBlank(), onTokenChange, onPinChange,
+                                        onCopyToken, onPasteToken, onDiscardSessionChanges
+                                    ) {
+                                        if (onConfirmManualSession()) sessionDetailsExpanded = false
+                                    }
 
                                 }
                             }
@@ -2665,9 +2713,9 @@ fun P2pScreen(
                         }
                         val showDestinationChooser = when {
                             connectionViewMode != ConnectionViewMode.ADVANCED -> false
-                            else -> showAdvancedTargetOptions || !hasResolvedRoute
+                            else -> showAdvancedTargetOptions || !hasResolvedRoute || addressPending
                         }
-                        val canUseLastDestination = state.sessionReady && state.lastSendTargetIp == resolved && state.lastSendTargetIp != null &&
+                        val canUseLastDestination = !addressPending && state.sessionReady && state.lastSendTargetIp == resolved && state.lastSendTargetIp != null &&
                             state.selectedFilesCount > 0 &&
                             !state.sessionExpired
                         val showSendMore = state.selectedFilesCount > 0
@@ -2677,6 +2725,7 @@ fun P2pScreen(
                         }
                         val sendDisabledReason = when {
                             state.selectedFilesCount <= 0 -> null
+                            addressPending -> stringResource(R.string.session_address_pending)
                             state.sessionExpired -> stringResource(R.string.shell_expired_renew_before_send)
                             !hasResolvedRoute -> stringResource(R.string.shell_connect_to_send_selection_kept)
                             !state.sessionReady -> stringResource(R.string.shell_confirm_receiver_session)
@@ -2745,7 +2794,7 @@ fun P2pScreen(
                                     applyFocusStage(FocusStage.OFF)
                                 }
                             ) { Text(if (hasResolvedRoute) stringResource(R.string.shell_change_device) else stringResource(R.string.shell_connect_device)) }
-                            if (connectionViewMode == ConnectionViewMode.ADVANCED) {
+                            if (connectionViewMode == ConnectionViewMode.ADVANCED && hasResolvedRoute && !addressPending) {
                                 TextButton(onClick = { showAdvancedTargetOptions = !showAdvancedTargetOptions }) {
                                     Text(if (showDestinationChooser) stringResource(R.string.shell_hide_addresses) else stringResource(R.string.shell_choose_by_ip))
                                 }
@@ -2756,7 +2805,7 @@ fun P2pScreen(
                             val favoriteDestinations = state.favoritePeers
                                 .mapNotNull { peer ->
                                     val ip = peer.lastKnownIp?.trim().orEmpty()
-                                    if (ip.isBlank()) null else TrustedPeerStore.displayName(peer) to ip
+                                    if (!isValidManualConnectionAddress(ip) || state.isLocalAddress(ip)) null else TrustedPeerStore.displayName(peer) to ip
                                 }
                                 .distinctBy { it.second }
                                 .take(4)
@@ -2768,7 +2817,7 @@ fun P2pScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     favoriteDestinations.forEach { (label, ip) ->
-                                        OutlinedButton(onClick = { onTargetIpChange(ip) }) {
+                                        OutlinedButton(onClick = { chooseAddress(ip) }, enabled = state.canChoosePeer) {
                                             Text(stringResource(R.string.shell_device_with_ip, (label).toString(), (ip).toString()))
                                         }
                                     }
@@ -2787,19 +2836,16 @@ fun P2pScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     quickPeers.forEach { kp ->
-                                        OutlinedButton(onClick = { onTargetIpChange(kp.ip) }) {
+                                        OutlinedButton(onClick = { chooseAddress(kp.ip) }, enabled = state.canChoosePeer) {
                                             Text(stringResource(R.string.shell_known_device_with_ip, (kp.label).toString(), (kp.ip).toString()))
                                         }
                                     }
                                 }
                             }
 
-                            OutlinedTextField(
-                                value = state.targetIp,
-                                onValueChange = onTargetIpChange,
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.shell_destination_ip)) },
-                                modifier = Modifier.fillMaxWidth()
+                            AdvancedDestinationEditor(
+                                state = state, edit = addressEdit,
+                                onEdit = { addressEdit = it }, onApply = ::chooseAddress
                             )
                         }
 
@@ -3075,40 +3121,39 @@ fun P2pScreen(
 
             snackbarHost()
 
-            if (!keyboardVisible || (selectedTab != P2pMainTab.MESSAGES && selectedTab != P2pMainTab.CHANNEL)) {
-            QetaraBottomNavigation(
-                tabs = allTabs,
-                selectedTabIndex = selectedTabIndex,
-                statusLabel = if (focusEnabled) {
-                    stringResource(R.string.shell_focus_stage, (focusStage.title).toString())
-                } else {
-                    connectionLabel
-                },
-                onTabSelected = { index, tab ->
-                    selectedTabIndex = index
-                    if (tab != P2pMainTab.SEND) {
-                        showQueueDetails = false
-                    }
-                    when (tab) {
-                        P2pMainTab.MESSAGES -> {
-                            if (state.chatChannel != ChatChannel.DIRECT) {
-                                onChatChannelChange(ChatChannel.DIRECT)
-                            }
+            if (!keyboardVisible) {
+                QetaraBottomNavigation(
+                    tabs = allTabs,
+                    selectedTabIndex = selectedTabIndex,
+                    statusLabel = if (focusEnabled) {
+                        stringResource(R.string.shell_focus_stage, (focusStage.title).toString())
+                    } else {
+                        connectionLabel
+                    },
+                    onTabSelected = { index, tab ->
+                        selectedTabIndex = index
+                        if (tab != P2pMainTab.SEND) {
+                            showQueueDetails = false
                         }
-                        P2pMainTab.CHANNEL -> {
-                            if (state.chatChannel != ChatChannel.GLOBAL) {
-                                onChatChannelChange(ChatChannel.GLOBAL)
+                        when (tab) {
+                            P2pMainTab.MESSAGES -> {
+                                if (state.chatChannel != ChatChannel.DIRECT) {
+                                    onChatChannelChange(ChatChannel.DIRECT)
+                                }
                             }
+                            P2pMainTab.CHANNEL -> {
+                                if (state.chatChannel != ChatChannel.GLOBAL) {
+                                    onChatChannelChange(ChatChannel.GLOBAL)
+                                }
+                            }
+                            else -> Unit
                         }
-                        else -> Unit
-                    }
-                    applyFocusStage(FocusStage.OFF)
-                },
-                tabLabel = ::tabLabel,
-                tabIcon = ::tabIcon,
-                modifier = Modifier.fillMaxWidth()
-            )
-
+                        applyFocusStage(FocusStage.OFF)
+                    },
+                    tabLabel = ::tabLabel,
+                    tabIcon = ::tabIcon,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             if (!aliasEditorPeerId.isNullOrBlank()) {

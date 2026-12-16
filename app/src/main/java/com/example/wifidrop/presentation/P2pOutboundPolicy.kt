@@ -1,6 +1,7 @@
 package com.example.wifidrop.presentation
 
 import com.example.wifidrop.R
+import com.example.wifidrop.limitedChatText
 import com.example.wifidrop.appString
 import com.example.wifidrop.appQuantityString
 
@@ -247,5 +248,5 @@ internal fun validateAuthenticatedSession(
 }
 
 private fun sanitizeOutgoingMessage(raw: String): String {
-    return raw.trim().take(2_000)
+    return raw.trim().limitedChatText()
 }

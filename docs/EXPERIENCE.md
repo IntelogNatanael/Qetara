@@ -24,6 +24,10 @@ La interfaz mantiene utilidad en pantallas pequeñas, con teclado abierto y text
 
 Las decisiones importantes se explican en el código o la documentación. Los colaboradores deben poder compilar, reproducir un fallo y comprobar una corrección. La calidad se demuestra con resultados registrados y limitaciones explícitas.
 
-## Referencia visual de esta evolución
+## Referencia visual actual
+
+El [archivo de Figma de dev-UNSA](https://www.figma.com/design/KRV4r4m1p1fSOFZOHOMV0B) y sus [referencias verificadas](../design/figma/unsa-2026-10-05/README.md) orientan las decisiones de diseño. La [revisión de diciembre](EXPERIENCE-2026-12-16.md) muestra capturas de los recorridos probados. El símbolo clásico mantiene su proporción, con fondo marfil y trazo azul marino. Cada persona conserva su elección de apariencia.
+
+## Referencia histórica de Penpot
 
 Se conservaron la marca Qetara y su paleta tinta/crema. El proyecto contiene referencias de Penpot; su conector no estuvo disponible durante esta sesión, por lo que no se afirma haber actualizado un archivo maestro de diseño. La revisión se realiza sobre las aplicaciones compiladas.

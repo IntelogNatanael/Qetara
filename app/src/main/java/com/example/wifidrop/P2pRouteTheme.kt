@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 
 private val QetaraInter = FontFamily(
@@ -65,10 +66,10 @@ private val QetaraTypography = Typography(
 )
 
 @Composable
-fun QetaraAppShell() {
+fun QetaraAppShell(downloadsRequest: Long = 0L) {
     QetaraTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            P2pScreenRoute()
+            P2pScreenRoute(downloadsRequest)
         }
     }
 }
@@ -86,7 +87,7 @@ internal fun QetaraTheme(content: @Composable () -> Unit) {
     val view = LocalView.current
     SideEffect {
         view.context.findActivity()?.window?.let { window ->
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colors.background.toArgb()))
+            window.setBackgroundDrawable(colors.background.toArgb().toDrawable())
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark

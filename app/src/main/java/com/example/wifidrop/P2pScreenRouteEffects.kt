@@ -29,6 +29,7 @@ data class P2pScreenRouteEffectsInput(
     val lanConnected: Boolean,
     val sessionState: com.example.wifidrop.presentation.P2pSessionState,
     val sessionExpired: Boolean,
+    val sessionReady: Boolean,
     val latestLanDeviceLabel: String,
     val latestTargetIpInput: String,
     val latestSessionDeviceLabel: String,
@@ -120,9 +121,8 @@ fun BindP2pScreenRouteEffects(
         }
     }
 
-    LaunchedEffect(input.wifiState.connection?.groupFormed, input.lanConnected) {
-        val connectedNow = input.wifiState.connection?.groupFormed == true || input.lanConnected
-        onApplyTransientUiEffect(input.presenters.uiEffectsPresenter.onConnectionChanged(connectedNow))
+    LaunchedEffect(input.sessionReady) {
+        onApplyTransientUiEffect(input.presenters.uiEffectsPresenter.onSessionReadyChanged(input.sessionReady))
     }
 
     LaunchedEffect(input.hasPermission, input.lanConnected) {
