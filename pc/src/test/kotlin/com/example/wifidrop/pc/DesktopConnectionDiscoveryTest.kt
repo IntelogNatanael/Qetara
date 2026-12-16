@@ -7,6 +7,34 @@ class DesktopConnectionDiscoveryTest {
         DesktopLanPeer(id, id, ip, sessionActive = true, trustedByHost = true, globalLanJoined = true, lastSeenAtMs = seen)
 
     @Test
+    fun manualRefreshCanNoticeLossOfTheLocalNetworkBeforeTheTimer() {
+        val wifi = LocalNetworkEndpoint("Wi-Fi", "192.168.1.10", 0)
+        val vpn = LocalNetworkEndpoint("VPN", "10.2.0.2", 2)
+        val available = peer("one", "192.168.1.7")
+        val peers = mutableListOf(available)
+        assertFalse(desktopInvalidateDepartedNetwork(listOf(wifi), listOf(vpn, wifi), peers))
+        assertEquals(available, peers.single())
+        assertTrue(desktopInvalidateDepartedNetwork(listOf(vpn, wifi), listOf(vpn), peers))
+        assertEquals(available.copy(sessionActive = false, globalLanJoined = false), peers.single())
+        assertNotNull(desktopDestinationIssue(available.ip, available, peers))
+        assertFalse(desktopInvalidateDepartedNetwork(listOf(vpn), listOf(vpn), peers))
+    }
+
+    @Test
+    fun aDepartingAdapterRevokesSearchResultsButAddingAVpnDoesNot() {
+        val wifi = LocalNetworkEndpoint("Wi-Fi", "192.168.1.10", 0)
+        val ethernet = LocalNetworkEndpoint("Ethernet", "172.16.0.10", 1)
+        val vpn = LocalNetworkEndpoint("VPN", "10.2.0.2", 2)
+        assertTrue(desktopScanStillLocal(listOf(wifi), listOf(vpn, wifi)))
+        assertTrue(desktopScanStillLocal(listOf(vpn, wifi), listOf(wifi)))
+        assertFalse(desktopScanStillLocal(listOf(wifi), listOf(vpn)))
+        assertFalse(desktopScanStillLocal(listOf(vpn), listOf(wifi, vpn)))
+        assertTrue(desktopScanStillLocal(emptyList(), listOf(vpn)))
+        assertFalse(desktopScanStillLocal(listOf(wifi, ethernet), listOf(ethernet)))
+        assertFalse(desktopScanStillLocal(listOf(wifi), listOf(wifi.copy(address = "192.168.3.10"))))
+    }
+
+    @Test
     fun changingPortRevokesResultsWithoutStartingAnotherWorker() {
         val discovery = DesktopConnectionDiscovery()
         val previous = assertNotNull(discovery.begin(8988))

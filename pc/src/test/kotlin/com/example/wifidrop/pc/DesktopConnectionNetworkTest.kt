@@ -35,6 +35,36 @@ class DesktopConnectionNetworkTest {
     }
 
     @Test
+    fun localDiscoveryIgnoresVpnEvenWhenItLooksLikeEthernet() {
+        val vpn = desktopConnectionInterface("eth4", "ProtonVPN Tunnel", false)
+        val generic = desktopConnectionInterface("eth5", "Generic Ethernet", false, pointToPoint = true)
+        val wifi = LocalNetworkEndpoint("Wi-Fi", "192.168.20.4", 0)
+        val ethernet = LocalNetworkEndpoint("Ethernet", "192.168.10.3", 1)
+        val tunnels = listOf(
+            LocalNetworkEndpoint(vpn.label, "10.2.0.2", vpn.priority),
+            LocalNetworkEndpoint(generic.label, "10.6.0.1", generic.priority)
+        )
+        assertEquals(listOf(wifi, ethernet), desktopDiscoveryEndpoints(tunnels + wifi + ethernet))
+        assertTrue(desktopDiscoveryEndpoints(tunnels).isEmpty())
+        assertTrue(desktopDiscoveryUnavailable(tunnels).contains("VPN"))
+        assertTrue(desktopDiscoveryUnavailable(tunnels).contains("IP"))
+        assertEquals(tunnels, desktopSessionAddressChoices(tunnels))
+    }
+
+    @Test
+    fun fallbackCannotTurnATunnelOrVirtualInterfaceIntoTheOnlyLocalNetwork() {
+        val unknown = LocalNetworkEndpoint("en0", "192.168.0.2", 4)
+        val virtual = LocalNetworkEndpoint("Virtual", "172.18.0.1", 3)
+        val tunnel = LocalNetworkEndpoint("VPN", "10.2.0.2", 4)
+        assertTrue(desktopDiscoveryEndpoints(listOf(virtual)).isEmpty())
+        assertTrue(desktopDiscoveryEndpoints(listOf(tunnel)).isEmpty())
+        assertTrue(desktopDiscoveryEndpoints(listOf(unknown, tunnel)).isEmpty())
+        assertEquals(listOf(unknown), desktopDiscoveryEndpoints(listOf(unknown)))
+        assertTrue(desktopDiscoveryEndpoints(emptyList()).isEmpty())
+        assertFalse(desktopDiscoveryUnavailable(emptyList()).contains("VPN"))
+    }
+
+    @Test
     fun sharingPrefersPhysicalAddressesRegardlessOfEnumerationOrder() {
         val vpn = LocalNetworkEndpoint("VPN", "10.0.0.2", 2)
         val ethernet = LocalNetworkEndpoint("Ethernet", "192.168.10.3", 1)

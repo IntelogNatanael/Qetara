@@ -1206,34 +1206,20 @@ private fun detectLocalNetworkEndpoints(): List<LocalNetworkEndpoint> {
                 }.getOrDefault(false)
             }
             .flatMap { network ->
+                val kind = desktopConnectionInterface(
+                    network.name, network.displayName, runCatching { network.isVirtual }.getOrDefault(false),
+                    pointToPoint = runCatching { network.isPointToPoint }.getOrDefault(false)
+                )
                 network.inetAddresses.toList()
                     .filterIsInstance<Inet4Address>()
                     .filter { address ->
                         address.isSiteLocalAddress && !address.isLoopbackAddress
                     }
-                    .map { address ->
-                        LocalNetworkEndpoint(
-                            label = networkDisplayLabel(network),
-                            address = address.hostAddress,
-                            priority = networkDisplayPriority(network)
-                        )
-                    }
+                    .map { address -> LocalNetworkEndpoint(kind.label, address.hostAddress, kind.priority) }
             }
-            .distinctBy { it.address }
             .sortedWith(compareBy<LocalNetworkEndpoint> { it.priority }.thenBy { it.label }.thenBy { it.address })
+            .distinctBy { it.address }
     }.getOrDefault(emptyList())
-}
-
-private fun networkDisplayPriority(network: NetworkInterface): Int {
-    return desktopConnectionInterface(
-        network.name, network.displayName, runCatching { network.isVirtual }.getOrDefault(false)
-    ).priority
-}
-
-private fun networkDisplayLabel(network: NetworkInterface): String {
-    return desktopConnectionInterface(
-        network.name, network.displayName, runCatching { network.isVirtual }.getOrDefault(false)
-    ).label
 }
 
 internal fun copyToClipboard(text: String) {
@@ -1264,10 +1250,7 @@ private fun discoverDesktopLanPeers(
     deviceLabel: String
 ): DesktopConnectionScanResult {
     val ownAddresses = localEndpoints.map { it.address }.toSet()
-    val scanEndpoints = localEndpoints
-        .filter { it.priority <= 2 }
-        .ifEmpty { localEndpoints.take(1) }
-    val candidates = scanEndpoints
+    val candidates = desktopDiscoveryEndpoints(localEndpoints)
         .flatMap { subnetCandidates(it.address) }
         .filterNot { it in ownAddresses }
         .distinct()
@@ -2022,6 +2005,14 @@ private fun runDesktopGui(cli: CliArgs) {
             return true
         }
 
+        fun updateLocalNetwork(endpoints: List<LocalNetworkEndpoint>) {
+            if (desktopInvalidateDepartedNetwork(localNetworkEndpoints, endpoints, lanPeers)) {
+                lanDiscovery.invalidate()
+                lanDiscoveryStatus = desktopCopy("Cambió la red local. Vuelve a buscar equipos.", "Your network changed. Find devices again.")
+            }
+            localNetworkEndpoints = endpoints
+        }
+
         fun refreshLanPeers(manual: Boolean = true) {
             if (lanDiscovery.busy) return
             val port = parsePort() ?: run {
@@ -2043,17 +2034,14 @@ private fun runDesktopGui(cli: CliArgs) {
             ) {
                 val result = runCatching {
                     val endpoints = detectLocalNetworkEndpoints()
-                    val scan = if (endpoints.isEmpty()) {
-                        DesktopConnectionScanResult(emptyList(), emptySet(), complete = true)
-                    } else {
-                        discoverDesktopLanPeers(
-                            localEndpoints = endpoints,
-                            port = request.port,
-                            clientId = localPeerId,
-                            deviceLabel = deviceLabel
-                        )
-                    }
-                    endpoints to scan
+                    val scan = discoverDesktopLanPeers(
+                        localEndpoints = endpoints,
+                        port = request.port,
+                        clientId = localPeerId,
+                        deviceLabel = deviceLabel
+                    )
+                    val latest = detectLocalNetworkEndpoints()
+                    latest to scan.takeIf { desktopScanStillLocal(endpoints, latest) }
                 }
                 SwingUtilities.invokeLater {
                     when (lanDiscovery.complete(request, parsePort())) {
@@ -2072,9 +2060,13 @@ private fun runDesktopGui(cli: CliArgs) {
                         return@invokeLater
                     }
                     lanDiscoveryPhase = DesktopTaskPhase.IDLE
-                    localNetworkEndpoints = endpoints
-                    if (endpoints.isEmpty()) {
-                        lanDiscoveryStatus = desktopCopy("No se detectó una IP local para buscar. Puedes conectar escribiendo la IP del receptor.", "No local IP available for discovery. You can enter the receiving device’s IP.")
+                    updateLocalNetwork(endpoints)
+                    if (scan == null) {
+                        lanDiscoveryStatus = desktopCopy("Cambió la red local. Vuelve a buscar equipos.", "Your network changed. Find devices again.")
+                        return@invokeLater
+                    }
+                    if (desktopDiscoveryEndpoints(endpoints).isEmpty()) {
+                        lanDiscoveryStatus = desktopDiscoveryUnavailable(endpoints)
                         appendLog(lanDiscoveryStatus, isError = manual)
                         return@invokeLater
                     }
@@ -2744,14 +2736,7 @@ private fun runDesktopGui(cli: CliArgs) {
             while (true) {
                 val observed = localNetworkEndpoints
                 val latest = withContext(Dispatchers.IO) { detectLocalNetworkEndpoints() }
-                if (localNetworkEndpoints == observed && observed != latest) {
-                    localNetworkEndpoints = latest
-                    if (desktopLocalNetworkChanged(observed, latest)) {
-                        lanDiscovery.invalidate()
-                        for (i in lanPeers.indices) lanPeers[i] = lanPeers[i].copy(sessionActive = false, globalLanJoined = false)
-                        lanDiscoveryStatus = desktopCopy("Cambió la red local. Vuelve a buscar equipos.", "Your network changed. Find devices again.")
-                    }
-                }
+                if (localNetworkEndpoints == observed && observed != latest) updateLocalNetwork(latest)
                 delay(if (showFlash || receiverPhase == DesktopTaskPhase.RUNNING) 5_000L else 15_000L)
             }
         }
