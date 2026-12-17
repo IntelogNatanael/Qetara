@@ -16,13 +16,14 @@ internal class FlashDiscovery(
     private val onPeer: (FlashPeer, String) -> Unit, private val isActive: () -> Boolean,
     private val broadcastAddresses: () -> List<String> = ::defaultFlashBroadcastAddresses,
     bindAddress: InetAddress? = null,
+    bindPort: Int = port,
     private val onFailure: (String?, LocalNetworkIssue?) -> Unit = { _, _ -> }
 ) : Closeable {
     private val socket = DatagramSocket(null).apply {
         try {
             reuseAddress = false
             broadcast = true
-            bind(InetSocketAddress(bindAddress, this@FlashDiscovery.port))
+            bind(InetSocketAddress(bindAddress, bindPort))
         } catch (error: Exception) {
             close()
             throw error

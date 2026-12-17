@@ -79,10 +79,13 @@ data class FlashConfig(
     /** Platform-selected local broadcast destinations. Does not bind or bypass routing. */
     val discoveryBroadcastAddresses: (() -> List<String>)? = null,
     /** Opt in only on platforms where an active TCP listener still excludes a second bind. */
-    val reuseClosedTcpAddress: Boolean = false
+    val reuseClosedTcpAddress: Boolean = false,
+    /** Defaults to the discovery destination port. Zero lets isolated peers share one loopback address. */
+    val discoveryBindPort: Int? = null
 ) {
     init {
         require(port in 0..65535 && discoveryPort in 1..65535)
+        require(discoveryBindPort == null || discoveryBindPort in 0..65535)
         require(lifetimeMs in 1..1_800_000 && approvalTimeoutMs in 1..120_000)
         require(handshakeTimeoutMs in 1..30_000 && transferTimeoutMs in 1..120_000)
         require(maxFileBytes >= 0 && maxOperations in 1..4)

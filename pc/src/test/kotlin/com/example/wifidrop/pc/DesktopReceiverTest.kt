@@ -119,7 +119,10 @@ class DesktopReceiverTest {
             assertEquals(1, published.size)
             assertEquals(1, verified.get())
             assertTrue(errors.isEmpty())
-            assertEquals(listOf(published.single()), receiver.receiveDirectory.listFiles().orEmpty().filter { it.isFile })
+            // Windows may enumerate the short spelling of the canonical directory used for publication.
+            val received = receiver.receiveDirectory.listFiles().orEmpty().filter { it.isFile }
+            assertEquals(1, received.size)
+            assertTrue(Files.isSameFile(published.single().toPath(), received.single().toPath()))
         }
     }
 

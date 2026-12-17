@@ -60,7 +60,8 @@ class FlashEngine(
                 try {
                     if (config.discoveryEnabled) next.discovery = FlashDiscovery(config.discoveryPort,
                         ownPeer = { ownPeer(next) }, onPeer = { peer, nonce -> rememberPeer(next, peer, broadcast = nonce) }, isActive = { isActive(next) },
-                        bindAddress = bind, broadcastAddresses = config.discoveryBroadcastAddresses ?: ::defaultFlashBroadcastAddresses,
+                        bindAddress = bind, bindPort = config.discoveryBindPort ?: config.discoveryPort,
+                        broadcastAddresses = config.discoveryBroadcastAddresses ?: ::defaultFlashBroadcastAddresses,
                         onFailure = { nonce, issue -> broadcastFailed(next, nonce, issue) })
                     session = next
                     next.timer.schedule({ deactivate(next, "expired") }, config.lifetimeMs, TimeUnit.MILLISECONDS)
