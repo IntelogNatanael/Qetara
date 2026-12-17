@@ -1,5 +1,13 @@
 # Preparación de F-Droid
 
+## Actualización a 1.5.0 · código 13
+
+La [entrega estable de GitHub](https://github.com/IntelogNatanael/Qetara/releases/tag/v1.5.0) contiene el APK y `SHA256SUMS`. El [informe de la versión](../docs/VALIDATION-1.5.0.md) identifica las fuentes, el APK firmado y las pruebas de reproducción. La [receta local](metadata/io.github.intelognatanael.qetara.yml) apunta al commit de fuentes `de80088415fe1811bf5c1212a7285f233006361c`. La [receta oficial de F-Droid](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/io.github.intelognatanael.qetara.yml) conserva también el historial de sus compilaciones.
+
+La receta oficial busca la etiqueta estable `v1.5.0` en GitHub, lee `qetaraVersion` y `qetaraVersionCode` de `gradle.properties` y espera el archivo `Qetara-1.5.0.apk` en la publicación de esa etiqueta. El ensayo aislado con la receta de los códigos 11 y 12 añadió el 13 y conservó ambas entradas. El proceso de F-Droid realiza su propia compilación y compara el resultado con el APK firmado.
+
+La detección por etiqueta es automática. No hace falta iniciar sesión en GitLab para comprobar el estado. Consulta la [ficha del catálogo](https://f-droid.org/packages/io.github.intelognatanael.qetara/) y la [API del paquete](https://f-droid.org/api/v1/packages/io.github.intelognatanael.qetara) para conocer la versión disponible. Los apartados siguientes conservan el estado de cada fecha.
+
 ## Estado verificado el 21 de noviembre de 2026
 
 F-Droid ya publica **1.4.5 / código 12** y la recomienda en su
@@ -11,10 +19,7 @@ fue integrada el 22 de octubre. Los cortes históricos de los apartados siguient
 describen el estado de sus fechas; la actualización y publicación de 1.4.5 allí
 pendientes ya se completaron.
 
-Las mejoras posteriores de Flash se prueban como candidata de escritorio y
-fuentes de desarrollo. No cambian la etiqueta estable, el APK firmado ni la
-receta de F-Droid. Una futura versión Android requiere su propio cierre,
-compilación limpia, firma y verificación reproducible.
+En esa fecha, las mejoras posteriores de Flash seguían en pruebas de escritorio y desarrollo. El APK y la receta públicos correspondían a 1.4.5.
 
 ## 1.4.5 / código 12
 

@@ -1,5 +1,9 @@
 # Validación de Qetara
 
+## Qetara 1.5.0 · código 13 en Android
+
+El [informe de 1.5.0](VALIDATION-1.5.0.md) identifica el commit, la firma del APK, las pruebas en Windows, la compatibilidad con 1.4.5 y el ensayo local de actualización. Los resultados de las pruebas con el teléfono se documentan en la revisión de diciembre y se distinguen de las comprobaciones del APK firmado.
+
 ## Revisión del 16 de diciembre de 2026
 
 La [revisión de Android, Windows y Flash](EXPERIENCE-2026-12-16.md) distingue los recorridos de interfaz, las pruebas entre dispositivos por Wi-Fi y los ensayos con VPN. Para comprobar la distribución, consulta la [comparación con F-Droid 1.4.5](FLASH_UX-2026-12-16.md) y la [reproducción local del APK](EXPERIENCE-2026-12-16.md#código-para-la-prueba-conjunta). Los apartados siguientes describen compilaciones anteriores.

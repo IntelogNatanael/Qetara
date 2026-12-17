@@ -4,11 +4,13 @@ Comparte archivos y mensajes entre tus dispositivos, sin cuentas.
 
 Qetara conecta Android y PC por tu red local. Entre dispositivos Android también admite Wi-Fi Direct. El código está disponible bajo la [licencia MIT](LICENSE).
 
-Descarga Android desde [F-Droid](https://f-droid.org/packages/io.github.intelognatanael.qetara/) o desde [la última entrega en GitHub](https://github.com/IntelogNatanael/Qetara/releases/latest). Cada entrega identifica sus fuentes e incluye el APK firmado y su suma SHA-256. Consulta también [la receta y el estado de F-Droid](https://github.com/IntelogNatanael/Qetara/blob/main/fdroid/README.md).
+**[Descargar para Android en F-Droid](https://f-droid.org/packages/io.github.intelognatanael.qetara/)** · [APK y SHA-256 en GitHub](https://github.com/IntelogNatanael/Qetara/releases/tag/v1.5.0) · [Guía de uso](docs/USER_GUIDE.md)
 
-**Android en F-Droid** · La versión 1.4.5 (código 12) se publicó el 4 de noviembre de 2026. El [informe de distribución](docs/FLASH_UX-2026-12-16.md) compara ese APK con la receta de GitLab y la etiqueta de GitHub. Consulta la [ficha de Qetara](https://f-droid.org/packages/io.github.intelognatanael.qetara/) para ver qué versión está disponible.
+**Qetara 1.5.0** agrupa las conversaciones de Flash por equipo. Puedes buscar y responder sin perder el punto de lectura, revisar los adjuntos y decidir si quieres mover un borrador al cambiar de destinatario.
 
-**Qetara 1.5.0 (código 13 en Android)** · Estas fuentes incluyen conversaciones de Flash por equipo, búsqueda de mensajes, revisión de adjuntos y ayuda para conectar con una VPN activa. Consulta los [cambios](CHANGELOG.md) y las [pruebas en Android y Windows](docs/EXPERIENCE-2026-12-16.md).
+En Android, la versión 1.5.0 tiene el código 13 y conserva el certificado de firma de la 1.4.5. Si usas F-Droid y todavía ves el código 12, puedes esperar la actualización desde el catálogo sin desinstalar la aplicación. Consulta el [proceso de actualización](fdroid/README.md) y la [verificación del APK](docs/VALIDATION-1.5.0.md).
+
+[Cambios de esta versión](CHANGELOG.md) · [Pruebas en Android y Windows](docs/EXPERIENCE-2026-12-16.md) · [Compilar para escritorio](#compilar)
 
 ## Empezar
 
@@ -23,7 +25,14 @@ Consulta la [guía de uso](docs/USER_GUIDE.md) para conectar equipos, recuperar 
 
 ### Compartir con Flash
 
-**Flash es opcional y empieza apagado.** Actívalo en ambos equipos para compartir texto y archivos por la red local sin escribir un código de sesión o PIN. Elige el receptor y escribe, pega texto o adjunta archivos. Texto y archivos se envían por separado. Compara la verificación de ambas pantallas y acepta una vez en cada dispositivo para cada mensaje o lote. Los archivos se transfieren en orden y conservan resultados individuales. Puedes copiar el texto enviado o recibido, seguir el progreso, cancelar y abrir los archivos. La activación termina a los 30 minutos o cuando la desactives.
+Con Flash puedes enviar un mensaje o un lote de archivos sin escribir un código de sesión ni un PIN. Flash empieza apagado y se desactiva a los 30 minutos. Puedes apagarlo antes.
+
+1. En una red de confianza, abre **Flash** en los dos equipos y actívalo.
+2. Elige el destinatario. Escribe o pega un mensaje, o prepara un lote de archivos. El texto y los archivos se envían por separado.
+3. Inicia el envío y compara el código de las dos pantallas. Si coincide, confirma el intercambio una vez en cada equipo.
+4. Sigue el progreso en la conversación. Los archivos se envían en orden y muestran su resultado individual. Si ves **Entrega sin confirmar**, comprueba con la otra persona si recibió el contenido antes de repetir el envío.
+
+Si el otro equipo no aparece, vuelve a buscar o usa su dirección local. Cuando una VPN limita las conexiones, prueba a iniciar el intercambio desde el otro equipo. Consulta la [guía para Proton VPN](docs/USER_GUIDE.md#si-usas-proton-vpn).
 
 Si el móvil deja de responder al bloquearse, vuelve a abrir Flash. En Qetara 1.5.0 para Android, [Mantener la pantalla encendida](docs/FLASH.md#si-el-móvil-deja-de-responder-con-la-pantalla-apagada) evita que se apague por inactividad mientras ves esa sesión.
 

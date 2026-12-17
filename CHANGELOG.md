@@ -2,6 +2,8 @@
 
 ## 1.5.0
 
+[APK de Android y SHA-256](https://github.com/IntelogNatanael/Qetara/releases/tag/v1.5.0) · [Verificación y compatibilidad](docs/VALIDATION-1.5.0.md)
+
 - Android distingue una sesión abierta de un destinatario preparado. El código y el PIN se aplican juntos. La búsqueda automática se puede detener y volver a iniciar. Si hay una VPN, se muestran las opciones para comprobar el acceso a la red local.
 - Flash en Android agrupa los intercambios por equipo y permite buscar y responder. Conserva la posición de lectura, distingue la aprobación local de la remota y pide confirmar un cambio de destino si ya hay contenido preparado.
 - Los diálogos de Android respetan el tamaño de letra elegido en Qetara. En **Flash → Detalles** puedes mantener la pantalla encendida mientras ves la sesión actual. La opción empieza desactivada y puedes bloquear el móvil cuando quieras.

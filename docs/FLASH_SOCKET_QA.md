@@ -6,12 +6,12 @@
 
 Cada ronda hace ocho intercambios. En cada dirección comprueba el descubrimiento por IP, un mensaje con espacios y saltos de línea, uno de 16 KiB con caracteres de cuatro bytes, un lote con dos nombres iguales y el rechazo de un mensaje. En el lote, uno de los archivos está vacío y el otro tiene 65.553 bytes. Se comparan ambas ofertas, los códigos antes de aceptar, el número de confirmaciones y los SHA-256 recibidos. Un rechazo tiene que terminar en ambos extremos sin guardar contenido.
 
-Para probar 1.4.5 y la revisión de diciembre, ejecuta desde la raíz del repositorio el ejemplo siguiente en PowerShell. Necesitas acceso al historial de ambas revisiones y las dependencias de Gradle. Se crea un directorio temporal nuevo con dos copias del código y los resultados de prueba. Usa solo JAR de fuentes de confianza.
+Para probar las versiones publicadas 1.4.5 y 1.5.0, ejecuta desde la raíz del repositorio el ejemplo siguiente en PowerShell. Necesitas acceso a las etiquetas `v1.4.5` y `v1.5.0` y las dependencias de Gradle. Se crea un directorio temporal nuevo con dos copias del código y los resultados de prueba. Usa solo JAR de fuentes de confianza.
 
 ```powershell
 $qa = Join-Path ([IO.Path]::GetTempPath()) ("qetara-compat-" + [guid]::NewGuid().ToString("N"))
 $null = New-Item -ItemType Directory -Path $qa
-foreach ($revision in '93cad15','df67bc2') {
+foreach ($revision in 'v1.4.5','v1.5.0') {
     $tree = Join-Path $qa $revision
     git archive --format=zip "--output=$tree.zip" $revision
     if ($LASTEXITCODE -ne 0) { throw "Historial incompleto" }
@@ -19,15 +19,15 @@ foreach ($revision in '93cad15','df67bc2') {
     .\gradlew.bat -p $tree -PqetaraDesktopOnly=true :protocol:jar
     if ($LASTEXITCODE -ne 0) { throw "Error al compilar $revision" }
 }
-.\gradlew.bat -p "$qa/df67bc2" -PqetaraDesktopOnly=true :pc:createDistributable
+.\gradlew.bat -p "$qa/v1.5.0" -PqetaraDesktopOnly=true :pc:createDistributable
 if ($LASTEXITCODE -ne 0) { throw "No se creó la distribución de Windows" }
-$lib = Join-Path $qa 'df67bc2/pc/build/compose/binaries/main/app/Qetara/app'
+$lib = Join-Path $qa 'v1.5.0/pc/build/compose/binaries/main/app/Qetara/app'
 $deps = @(Get-ChildItem -LiteralPath $lib -File | Where-Object {
     $_.Name -like 'kotlin-stdlib-2.2.10-*.jar' -or $_.Name -like 'noise-java-0.0.1-*.jar'
 })
 if ($deps.Count -ne 2) { throw "Revisar las bibliotecas de la distribución" }
-$old = Join-Path $qa '93cad15/protocol/build/libs/protocol-1.4.5.jar'
-$new = Join-Path $qa 'df67bc2/protocol/build/libs/protocol-1.4.5.jar'
+$old = Join-Path $qa 'v1.4.5/protocol/build/libs/protocol-1.4.5.jar'
+$new = Join-Path $qa 'v1.5.0/protocol/build/libs/protocol-1.5.0.jar'
 java --class-path ($deps.FullName -join ';') .\scripts\FlashCompatibility.java $old $new "$qa/results" 1
 if ($LASTEXITCODE -ne 0) { throw "Intercambio incompleto" }
 ```
