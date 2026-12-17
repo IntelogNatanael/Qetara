@@ -228,7 +228,11 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
                 .put("network", "none; transfer success is tested separately")
                 .put("scenario", result.getString("scenario"))
                 .put("effective_language", result.getString("effective_language"))
-                .put("font_scales", JSONArray(if (fileSendOnly || conversationOnly) listOf(1f) else listOf(1f, 1.6f, 2f)))
+                .put("font_scales", JSONArray(when {
+                    fileSendOnly -> listOf(1f)
+                    conversationOnly -> listOf(1f, 2f)
+                    else -> listOf(1f, 1.6f, 2f)
+                }))
                 .put("clipboard_exercised", clipboardSaved)
                 .put("persistent_preferences_changed", false)
                 .put("result", result.getString("result")).put("failure", result.getString("failure")).put("checks", JSONArray(checks))
@@ -409,10 +413,12 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
                 actual == enabled
             }
         }
-        fun openDetails() {
+        fun openDetails(): Int {
             ui.click(details)
-            ui.visible(appString(R.string.flash_active_title))
+            val header = ui.visible(appString(R.string.flash_active_title))
+            val height = ui.bounds(header).height()
             ui.scrollTo(title)
+            return height
         }
         fun activateNext(suffix: String) {
             instrumentation.runOnMainSync {
@@ -422,7 +428,8 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             expect(false)
         }
         try {
-            openDetails()
+            render(host, 1f)
+            val normalTitleHeight = openDetails()
             expect(false)
             val toggle = ui.enabledClickTarget(ui.visible(title))
             check(ui.bounds(toggle).height() >= (48 * host.resources.displayMetrics.density).toInt())
@@ -444,7 +451,11 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             checks += "screen_on_can_be_disabled_and_does_not_follow_another_activation"
 
             render(host, 2f)
-            openDetails()
+            val largeTitleHeight = openDetails()
+            check(normalTitleHeight > 0 && largeTitleHeight > normalTitleHeight * 1.2f) {
+                "Dialog ignored the reading scale: $normalTitleHeight to $largeTitleHeight px"
+            }
+            checks += "dialog_text_grows_with_the_parent_reading_scale"
             ui.click(title)
             expect(true)
             ui.capture(host, directory, "flash-screen-on-large")

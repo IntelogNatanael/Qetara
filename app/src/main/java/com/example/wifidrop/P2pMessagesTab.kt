@@ -67,7 +67,6 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -1008,7 +1007,7 @@ internal fun P2pMessagesTab(
     }
     if (pendingDeleteMessageId != null) {
         val pendingMessage = state.chatMessages.firstOrNull { it.id == pendingDeleteMessageId }
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { pendingDeleteMessageId = null },
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -1051,7 +1050,7 @@ internal fun P2pMessagesTab(
     }
 
     clearSnapshot?.let { selectedIds ->
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { clearSnapshot = null },
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -1106,7 +1105,7 @@ private fun ChatRecipientDialog(
     val matches = remember(peers, query) { peers.matchingChatRecipients(query) }
     val list = rememberLazyListState()
     LaunchedEffect(query) { list.scrollToItem(0) }
-    AlertDialog(
+    QetaraAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
@@ -1619,7 +1618,7 @@ private fun ChatMessageCard(
     val clipboardContext = LocalContext.current
     var actionError by remember(item.id) { mutableStateOf<Int?>(null) }
     actionError?.let { message ->
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { actionError = null },
             text = { Text(appString(message)) },
             confirmButton = {

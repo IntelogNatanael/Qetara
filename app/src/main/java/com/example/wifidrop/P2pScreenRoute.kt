@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
@@ -521,7 +520,7 @@ fun P2pScreenRoute(downloadsRequest: Long = 0L) {
         val identityFingerprint = remember(appContext) {
             runCatching { NoiseIdentityStore.fingerprintShort(NoiseIdentityStore.getOrCreate(appContext).publicKey).chunked(4).joinToString(" ") }.getOrNull()
         }
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { showAbout = false },
             title = { Text(stringResource(R.string.app_name)) },
             text = {

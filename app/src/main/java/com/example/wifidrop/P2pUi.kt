@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -837,7 +836,7 @@ internal fun P2pScreen(
             }
             pendingForgetPeerId?.let { peerId ->
                 val peer = state.trustedPeers.firstOrNull { it.id == peerId }
-                AlertDialog(
+                QetaraAlertDialog(
                     onDismissRequest = { pendingForgetPeerId = null },
                     title = { Text(stringResource(R.string.shell_forget_device_question)) },
                     text = {
@@ -857,7 +856,7 @@ internal fun P2pScreen(
                 )
             }
             if (confirmClose && state.sessionEnabled) {
-                AlertDialog(
+                QetaraAlertDialog(
                     onDismissRequest = { confirmClose = false },
                     title = { Text(stringResource(R.string.session_close_question)) },
                     text = { Text(stringResource(R.string.session_close_warning)) },
@@ -3165,7 +3164,7 @@ internal fun P2pScreen(
                 val normalizedSavedAlias = savedAlias.trim().replace(Regex("\\s+"), " ").take(48)
                 val normalizedDraftAlias = aliasEditorValue.trim().replace(Regex("\\s+"), " ").take(48)
                 val hasAliasChanges = normalizedDraftAlias != normalizedSavedAlias
-                AlertDialog(
+                QetaraAlertDialog(
                     onDismissRequest = {
                         aliasEditorPeerId = null
                         aliasEditorValue = ""

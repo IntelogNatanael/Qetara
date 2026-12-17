@@ -19,7 +19,7 @@ internal fun PreparedFilesDialog(
     onRemove: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    QetaraAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.shell_prepared_files)) },
         text = {

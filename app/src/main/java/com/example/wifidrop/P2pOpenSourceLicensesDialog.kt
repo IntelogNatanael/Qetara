@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,7 +27,7 @@ internal fun QetaraOpenSourceLicensesDialog(onDismiss: () -> Unit) {
             }
         }
     }
-    AlertDialog(
+    QetaraAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(appString(R.string.msg_open_source_licenses)) },
         text = {

@@ -50,7 +50,7 @@ internal fun FlashNameDialog(label: String, fallback: String, onDismiss: () -> U
     }
     val name = remember(editor.text) { normalizedFlashLabel(editor.text) }
     val focus = remember { FocusRequester() }
-    AlertDialog(
+    QetaraAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(R.string.flash_change_name), style = MaterialTheme.typography.titleLarge) },

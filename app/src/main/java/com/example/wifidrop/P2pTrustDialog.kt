@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,7 +38,7 @@ internal fun QetaraCredentialRequestDialog(
     onDismiss: () -> Unit
 ) {
     val fingerprint = credentialRequestFingerprint(request)
-    AlertDialog(
+    QetaraAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Devices, contentDescription = null) },
         title = { Text(appString(R.string.msg_connect_this_device)) },

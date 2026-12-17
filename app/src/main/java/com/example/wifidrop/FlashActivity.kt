@@ -180,7 +180,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         }
     }
     if (showStopConfirmation && state.active && approval == null) {
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { showStopConfirmation = false },
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -233,7 +233,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     if (state.active && pending != null && draftTarget != null && approval == null) {
         val live = resolveSelectedFlashPeer(pending, livePeers, now)
         val newSession = draftTarget.id != pending.id && draftTarget.address == pending.address && draftTarget.port == pending.port
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { pendingDestination = null; replyTarget = null },
             title = {
                 Text(stringResource(if (newSession) R.string.flash_new_session else R.string.flash_confirm_destination))
@@ -270,7 +270,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         )
     }
     if (showSessionDetails && state.active && approval == null) {
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { showSessionDetails = false },
             title = { Text(stringResource(R.string.flash_active_title)) },
             text = {
@@ -314,7 +314,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         val checkingAddress = search?.checkingAddress == true
         val scroll = rememberScrollState()
         LaunchedEffect(manualExpanded) { scroll.scrollTo(0) }
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { choosingPeer = false; manualExpanded = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(if (manualExpanded) R.string.flash_search_by_ip else R.string.flash_receiver)) },
@@ -395,7 +395,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
         )
     }
     if (state.active && reviewingFiles && approval == null) {
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { reviewingFiles = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.flash_attached_files_title, state.selectedFiles.size)) },
@@ -438,7 +438,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
 
     val viewingText = state.results.firstOrNull { it.id == viewingTextId }?.textBody
     if (viewingText != null && approval == null) {
-        AlertDialog(
+        QetaraAlertDialog(
             onDismissRequest = { viewingTextId = null },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.flash_text_message)) },
@@ -809,7 +809,7 @@ private fun FlashApprovalDialog(approval: FlashApproval, nowMs: Long, onAnswer: 
     val verificationDescription = stringResource(R.string.flash_verification_description,
         approval.verificationCode.toCharArray().joinToString(" "))
     val isText = !isBatch && FlashTextAttachment.isTextFileName(approval.fileName) && approval.totalBytes <= FLASH_TEXT_MAX_BYTES
-    AlertDialog(
+    QetaraAlertDialog(
         onDismissRequest = { onAnswer(false) },
         shape = RoundedCornerShape(20.dp),
         containerColor = MaterialTheme.colorScheme.surface,
