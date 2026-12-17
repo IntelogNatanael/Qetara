@@ -32,7 +32,8 @@ compose.desktop {
             vendor = "Qetara contributors"
             copyright = "Copyright 2026 Qetara contributors"
             licenseFile.set(rootProject.file("LICENSE"))
-            modules("java.desktop", "java.logging", "java.prefs", "jdk.crypto.ec", "jdk.unsupported", "jdk.accessibility")
+            // Number formats use regional data that static dependency analysis cannot infer.
+            modules("java.desktop", "java.logging", "java.prefs", "jdk.crypto.ec", "jdk.unsupported", "jdk.accessibility", "jdk.localedata")
             macOS {
                 iconFile.set(project.file("src/main/resources/qetara.icns"))
             }

@@ -76,9 +76,14 @@ function Read-RuntimeSourceBundle {
 function Assert-RuntimeSourceVersion {
     param([string]$RuntimeRelease, $SourceBundle)
     if (-not (Test-Path -LiteralPath $RuntimeRelease -PathType Leaf)) { throw "Falta runtime/release: $RuntimeRelease" }
-    $versions = @(Get-Content -LiteralPath $RuntimeRelease | Where-Object { $_ -match '^JAVA_VERSION="[^"]+"$' })
+    $releaseInfo = @(Get-Content -LiteralPath $RuntimeRelease)
+    $versions = @($releaseInfo | Where-Object { $_ -match '^JAVA_VERSION="[^"]+"$' })
     if ($versions.Count -ne 1 -or $versions[0] -ne ('JAVA_VERSION="' + $SourceBundle.JavaVersion + '"')) {
         throw "El runtime generado no coincide con los fuentes $($SourceBundle.SelectedVersion). Selecciona el JDK correspondiente mediante JAVA_HOME o aporta sus fuentes; vuelve a ejecutar package.ps1."
+    }
+    $modules = @($releaseInfo | Where-Object { $_ -match '^MODULES="[^"]+"$' })
+    if ($modules.Count -ne 1 -or ($modules[0].Split('"')[1] -split '\s+') -cnotcontains 'jdk.localedata') {
+        throw 'El entorno de escritorio debe incluir jdk.localedata para respetar los formatos regionales.'
     }
 }
 
