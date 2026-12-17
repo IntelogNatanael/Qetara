@@ -29,8 +29,28 @@ En la versión en desarrollo puedes usar **Copiar sesión** en Windows y, si tie
 - Si Windows solicita acceso de red, revisa el aviso y limita el permiso a una red privada de confianza. No hace falta desactivar el firewall.
 - Entre dos Android compatibles puedes usar Wi-Fi Direct. Sigue los permisos y las indicaciones del sistema.
 
+### Si el móvil deja de responder al bloquearlo
+
+Abre Flash en los dos equipos y vuelve a buscar con las pantallas encendidas. Si así funciona, en la versión de Android en desarrollo puedes activar **Flash → Detalles → Mantener la pantalla encendida** durante el intercambio. Desactívala al terminar para ahorrar batería. Bloquear el teléfono manualmente siempre es posible.
+
+Si ya habías enviado algo, comprueba primero si llegó. **Volver a buscar** solo busca equipos. Repetir el envío puede crear una copia.
+
+### Si usas Proton VPN
+
+En la red en la que quieras compartir, revisa el equipo que usa Proton VPN. Si lo tienes en ambos, comprueba los dos. La [guía de Proton](https://protonvpn.com/es-es/support/lan-connections) describe el ajuste para los planes de pago. El [código de Proton para Android](https://github.com/ProtonVPN/android-app/blob/c27fe28ca9218b251dd3940a3cafaf58bc9b0ab8/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt#L99-L105) también condiciona su disponibilidad al plan. Al permitir la LAN, las conexiones locales salen del túnel de la VPN. Tenlo en cuenta antes de cambiar la configuración en una red compartida.
+
+| Equipo | Qué puedes comprobar en Proton VPN |
+| --- | --- |
+| Android | **Ajustes → Conexión → Opciones avanzadas → Conexiones LAN**. Si cambias la opción con la VPN activa, sigue el aviso de reconexión. La opción adicional de conexión directa corresponde a enlaces sin router, como Wi-Fi Direct. |
+| Windows | **Ajustes → Conexión → Opciones avanzadas → Permitir conexiones LAN**. Si cambias la opción, pulsa **Aplicar**. Para introducir una IP numérica en Qetara puedes dejar sin cambios la resolución de [nombres de dispositivos](https://protonvpn.com/es-es/support/local-dns-devices-by-name). |
+
+1. Vuelve a buscar el equipo. Para Flash usa **Detalles** en el otro equipo y comprueba que siga activo. Para una sesión habitual comprueba que **Recibir** esté activo.
+2. Si no aparece, usa la IP de Wi-Fi o Ethernet que muestre el otro equipo. Si responde, la conexión directa funciona aunque no haya llegado el anuncio. En Flash comprueba los cuatro grupos del código antes de aceptar el envío.
+3. Si la conexión falla desde el PC, pulsa **Mostrar mi IP para recibir** en Flash cuando esté disponible. En el móvil usa **Buscar por dirección IP** y elige el PC. En la prueba con Proton Free en Windows funcionó el envío desde el teléfono al PC. La respuesta desde el PC quedó bloqueada. El resultado puede ser distinto en otra red o versión de Proton.
+4. Si no aparece la opción de acceso a la LAN en tu plan, puedes mantener la VPN conectada y probar la dirección inversa. Si ambas direcciones están bloqueadas, deja el envío pendiente hasta disponer de una red que permita comunicar los equipos. Qetara respeta las restricciones y no cambia los ajustes de la VPN. Si decides desconectarla por tu cuenta en una red de confianza, vuelve a buscar antes de enviar.
+
 ## Instalar una actualización
 
 Android exige que una actualización conserve el identificador de aplicación y la firma del paquete anterior. Usa las actualizaciones de F-Droid o el APK de distribución firmado de la entrega oficial. Un APK de depuración puede tener otra firma y no sustituir directamente tu instalación. Consulta las notas de la entrega antes de cambiar el origen de una instalación.
 
-La validación de esta entrega distingue las pruebas realizadas en el emulador y en Windows de los recorridos que necesitan dos equipos físicos. Consulta el informe de validación incluido con la distribución.
+El [informe de validación](EXPERIENCE-2026-12-16.md) distingue las pruebas en emulador de los intercambios comprobados entre un teléfono Android y Windows por Wi-Fi.

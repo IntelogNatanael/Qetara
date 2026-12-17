@@ -4,22 +4,35 @@ Flash permite compartir texto y archivos puntuales por la red local sin preparar
 
 ## Flash en la versión en desarrollo
 
+Antes de activar Flash en Android, puedes usar **Cambiar nombre** y **Guardar nombre**. Elige un alias que puedas compartir en esa red. El nombre se conserva en el dispositivo. Cada activación tiene una identidad temporal distinta.
+
 En Android puedes elegir uno de los primeros equipos cercanos o abrir **Elegir receptor** para ver la lista completa. **Detalles** muestra el tiempo restante y las direcciones locales. En el escritorio, la conversación aparece junto al editor. Si la ventana es estrecha, pulsa **Chat** para pasar de un panel al otro. **Volver** permite seguir trabajando en otra pantalla sin apagar Flash.
 
 El mensaje más reciente queda junto al editor en Android y al final de la conversación en el escritorio. **Ver todos** reúne la actividad de los demás equipos. **Responder** selecciona el equipo del mensaje si esa misma sesión sigue disponible. Si ya tenías algo preparado para otro destino, puedes cancelar el cambio o trasladar el borrador y sus adjuntos. Elegir un equipo nunca inicia el envío.
 
 Si el otro equipo reinicia Flash en la misma dirección, verás **Nueva sesión de Flash** antes de trasladar un borrador. Comprueba el nombre y la dirección. **Usar nueva sesión** deja el texto y los adjuntos preparados. **Cancelar** los mantiene para el destino anterior. También puedes apagar y volver a activar Flash sin cerrar Qetara. Se conserva el contenido pendiente y debes elegir de nuevo el destinatario.
 
-La vista conserva hasta 20 resultados en total durante el uso de Flash. La lupa filtra por texto, nombre de archivo, equipo o dirección en la conversación visible. También puedes usar **Ctrl + F** en el escritorio. Si buscas algo de otro equipo, abre **Ver todos**. Puedes leer los textos largos completos y copiar el contenido exacto. Si llega un mensaje mientras lees, la vista conserva tu posición y te ofrece ir al final. En Android, **Guardar una copia** permite elegir un destino para el archivo recibido.
+La vista conserva hasta 20 resultados en total durante el uso de Flash. La lupa filtra por texto, nombre de archivo, equipo o dirección en la conversación visible. También puedes usar **Ctrl + F** en el escritorio. Para incluir otras conversaciones sin cambiar de destinatario, pulsa **Ver todos**. Mientras escribes una consulta, la acción se llama **Buscar en todos los chats** en Android y **Buscar en todos** en Windows. El número que ves antes de buscar cuenta los resultados de otros chats. Puedes leer los textos largos completos y copiar el contenido exacto. Si llega un mensaje mientras lees, la vista conserva tu posición y te ofrece ir al final. En Android, **Guardar una copia** permite elegir un destino para el archivo recibido.
+
+Si Qetara no consigue guardar el contenido, revisa el espacio libre en el receptor. En Windows comprueba también los permisos de la carpeta y si otra aplicación tiene abierto el archivo. En un lote, comprueba primero qué elementos ya se guardaron para evitar duplicados.
+
+### Si el móvil deja de responder con la pantalla apagada
+
+Prueba con Flash abierto y las pantallas encendidas. En la versión de Android en desarrollo, **Flash → Detalles → Mantener la pantalla encendida** evita que se apague por inactividad mientras ves esa sesión. Empieza desactivada. Consume más batería y deja el chat a la vista, así que úsala solo cuando lo necesites. Puedes bloquear el teléfono manualmente. Al cerrar la pantalla de Flash o acabar la sesión, Qetara deja de pedir que la pantalla permanezca encendida.
+
+Si hubo una entrega sin confirmar, comprueba en el otro equipo si el contenido llegó antes de enviarlo de nuevo. La [prueba con el teléfono bloqueado](EXPERIENCE-2026-12-16.md#el-oppo-con-la-pantalla-bloqueada) se hizo sin VPN.
 
 ### Si el otro equipo no aparece
 
 1. Abre **Detalles** en el otro equipo y comprueba que Flash siga activo. Los dos deben compartir una red local que permita la comunicación entre dispositivos.
 2. Pulsa **Volver a buscar** en Android o **Buscar** en el selector del escritorio. Si la búsqueda termina sin respuesta, prueba **Buscar por dirección IP** en Android o **Buscar por IP** en el escritorio. Escribe la dirección del otro equipo. En escritorio puedes indicar también el puerto que muestra. Pulsa **Intro** o **Buscar esta dirección**. En Android también puedes usar la lupa del teclado.
 3. Espera la respuesta y elige el equipo que corresponda. Al reiniciar Flash cambia su identidad, aunque la dirección sea la misma. Los borradores preparados para la sesión anterior requieren confirmación antes de enviarse a la nueva.
-4. Si usas una VPN, comprueba si permite el acceso a la red local. Escribir la dirección puede ayudar si se bloquean los anuncios automáticos. Si se bloquea también la conexión al equipo, la búsqueda por IP tampoco podrá alcanzarlo. Qetara respeta la ruta del sistema.
+4. Un aviso de que el sistema impidió la conexión indica una restricción local. Una búsqueda sin respuesta también puede deberse a que el otro equipo apagó Flash, cambió de red o tiene otra dirección. Comprueba esos datos y, si usas una VPN, revisa si permite el acceso a la red local.
+5. Si la búsqueda falla, pulsa **Mostrar mi IP para recibir** cuando esté disponible. En el otro equipo busca esa IP, elige el receptor y compara los cuatro grupos del código antes de aceptar el envío en ambos equipos. Es posible que solo funcione en esa dirección. Buscar nunca reenvía el borrador.
 
-En la versión de escritorio en desarrollo, Flash evita enviar búsquedas automáticas por los adaptadores que reconoce como VPN o virtuales. Si esa es la única conexión compartida, prueba con la IP privada del otro equipo. Si la red no permite el tráfico entre ambos, la conexión directa también puede fallar.
+Cada búsqueda automática espera hasta diez segundos. Si el primer anuncio salió y ningún equipo contestó, Flash repite la consulta una vez al cabo de un segundo y medio. Solo utiliza direcciones de difusión que siguen disponibles. Al buscar una IP, recibir una respuesta válida o desactivar Flash se cancela el reintento. La consulta no incluye el mensaje ni los adjuntos.
+
+En la versión de escritorio en desarrollo, Flash evita enviar búsquedas automáticas por los adaptadores que reconoce como VPN o virtuales. Si esa es la única conexión compartida, prueba con la IP privada del otro equipo. Si la red no permite el tráfico entre ambos, la conexión directa también puede fallar. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
 
 La [revisión de diciembre](EXPERIENCE-2026-12-16.md) explica los cambios locales respecto a [la versión 1.4.5 publicada](FLASH_UX-2026-12-16.md).
 

@@ -6,7 +6,16 @@ Esta guía describe la [versión en desarrollo](EXPERIENCE-2026-12-16.md). Si us
 
 ## Flash opcional
 
-El botón **Flash** abre el envío temporal sin escribir código de sesión ni PIN. Actívalo en ambos equipos, elige uno o varios archivos y el destino y solicita el envío. Revisa la lista completa y el tamaño total, compara los cuatro grupos en ambas pantallas y acepta una vez en cada equipo para ese lote. Los archivos se transfieren en orden, con resultados individuales. Cada nuevo lote requiere otra confirmación. **Flash activo** mantiene visible la disponibilidad aunque vuelvas a otro espacio. Cada activación caduca a los 30 minutos; **Desactivar** termina únicamente Flash. La carpeta de recepción se elige antes de activarlo y **Ver en carpeta** permite localizar lo recibido. La [guía de Flash](FLASH.md) incluye el recorrido completo, la compatibilidad y la alternativa por dirección local.
+Usa **Flash** para intercambiar un mensaje o archivos sin configurar código de sesión ni PIN. Antes de activarlo revisa tu nombre visible y la carpeta de recepción. Si cambias el nombre en Ajustes durante una activación, el nombre nuevo se anunciará al volver a activar Flash.
+
+1. Activa **Flash** en ambos equipos. Si la lista está vacía, elige **Buscar equipos** o **Buscar por IP**. Para buscar por IP, escribe la dirección local del otro equipo y pulsa **Intro**. Revisa el equipo encontrado y selecciónalo.
+2. Escribe o pega el mensaje. **Intro** añade una línea y **Ctrl + Intro** envía el texto. Para enviar archivos, pulsa **Adjuntar** o arrástralos a la ventana. Los adjuntos tienen su propio botón de envío.
+3. Comprueba el nombre y la dirección del equipo. Si envías archivos, revisa también sus nombres y tamaños. Compara los cuatro grupos del código en las dos pantallas y acepta solo si coinciden. La aprobación cubre ese mensaje o ese lote. Con muchos archivos, desplaza la lista para revisar los nombres. El código y las acciones siguen a la vista.
+4. Consulta la conversación para ver qué llegó. En ventanas compactas, **Chat** abre la conversación y **Volver al mensaje** recupera el editor. **Responder** prepara el destino de la respuesta. **Ctrl + F** busca dentro de la vista actual. **Buscar en todos** amplía la consulta al resto de los chats de Flash sin cambiar el destinatario.
+
+Si se rechazó la solicitud, respeta la decisión del otro equipo. Si caducó, compara el nuevo código en ambos equipos al volver a intentarlo. Si aparece **Entrega sin confirmar**, consulta al receptor antes de repetir el envío. El contenido podría haber llegado. En una ventana compacta, pulsa el aviso junto a **Chat** para leer los detalles. Puedes cerrarlos con **Esc** y volver al borrador. Abrir el aviso no repite el envío.
+
+**Volver** deja Flash activo mientras usas otra pantalla. Cada activación dura 30 minutos y **Desactivar** termina únicamente Flash. La [guía de Flash](FLASH.md) incluye el recorrido completo y las alternativas si no aparece el equipo.
 
 ## Abrir Qetara
 
@@ -112,7 +121,7 @@ En **Ajustes** puedes elegir:
 
 | Ajuste | Comportamiento |
 | --- | --- |
-| **Nombre visible** | Es el nombre con el que reconocerás esta PC en el otro equipo. |
+| **Nombre visible** | Identifica el PC en el otro equipo. Al acercarte al límite verás un contador. Si lo superas, Qetara conserva el texto anterior. Selecciona una parte del nombre o pulsa **Ctrl + A** para reemplazarlo entero. |
 | **Puerto** | Debe coincidir en ambos equipos. El valor inicial es 8988. |
 | **Reintentos** | Entre 1 y 10. El valor inicial es 3. |
 | **Sesión (minutos)** | Entre 1 y 1440. El valor inicial es 120 minutos. |
@@ -129,7 +138,11 @@ Las preferencias guardan el nombre, carpeta y opciones de conexión. **No guarda
 
 Comprueba que Qetara esté abierto, la recepción esté activa y ambos equipos estén en la misma red. Pulsa **Buscar equipos** de nuevo o introduce la IP manualmente. Una red de invitados puede impedir que sus equipos se comuniquen entre sí.
 
-Si cambiaste de Wi-Fi o conectaste un cable de red, utiliza **Ajustes → Red local → Actualizar red**. Con una VPN, comprueba si permite el acceso a la red local. Si la conexión directa al receptor también está bloqueada, introducir su IP no bastará.
+Si cambiaste de Wi-Fi o conectaste un cable de red, utiliza **Ajustes → Red local → Actualizar red**. La búsqueda automática omite los adaptadores que Qetara reconoce como túneles o redes virtuales. Puedes introducir la IP del receptor. Con una VPN, comprueba si permite el acceso a la red local. Si la conexión directa al receptor también está bloqueada, introducir su IP no bastará. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
+
+Si el móvil dejó de responder, enciende su pantalla, abre Flash en ambos equipos y vuelve a buscar. En la [versión de Android en desarrollo](FLASH.md#si-el-móvil-deja-de-responder-con-la-pantalla-apagada) puedes mantener la pantalla encendida durante ese intercambio.
+
+En **Flash**, si no aparece ningún equipo o falla la búsqueda por IP, pulsa **Mostrar mi IP para recibir**. Esta opción aparece cuando Qetara identifica una dirección local de Wi-Fi o Ethernet. En el otro equipo, abre Flash, busca esa IP y elige el PC. Algunas redes admiten el envío desde un solo lado. Si buscas de nuevo, Qetara conserva el mensaje y espera a que elijas un receptor.
 
 ### Windows pregunta por el acceso a la red
 

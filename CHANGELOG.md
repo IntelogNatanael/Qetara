@@ -4,8 +4,23 @@
 
 - Android distingue una sesión abierta de un destinatario preparado. El código y el PIN se aplican juntos. La búsqueda automática se puede detener y volver a iniciar. Si hay una VPN, se muestran las opciones para comprobar el acceso a la red local.
 - Flash en Android agrupa los intercambios por equipo y permite buscar y responder. Conserva la posición de lectura, distingue la aprobación local de la remota y pide confirmar un cambio de destino si ya hay contenido preparado.
+- Los diálogos de Android respetan el tamaño de letra elegido en Qetara. En **Flash → Detalles** puedes mantener la pantalla encendida mientras ves la sesión actual. La opción empieza desactivada y puedes bloquear el móvil cuando quieras.
+- Si el móvil deja de responder, Windows sugiere abrir Flash con la pantalla encendida antes de revisar la IP y la VPN.
+- En Chat, Android muestra la IP para distinguir equipos con el mismo nombre y permite buscar por nombre o dirección en listas largas. Puedes seguir las respuestas al llegar o volver con el contador de mensajes nuevos. El borrado conserva los mensajes recibidos después de abrir la confirmación.
+- En Android, **Revisar sesión** deja más espacio al borrador cuando se usa letra grande con el teclado abierto. Al rechazar un primer envío, el móvil da tiempo a que llegue la explicación al remitente antes de cerrar la conexión.
 - En Android se puede retirar un adjunto concreto, proteger el borrador al cambiar de equipo y guardar una copia de los archivos recibidos. Canal distingue publicación local y entregas a otros equipos.
-- Las [pruebas de interfaz](docs/EXPERIENCE-2026-12-16.md) incluyen ambos idiomas y el teclado del emulador.
+- En escritorio, Flash permite leer y responder junto al editor, buscar con **Ctrl + F** y enviar el mensaje con **Ctrl + Intro**. Se puede pegar en el editor vacío y seguir escribiendo sin pulsarlo antes. La ventana compacta permite alternar entre el editor y la conversación sin perder la posición de lectura.
+- En Windows, el chat de Flash actualiza la lista al terminar varios archivos seguidos. Una solicitud rechazada, una caducada y un envío sin confirmar muestran estados distintos.
+- Flash distingue el silencio de la red de un bloqueo indicado por el sistema. Si Windows solo puede recibir, **Mostrar mi IP para recibir** ayuda a iniciar el envío desde el otro equipo sin cambiar los ajustes de la VPN.
+- En ambos equipos, la búsqueda de Flash permite incluir otras conversaciones sin cambiar el destino del borrador. Si falla el guardado, el aviso indica qué revisar en el receptor.
+- En Windows, recibir varios archivos con el mismo nombre a la vez podía fallar al guardarlos. Qetara vuelve a intentar el cambio de nombre si Windows lo bloquea brevemente y conserva los archivos que ya existían.
+- Android recuerda el nombre que eliges para Flash. Puedes volver al nombre original antes de activarlo.
+- Los dos clientes conservan el texto anterior si el nuevo nombre no cabe. Al guardar nombres y apodos largos se evitan los cortes en medio de un emoji de dos unidades. En Android, si el destinatario no tiene nombre, el reintento de Chat conserva su dirección como referencia.
+- Los borradores de Chat y Canal del escritorio se conservan por conversación. La interfaz sigue el idioma del sistema en español o inglés. Al compartir archivos se puede revisar el lote, quitar un elemento y cancelar el envío.
+- **Copiar sesión** en Windows y **Pegar código o sesión** en Android permiten revisar el destino y ambos datos antes de usarlos. El PIN de Windows se oculta de nuevo al cambiar la sesión o perder el foco.
+- Si la primera consulta salió y nadie responde, Flash vuelve a buscar una sola vez sin ampliar la espera. También se puede buscar por IP. Los dos clientes evitan usar adaptadores de VPN reconocidos para anunciar Flash. Windows descarta resultados de la red anterior. Qetara respeta la política de acceso local del sistema.
+- Un envío de Flash sin acuse final queda como **Entrega sin confirmar**. El mensaje podría haber llegado. Antes de repetirlo, comprueba la recepción con la otra persona.
+- Las [pruebas de interfaz y conexión](docs/EXPERIENCE-2026-12-16.md) incluyen ambos idiomas, el teclado del emulador, cuatro tamaños de ventana en Windows y transferencias entre ambos.
 
 ## 1.4.5 — publicada
 

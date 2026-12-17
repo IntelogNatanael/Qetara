@@ -1,5 +1,9 @@
 # Validación de Qetara
 
+## Revisión del 16 de diciembre de 2026
+
+La [revisión de Android, Windows y Flash](EXPERIENCE-2026-12-16.md) distingue los recorridos de interfaz, las pruebas entre dispositivos por Wi-Fi y los ensayos con VPN. Para comprobar la distribución, consulta la [comparación con F-Droid 1.4.5](FLASH_UX-2026-12-16.md) y la [reproducción local del APK](EXPERIENCE-2026-12-16.md#código-para-la-prueba-conjunta). Los apartados siguientes describen compilaciones anteriores.
+
 ## Flujo Flash móvil — 12 de septiembre de 2026
 
 La [revisión Flash](../design/figma/mobile-flash-review/README.md) y la

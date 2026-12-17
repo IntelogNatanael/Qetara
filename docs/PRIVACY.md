@@ -6,6 +6,8 @@ Qetara permite compartir archivos y mensajes directamente entre dispositivos. No
 
 El descubrimiento anuncia información para reconocer y localizar dispositivos en la red local. Otros equipos de esa red pueden observar esos anuncios; un nombre visible no certifica quién controla el dispositivo. Los códigos de sesión y PIN deben compartirse únicamente con el destinatario previsto.
 
+En la versión en desarrollo del escritorio, la búsqueda automática de la sesión habitual da prioridad a Wi-Fi y Ethernet y omite las interfaces reconocidas como túneles o virtuales. Cuando el sistema solo ofrece interfaces sin identificar, Qetara puede usar la primera. Puedes indicar manualmente la dirección del otro equipo. El sistema decide por dónde se encamina el tráfico. Qetara no modifica la VPN.
+
 La respuesta pública de descubrimiento no revela si Qetara recuerda o confía en quien consulta. La verificación de identidad sigue realizándose al establecer una conexión autenticada.
 
 Los archivos y mensajes se envían al equipo seleccionado. El canal Wi-Fi permite comunicación con los participantes de la red que se hayan unido: revisa el contexto antes de enviar contenido.
@@ -13,6 +15,10 @@ Los archivos y mensajes se envían al equipo seleccionado. El canal Wi-Fi permit
 ## Flash: activación y consentimiento
 
 En la versión en desarrollo, para iniciar la búsqueda automática de Flash se usan direcciones de difusión de la red local. Se descartan las interfaces identificadas como VPN y las de punto a punto. El escritorio también excluye los adaptadores que identifica como virtuales. Los nombres de los adaptadores son indicios y pueden ser ambiguos. Este filtro afecta a los destinos de los anuncios de búsqueda. Las conexiones y respuestas siguen las rutas que permite el sistema operativo.
+
+En Android, la opción **Mantener la pantalla encendida** está desactivada al iniciar cada sesión de Flash. Si la activas, otras personas podrían ver el chat durante más tiempo. Solo se aplica mientras ves esa sesión. Puedes bloquear el teléfono a mano. Qetara no cambia el tiempo de bloqueo del sistema ni pide una excepción al ahorro de batería.
+
+Al tocar **Guardar nombre** en Android, Qetara guarda el alias de Flash en las preferencias privadas de la aplicación. Se conserva al cerrar Flash. Al guardar de nuevo el nombre predeterminado se elimina esa preferencia. Un alias puede permitir que alguien te reconozca en otra sesión. Elige uno que quieras compartir. El nombre no concede confianza ni sustituye la comparación del código.
 
 Flash está apagado al iniciar el proceso. Al activarlo, Qetara anuncia temporalmente su disponibilidad en la red local durante un máximo de 30 minutos. Su nombre, dirección, puerto e identificador temporal son observables por otros equipos de esa red. Flash no publica el código ni el PIN de la sesión habitual y no crea una relación de confianza permanente.
 
@@ -42,7 +48,7 @@ En Android, el PIN aparece oculto. Puedes tocar **Mostrar** para consultarlo y *
 
 En la versión de escritorio en desarrollo, el PIN se oculta al cambiar el código, crear otra sesión o pasar a otra ventana. Sigue oculto cuando regresas a Qetara. Esto controla la vista de Qetara. El sistema operativo puede conservar imágenes anteriores de la ventana.
 
-**Copiar sesión** en el escritorio coloca el código y el PIN en el portapapeles del sistema junto con el puerto y, cuando corresponde, la IP. **Copiar sin IP** sigue incluyendo el código y el PIN. Comparte el texto solo con la persona a la que quieres dar acceso. Qetara no sincroniza los portapapeles entre equipos.
+**Copiar sesión** en el escritorio coloca el código y el PIN en el portapapeles del sistema junto con el puerto y, cuando corresponde, la IP. **Copiar sin IP** sigue incluyendo el código y el PIN. Comparte el texto solo con la persona a la que quieres dar acceso. Qetara no sincroniza los portapapeles entre equipos. Si usas el historial o la sincronización del portapapeles del sistema, revisa sus ajustes antes de copiar las credenciales. Ocultar el PIN en pantalla no retira una copia previa.
 
 En Android, **Pegar código o sesión** lee el texto al pulsar el botón. Puedes preparar el código y el PIN del PC para revisarlos antes de aplicar el cambio. La acción no sustituye al equipo seleccionado ni inicia una transferencia.
 

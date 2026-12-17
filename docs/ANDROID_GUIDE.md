@@ -8,6 +8,10 @@ Esta guía describe la versión en desarrollo para Android 7.0 (API 24) o poster
 
 Abre **Flash** en los dos equipos para enviar un mensaje o un grupo de archivos por la misma Wi-Fi. Elige al destinatario y comprueba su dirección si se repite el nombre. Puedes preparar texto y archivos a la vez. **Enviar mensaje** envía el texto y conserva los adjuntos. El botón de envío de archivos hace lo mismo con la selección y conserva el texto.
 
+Antes de activarlo, pulsa **Cambiar nombre** si quieres mostrar un alias a los equipos cercanos. **Guardar nombre** lo conserva en este Android para las siguientes activaciones. Evita usar información personal. Puedes descartar la edición o volver al nombre original. Si el nombre no cabe, se conserva lo que tenías escrito y aparece un contador. Algunos emojis ocupan dos posiciones.
+
+Si el sistema bloquea la conexión, pulsa **Mostrar mi IP para recibir** si está disponible. Desde el otro equipo puedes buscar la dirección que aparece. **Ocultar mi IP** deja intacta la dirección que estabas buscando.
+
 Cada envío requiere comparar los cuatro grupos del código y aceptar en ambos equipos. Revisa los nombres, la cantidad y el tamaño antes de aceptar un lote. Verás el resultado de cada archivo. La sesión se apaga al cabo de 30 minutos y puedes detenerla antes desde **Detalles** o la notificación. La [guía de Flash](FLASH.md) explica la búsqueda, la recepción y qué hacer si la red impide encontrar al otro equipo.
 
 ## Elegir cómo conectar
@@ -28,7 +32,7 @@ El selector bajo el nombre Qetara también permite cambiar de modo. La vista **C
 3. En Android, entra en **Conectar → Misma Wi-Fi**. Si ves el permiso de Wi-Fi Direct, usa **Conectar con un PC por Wi-Fi**. Selecciona el PC cuando aparezca en **Equipos en esta red**. Para repetir la búsqueda, toca **Actualizar**.
 4. Si no aparece, abre **Conectar por dirección IP**, escribe la IP que muestra el PC y toca **Conectar por IP**. Escribe solo la dirección, como **192.168.1.8**, sin protocolo, puerto ni espacios.
 5. En **Sesión del otro equipo**, introduce el código y el PIN del PC. Si ya tienes los datos de **Copiar sesión** del PC en el portapapeles de Android, pulsa **Pegar código o sesión**. Qetara acepta los datos en español o inglés.
-6. Revisa el nombre y la IP junto a **Usar esta sesión**. Toca ese botón para aplicar el código y el PIN juntos. Luego elige **Abrir chat** o ve a **Enviar**. Aplicar esos datos no envía nada.
+6. Revisa el nombre y la IP junto a **Usar esta sesión**. Toca ese botón para aplicar el código y el PIN juntos. **Sesión preparada en este dispositivo** indica que los datos se aplicaron en el teléfono. El PC los comprobará al recibir la petición de envío. Elige **Abrir chat** o **Enviar archivos** para continuar.
 
 Si el PC va a enviar por primera vez a Android, usa en el PC el código y el PIN que muestra Android. El teléfono puede pedirte aprobar la conexión: compara la huella con **Ajustes → Este equipo** del PC, aprueba y vuelve a intentar el envío desde el PC.
 
@@ -36,7 +40,9 @@ Para volver al formulario, usa **Mostrar código y PIN** en Conectar. **Copiar c
 
 **Si los datos pegados son de otra IP o puerto**, el formulario conserva lo que habías escrito. Revisa el equipo seleccionado y elige la IP correcta en el PC al copiar la sesión. Si la copia no incluye una IP, verifica el destino con especial atención. Qetara no sincroniza los portapapeles de los dos dispositivos. Si usas Android 1.4.5 de F-Droid, escribe el PIN por separado y pega solo el código.
 
-**Si utilizas una VPN**, comprueba si admite conexiones a la red local. La dirección IP ayuda cuando no llegan los anuncios de búsqueda. Si tampoco responde al introducir la IP, verifica que el receptor sigue activo y que la red permite la conexión entre equipos.
+**Si el teléfono deja de responder al apagarse la pantalla**, vuelve a abrir Flash y repite la búsqueda. En la versión en desarrollo puedes usar **Flash → Detalles → Mantener la pantalla encendida**. Se aplica solo mientras ves esa sesión, gasta más batería y permite bloquear el teléfono a mano.
+
+**Si utilizas una VPN**, comprueba si admite conexiones a la red local. La dirección IP ayuda cuando no llegan los anuncios de búsqueda. Si tampoco responde al introducir la IP, verifica que el receptor sigue activo y que la red permite la conexión entre equipos. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
 
 El PIN está oculto mientras lo introduces. **Mostrar** permite comprobarlo sin abandonar el campo; **Ocultar** vuelve a cubrirlo. Al pausar la aplicación, girar la pantalla o cambiar la sesión, vuelve a ocultarse. También se oculta al perder el foco de la ventana, aunque Qetara siga activa, y no se revela automáticamente al regresar. Para mostrarlo otra vez, la ventana debe estar activa y tener el foco. Este ajuste se comprobó en emulador Android 16; puedes tocar **Ocultar** antes de abrir Recientes cuando necesites cubrirlo de inmediato.
 
@@ -101,17 +107,24 @@ Cuando un destinatario elegido deja de estar disponible, Qetara conserva esa int
 
 ## Chat directo
 
-En **Chat**, comprueba el destinatario antes de escribir. La dirección IP que elegiste manualmente en Conectar también sirve para Chat, aunque el descubrimiento no encuentre ese equipo. La sesión debe estar sincronizada o confirmada para ese destinatario. Los equipos disponibles aparecen como opciones desplazables horizontalmente. En una red Wi-Fi normal, el chat directo elige un destinatario. En Wi-Fi Direct, un cliente se dirige al anfitrión oficial; el anfitrión sólo ofrece equipos que ya han establecido una conexión verificada dentro del grupo actual. Los equipos conocidos únicamente por LAN no aparecen como participantes Direct.
+En **Chat**, comprueba el destinatario antes de escribir. La dirección IP que elegiste manualmente en Conectar también sirve para Chat, aunque el descubrimiento no encuentre ese equipo. La sesión debe estar sincronizada o confirmada para ese destinatario.
+
+- **Misma Wi-Fi** permite escribir a un equipo por vez. Si hay varios, abre **Cambiar equipo** en el encabezado. La lista muestra primero los equipos de confianza y conserva su orden al recibir avisos de actividad. Si dos nombres coinciden, comprueba la IP antes de enviar. Si hay más de cinco equipos, escribe parte del nombre o de la dirección en **Nombre o IP**. Buscar aquí solo filtra la lista y mantiene tu mensaje intacto.
+- **Wi-Fi Direct** permite al cliente escribir al anfitrión. El anfitrión puede elegir uno o varios equipos con conexión verificada en el grupo actual. Para adjuntar archivos, elige un solo destinatario.
+
+Si has elegido un equipo y **Enviar** sigue desactivado por falta de confirmación, pulsa **Confirmar sesión en Conectar**. Con letra grande y el teclado abierto verás **Revisar sesión**. Las dos opciones abren **Conectar**. Puedes revisar los datos y volver al chat con el texto intacto.
+
+El cambio de equipo conserva el borrador. Si estabas editando el código o el PIN, vuelve a **Conectar** y revisa esos cambios antes de elegir otro equipo.
 
 El cuadro permite escribir hasta **2.000 caracteres** y adjuntar archivos. Algunos símbolos, como los emojis, cuentan como dos o más unidades. Al acercarte al límite verás el contador. Si pegas demasiado texto, se conserva el borrador anterior. Si una acción no está disponible, el mensaje de la pantalla explica si falta un equipo, una sesión válida o una ruta compatible para los adjuntos. Los borradores de texto de Chat y Canal se mantienen separados al cambiar de pestaña. Enviar, Chat y Canal también guardan selecciones de archivos independientes: al volver a una pestaña recuperas sus adjuntos. Quitar adjuntos retira solo la selección de esa pestaña, sin borrar los archivos originales. Compartir hacia Qetara desde otra aplicación abre una selección en Enviar.
 
 Si cambia el destinatario de un borrador, revisa los equipos que aparecen en la confirmación. **Usar estos destinatarios** conserva el mensaje y los adjuntos para los nuevos equipos. Comprueba la selección antes de enviar.
 
-Usa el buscador para localizar texto o nombres de equipos en los mensajes guardados. El menú de cada mensaje permite copiar, compartir o eliminar su copia local; un mensaje con error puede ofrecer **Reintentar envío**. Si estás leyendo mensajes anteriores, el botón de mensajes nuevos permite volver al final.
+Usa el buscador para localizar texto o nombres de equipos en los mensajes guardados. El menú de cada mensaje permite copiar, compartir o eliminar su copia local. Si hay un error, puedes ver **Reintentar envío**. Mientras lees mensajes anteriores, pulsa el aviso de mensajes nuevos para volver al final. También puedes ir al último desde **Más acciones**.
 
-**Historial de chats directos** reúne los mensajes directos guardados en este Android; seleccionar un destinatario cambia a quién envías, pero no convierte ese historial en una conversación filtrada exclusiva de ese equipo.
+**Historial de chats directos** reúne los mensajes de los distintos equipos. El encabezado indica el destinatario del próximo envío. Revisa el nombre en cada mensaje para saber con quién hablaste. Chat y Canal comparten un límite de 300 mensajes guardados en Android.
 
-Eliminar un mensaje actúa sobre el historial de este Android. **Limpiar chat** elimina todos los mensajes locales del canal elegido, incluidos los que no aparecen en una búsqueda. No borra la copia que pueda conservar el otro equipo.
+**Borrar todos los chats directos** afecta a los mensajes directos de todos los equipos guardados en este Android. **Borrar historial del canal Wi-Fi** afecta solo al canal. Ambas opciones incluyen mensajes que la búsqueda oculta. Los mensajes que lleguen después de abrir la confirmación se conservan. Puedes tocar **Deshacer** durante el aviso. Al completar el borrado se cancelan los envíos pendientes de esos mensajes. El otro equipo conserva lo que ya recibió.
 
 ## Canal de la red Wi-Fi
 

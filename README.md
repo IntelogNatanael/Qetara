@@ -6,14 +6,9 @@ Qetara conecta Android y PC por tu red local. Entre dispositivos Android tambié
 
 Descarga Android desde [F-Droid](https://f-droid.org/packages/io.github.intelognatanael.qetara/) o desde [la última entrega en GitHub](https://github.com/IntelogNatanael/Qetara/releases/latest). Las entregas incluyen el APK firmado y sus sumas SHA-256; cada etiqueta identifica sus fuentes. El [informe de validación](https://github.com/IntelogNatanael/Qetara/blob/main/docs/VALIDATION-1.4.5.md) distingue las pruebas de cada candidata y el cierre de publicación. Consulta también [la receta y el estado de F-Droid](https://github.com/IntelogNatanael/Qetara/blob/main/fdroid/README.md).
 
-Las fuentes de desarrollo incluyen la [candidata de Flash en inglés y español](docs/FLASH_UX_BILINGUAL-2026-11-21.md),
-identificada por el commit `2f8d114584ea005d0ef29b111bb268f1fd9a2856`:
-arrastre de archivos en PC, acciones de envío según el contenido, eliminación
-individual de adjuntos y compositor compacto. Esta candidata conserva la versión
-interna 1.4.5; se distingue por su commit y los hashes de sus artefactos. No sustituye
-la entrega Android estable `v1.4.5` ni su APK en F-Droid.
+**Versión publicada el 4 de noviembre en F-Droid** · 1.4.5, código 12. El [estado de distribución](docs/FLASH_UX-2026-12-16.md) compara el APK de F-Droid con la receta de GitLab y la etiqueta de GitHub.
 
-La [revisión de uso de diciembre](docs/EXPERIENCE-2026-12-16.md) recoge los cambios posteriores, los recorridos probados y sus límites. El [estado de distribución](docs/FLASH_UX-2026-12-16.md) compara el paquete disponible en F-Droid con GitLab y GitHub.
+**En desarrollo** · La [revisión de diciembre](docs/EXPERIENCE-2026-12-16.md) reúne los cambios de Android, escritorio y comunicación entre ambos. Incluye la [candidata bilingüe de noviembre](docs/FLASH_UX_BILINGUAL-2026-11-21.md) (`2f8d114`), que añadió el arrastre de archivos en PC y la revisión individual de adjuntos. Estas fuentes conservan la versión interna 1.4.5. Usa el commit y el SHA-256 para distinguir las compilaciones de prueba.
 
 ## Empezar
 
@@ -22,7 +17,7 @@ La [revisión de uso de diciembre](docs/EXPERIENCE-2026-12-16.md) recoge los cam
 3. En el equipo que envía, elige el destino y usa el código y PIN de esa sesión.
 4. Elige uno o varios archivos y envíalos. Comprueba la confirmación antes de cerrar la aplicación.
 
-En Android puedes compartir hacia Qetara desde otras aplicaciones. Si tu red impide que los dispositivos se vean, usa la dirección local del receptor o, entre Android, Wi-Fi Direct.
+En Android también puedes elegir Qetara al compartir desde otra aplicación. Si no aparece el otro equipo, prueba su dirección IP local. Si tampoco responde, revisa el acceso a la red local en la [VPN](docs/USER_GUIDE.md#si-usas-proton-vpn) y el aislamiento entre equipos en el router. Entre dos Android compatibles también puedes usar Wi-Fi Direct.
 
 Consulta la [guía de uso](docs/USER_GUIDE.md) para conectar equipos, recuperar un envío y encontrar los archivos recibidos.
 
@@ -30,7 +25,9 @@ Consulta la [guía de uso](docs/USER_GUIDE.md) para conectar equipos, recuperar 
 
 **Flash es opcional y empieza apagado.** Actívalo en ambos equipos para compartir texto y archivos por la red local sin escribir un código de sesión o PIN. Elige el receptor y escribe, pega texto o adjunta archivos. Texto y archivos se envían por separado. Compara la verificación de ambas pantallas y acepta una vez en cada dispositivo para cada mensaje o lote. Los archivos se transfieren en orden y conservan resultados individuales. Puedes copiar el texto enviado o recibido, seguir el progreso, cancelar y abrir los archivos. La activación termina a los 30 minutos o cuando la desactives.
 
-Flash tiene una sesión temporal independiente; la conexión habitual, los mensajes y los controles avanzados siguen disponibles. Consulta [la guía de Flash](docs/FLASH.md), incluidos los pasos cuando la red impide descubrir equipos.
+Si el móvil deja de responder al bloquearse, vuelve a abrir Flash. En la versión de Android en desarrollo, [Mantener la pantalla encendida](docs/FLASH.md#si-el-móvil-deja-de-responder-con-la-pantalla-apagada) evita que se apague por inactividad mientras ves esa sesión.
+
+Para conversar con continuidad, usa **Chat** en la sesión habitual. Puedes mantenerla abierta mientras usas Flash. Consulta [la guía de Flash](docs/FLASH.md), incluidos los pasos cuando la red impide descubrir equipos.
 
 ## Qué incluye
 
