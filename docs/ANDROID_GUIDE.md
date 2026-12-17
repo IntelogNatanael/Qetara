@@ -2,7 +2,7 @@
 
 Qetara permite compartir archivos y mensajes entre equipos cercanos. No requiere una cuenta. Para empezar con un PC, conecta ambos equipos a la misma red Wi-Fi y abre Qetara en los dos.
 
-Esta guía describe la versión en desarrollo para Android 7.0 (API 24) o posterior. Si instalaste la versión 1.4.5 de F-Droid, algunas acciones e indicaciones pueden ser distintas. Consulta la [comparación de versiones](FLASH_UX-2026-12-16.md) y las [pruebas de la aplicación](VALIDATION.md).
+Esta guía describe Qetara 1.5.0 para Android 7.0 (API 24) o posterior. Si instalaste la versión 1.4.5 de F-Droid, algunas acciones e indicaciones pueden ser distintas. Consulta la [comparación de versiones](FLASH_UX-2026-12-16.md) y las [pruebas de la aplicación](VALIDATION.md).
 
 ## Flash opcional
 
@@ -30,7 +30,7 @@ El selector bajo el nombre Qetara también permite cambiar de modo. La vista **C
 1. Conecta el Android y el PC a la misma red Wi-Fi. Abre Qetara en ambos.
 2. En el PC, crea una sesión, pulsa **Activar recepción aquí** y comprueba que el puerto sea **8988** en **Ajustes**. Ten a mano su **IP**, **código de sesión** y **PIN de 6 dígitos**.
 3. En Android, entra en **Conectar → Misma Wi-Fi**. Si ves el permiso de Wi-Fi Direct, usa **Conectar con un PC por Wi-Fi**. Selecciona el PC cuando aparezca en **Equipos en esta red**. Para repetir la búsqueda, toca **Actualizar**.
-4. Si no aparece, abre **Conectar por dirección IP**, escribe la IP que muestra el PC y toca **Conectar por IP**. Escribe solo la dirección, como **192.168.1.8**, sin protocolo, puerto ni espacios.
+4. Si no aparece, abre **Conectar por dirección IP**, escribe la IP que muestra el PC y toca **Conectar por IP**. Escribe solo la dirección, sin protocolo, puerto ni espacios. Por ejemplo, **192.0.2.20** es una dirección ficticia. Usa la que aparezca en tu PC.
 5. En **Sesión del otro equipo**, introduce el código y el PIN del PC. Si ya tienes los datos de **Copiar sesión** del PC en el portapapeles de Android, pulsa **Pegar código o sesión**. Qetara acepta los datos en español o inglés.
 6. Revisa el nombre y la IP junto a **Usar esta sesión**. Toca ese botón para aplicar el código y el PIN juntos. **Sesión preparada en este dispositivo** indica que los datos se aplicaron en el teléfono. El PC los comprobará al recibir la petición de envío. Elige **Abrir chat** o **Enviar archivos** para continuar.
 
@@ -40,7 +40,7 @@ Para volver al formulario, usa **Mostrar código y PIN** en Conectar. **Copiar c
 
 **Si los datos pegados son de otra IP o puerto**, el formulario conserva lo que habías escrito. Revisa el equipo seleccionado y elige la IP correcta en el PC al copiar la sesión. Si la copia no incluye una IP, verifica el destino con especial atención. Qetara no sincroniza los portapapeles de los dos dispositivos. Si usas Android 1.4.5 de F-Droid, escribe el PIN por separado y pega solo el código.
 
-**Si el teléfono deja de responder al apagarse la pantalla**, vuelve a abrir Flash y repite la búsqueda. En la versión en desarrollo puedes usar **Flash → Detalles → Mantener la pantalla encendida**. Se aplica solo mientras ves esa sesión, gasta más batería y permite bloquear el teléfono a mano.
+**Si el teléfono deja de responder al apagarse la pantalla**, vuelve a abrir Flash y repite la búsqueda. En Qetara 1.5.0 puedes usar **Flash → Detalles → Mantener la pantalla encendida**. Se aplica solo mientras ves esa sesión, gasta más batería y permite bloquear el teléfono a mano.
 
 **Si utilizas una VPN**, comprueba si admite conexiones a la red local. La dirección IP ayuda cuando no llegan los anuncios de búsqueda. Si tampoco responde al introducir la IP, verifica que el receptor sigue activo y que la red permite la conexión entre equipos. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
 

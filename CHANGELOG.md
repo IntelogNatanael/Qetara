@@ -1,6 +1,6 @@
 # Cambios en Qetara
 
-## En desarrollo
+## 1.5.0
 
 - Android distingue una sesión abierta de un destinatario preparado. El código y el PIN se aplican juntos. La búsqueda automática se puede detener y volver a iniciar. Si hay una VPN, se muestran las opciones para comprobar el acceso a la red local.
 - Flash en Android agrupa los intercambios por equipo y permite buscar y responder. Conserva la posición de lectura, distingue la aprobación local de la remota y pide confirmar un cambio de destino si ya hay contenido preparado.

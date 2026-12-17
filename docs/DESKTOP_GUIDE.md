@@ -2,7 +2,7 @@
 
 Qetara permite compartir archivos y conversar entre equipos de una misma red local. Puedes conectar una PC con Android o con otra PC, sin crear una cuenta ni subir los archivos a un servicio de almacenamiento.
 
-Esta guía describe la [versión en desarrollo](EXPERIENCE-2026-12-16.md). Si usas 1.4.5, algunas acciones y nombres pueden variar.
+Esta guía describe la [versión 1.5.0](EXPERIENCE-2026-12-16.md). Si usas 1.4.5, algunas acciones y nombres pueden variar.
 
 ## Flash opcional
 
@@ -140,7 +140,7 @@ Comprueba que Qetara esté abierto, la recepción esté activa y ambos equipos e
 
 Si cambiaste de Wi-Fi o conectaste un cable de red, utiliza **Ajustes → Red local → Actualizar red**. La búsqueda automática omite los adaptadores que Qetara reconoce como túneles o redes virtuales. Puedes introducir la IP del receptor. Con una VPN, comprueba si permite el acceso a la red local. Si la conexión directa al receptor también está bloqueada, introducir su IP no bastará. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
 
-Si el móvil dejó de responder, enciende su pantalla, abre Flash en ambos equipos y vuelve a buscar. En la [versión de Android en desarrollo](FLASH.md#si-el-móvil-deja-de-responder-con-la-pantalla-apagada) puedes mantener la pantalla encendida durante ese intercambio.
+Si el móvil dejó de responder, enciende su pantalla, abre Flash en ambos equipos y vuelve a buscar. En la [versión 1.5.0 para Android](FLASH.md#si-el-móvil-deja-de-responder-con-la-pantalla-apagada) puedes mantener la pantalla encendida durante ese intercambio.
 
 En **Flash**, si no aparece ningún equipo o falla la búsqueda por IP, pulsa **Mostrar mi IP para recibir**. Esta opción aparece cuando Qetara identifica una dirección local de Wi-Fi o Ethernet. En el otro equipo, abre Flash, busca esa IP y elige el PC. Algunas redes admiten el envío desde un solo lado. Si buscas de nuevo, Qetara conserva el mensaje y espera a que elijas un receptor.
 

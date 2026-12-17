@@ -6,7 +6,7 @@ Qetara permite compartir archivos y mensajes directamente entre dispositivos. No
 
 El descubrimiento anuncia información para reconocer y localizar dispositivos en la red local. Otros equipos de esa red pueden observar esos anuncios; un nombre visible no certifica quién controla el dispositivo. Los códigos de sesión y PIN deben compartirse únicamente con el destinatario previsto.
 
-En la versión en desarrollo del escritorio, la búsqueda automática de la sesión habitual da prioridad a Wi-Fi y Ethernet y omite las interfaces reconocidas como túneles o virtuales. Cuando el sistema solo ofrece interfaces sin identificar, Qetara puede usar la primera. Puedes indicar manualmente la dirección del otro equipo. El sistema decide por dónde se encamina el tráfico. Qetara no modifica la VPN.
+En Qetara 1.5.0 para escritorio, la búsqueda automática de la sesión habitual da prioridad a Wi-Fi y Ethernet y omite las interfaces reconocidas como túneles o virtuales. Cuando el sistema solo ofrece interfaces sin identificar, Qetara puede usar la primera. Puedes indicar manualmente la dirección del otro equipo. El sistema decide por dónde se encamina el tráfico. Qetara no modifica la VPN.
 
 La respuesta pública de descubrimiento no revela si Qetara recuerda o confía en quien consulta. La verificación de identidad sigue realizándose al establecer una conexión autenticada.
 
@@ -14,7 +14,7 @@ Los archivos y mensajes se envían al equipo seleccionado. El canal Wi-Fi permit
 
 ## Flash: activación y consentimiento
 
-En la versión en desarrollo, para iniciar la búsqueda automática de Flash se usan direcciones de difusión de la red local. Se descartan las interfaces identificadas como VPN y las de punto a punto. El escritorio también excluye los adaptadores que identifica como virtuales. Los nombres de los adaptadores son indicios y pueden ser ambiguos. Este filtro afecta a los destinos de los anuncios de búsqueda. Las conexiones y respuestas siguen las rutas que permite el sistema operativo.
+En Qetara 1.5.0, Flash inicia la búsqueda automática con direcciones de difusión de la red local. Se descartan las interfaces identificadas como VPN y las de punto a punto. El escritorio también excluye los adaptadores que identifica como virtuales. Los nombres de los adaptadores son indicios y pueden ser ambiguos. Este filtro afecta a los destinos de los anuncios de búsqueda. Las conexiones y respuestas siguen las rutas que permite el sistema operativo.
 
 En Android, la opción **Mantener la pantalla encendida** está desactivada al iniciar cada sesión de Flash. Si la activas, otras personas podrían ver el chat durante más tiempo. Solo se aplica mientras ves esa sesión. Puedes bloquear el teléfono a mano. Qetara no cambia el tiempo de bloqueo del sistema ni pide una excepción al ahorro de batería.
 
@@ -46,7 +46,7 @@ En PC, los archivos recibidos se guardan en la carpeta que elijas. Las preferenc
 
 En Android, el PIN aparece oculto. Puedes tocar **Mostrar** para consultarlo y **Ocultar** para volver a cubrirlo. Qetara lo oculta de nuevo al pausar la aplicación, recrear la pantalla o cambiar la sesión. También lo oculta cuando su ventana pierde el foco, aunque Android mantenga la actividad abierta. Recuperar el foco no vuelve a revelarlo: para mostrarlo otra vez, Qetara debe estar activa y tener el foco. El valor de la sesión se conserva según las reglas anteriores; la elección de mostrarlo no se guarda. Este manejo del foco superó seis casos en emulador Android 16, incluidos dos recorridos de Recientes. La prueba específica del foco en el teléfono físico sigue pendiente; la sesión de depuración física quedó pausada a petición del usuario.
 
-En la versión de escritorio en desarrollo, el PIN se oculta al cambiar el código, crear otra sesión o pasar a otra ventana. Sigue oculto cuando regresas a Qetara. Esto controla la vista de Qetara. El sistema operativo puede conservar imágenes anteriores de la ventana.
+En Qetara 1.5.0 para escritorio, el PIN se oculta al cambiar el código, crear otra sesión o pasar a otra ventana. Sigue oculto cuando regresas a Qetara. Esto controla la vista de Qetara. El sistema operativo puede conservar imágenes anteriores de la ventana.
 
 **Copiar sesión** en el escritorio coloca el código y el PIN en el portapapeles del sistema junto con el puerto y, cuando corresponde, la IP. **Copiar sin IP** sigue incluyendo el código y el PIN. Comparte el texto solo con la persona a la que quieres dar acceso. Qetara no sincroniza los portapapeles entre equipos. Si usas el historial o la sincronización del portapapeles del sistema, revisa sus ajustes antes de copiar las credenciales. Ocultar el PIN en pantalla no retira una copia previa.
 

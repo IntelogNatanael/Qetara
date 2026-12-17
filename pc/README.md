@@ -57,10 +57,12 @@ Comandos interactivos:
 - `send "<ruta archivo>"` (usa host por defecto)
 - `exit`
 
-## Envío one-shot Qetara PC -> Android/PC
+## Enviar un archivo desde el PC a Android u otro PC
+
+En los ejemplos siguientes, `192.0.2.20` es una dirección ficticia. Sustitúyela por la que muestra el receptor y usa el código y el PIN de tu sesión.
 
 ```powershell
-.\gradlew.bat :pc:run --args="--no-gui --token ABCD1234 --pin 123456 --send-host 192.168.1.20 --send-file C:\Temp\foto.jpg --no-interactive"
+.\gradlew.bat :pc:run --args="--no-gui --token ABCD1234 --pin 123456 --send-host 192.0.2.20 --send-file C:\Temp\foto.jpg --no-interactive"
 ```
 
 ## Envío PC -> PC
@@ -81,10 +83,10 @@ En la PC emisora:
 4. Elige el archivo.
 5. Pulsa `Enviar archivo`.
 
-También puedes hacerlo por CLI:
+También puedes enviar el archivo desde la línea de comandos. Sustituye los datos del ejemplo por los de tu sesión.
 
 ```powershell
-.\gradlew.bat :pc:run --args="--no-gui --token ABCD1234 --pin 123456 --send-host 192.168.1.50 --send-file C:\Temp\documento.pdf --no-interactive"
+.\gradlew.bat :pc:run --args="--no-gui --token ABCD1234 --pin 123456 --send-host 192.0.2.20 --send-file C:\Temp\documento.pdf --no-interactive"
 ```
 
 ## Solo receptor (sin shell interactivo)

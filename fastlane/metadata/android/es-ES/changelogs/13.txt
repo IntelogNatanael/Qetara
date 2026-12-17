@@ -1,0 +1,3 @@
+Flash agrupa los mensajes por equipo. Busca, responde y vuelve a los mensajes nuevos sin perder el hilo. Si cambias de destinatario, eliges si llevas el borrador y los adjuntos.
+¿No aparece un equipo? Prueba con su IP local o inicia el envío desde el otro lado. En Detalles puedes mantener la pantalla encendida mientras ves Flash.
+En Conectar puedes pegar los datos de la sesión del PC y revisarlos antes de usarlos. Los diálogos respetan el tamaño de letra que elijas en Qetara.

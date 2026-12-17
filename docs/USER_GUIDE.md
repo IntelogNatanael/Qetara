@@ -19,7 +19,7 @@ Conecta ambos a la misma Wi-Fi. En PC crea una sesión y activa la recepción. E
 
 El código generado tiene ocho caracteres y el PIN seis cifras. Usa los que aparecen en la sesión activa. El intercambio automático de credenciales con aprobación de identidad está disponible entre Android compatibles; el PC utiliza código y PIN manuales.
 
-En la versión en desarrollo puedes usar **Copiar sesión** en Windows y, si tienes esos datos en el portapapeles de Android, **Pegar código o sesión**. Ambos equipos conservan sus propios portapapeles. Revisa el nombre y la IP en Android antes de pulsar **Usar esta sesión**. En Android 1.4.5 de F-Droid introduce el código y el PIN por separado.
+En Qetara 1.5.0 puedes usar **Copiar sesión** en Windows y, si tienes esos datos en el portapapeles de Android, **Pegar código o sesión**. Ambos equipos conservan sus propios portapapeles. Revisa el nombre y la IP en Android antes de pulsar **Usar esta sesión**. En Android 1.4.5 de F-Droid introduce el código y el PIN por separado.
 
 ## Si no conecta
 
@@ -31,7 +31,7 @@ En la versión en desarrollo puedes usar **Copiar sesión** en Windows y, si tie
 
 ### Si el móvil deja de responder al bloquearlo
 
-Abre Flash en los dos equipos y vuelve a buscar con las pantallas encendidas. Si así funciona, en la versión de Android en desarrollo puedes activar **Flash → Detalles → Mantener la pantalla encendida** durante el intercambio. Desactívala al terminar para ahorrar batería. Bloquear el teléfono manualmente siempre es posible.
+Abre Flash en los dos equipos y vuelve a buscar con las pantallas encendidas. Si así funciona, en Qetara 1.5.0 para Android puedes activar **Flash → Detalles → Mantener la pantalla encendida** durante el intercambio. Desactívala al terminar para ahorrar batería. Bloquear el teléfono manualmente siempre es posible.
 
 Si ya habías enviado algo, comprueba primero si llegó. **Volver a buscar** solo busca equipos. Repetir el envío puede crear una copia.
 

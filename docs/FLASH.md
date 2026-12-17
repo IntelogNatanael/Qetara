@@ -2,7 +2,7 @@
 
 Flash permite compartir texto y archivos puntuales por la red local sin preparar credenciales. Es una función que activas cuando la necesitas y está apagada al iniciar Qetara. No requiere cuenta ni internet. Ambos dispositivos deben usar una versión de Qetara compatible con la función que vas a utilizar.
 
-## Flash en la versión en desarrollo
+## Flash en Qetara 1.5.0
 
 Antes de activar Flash en Android, puedes usar **Cambiar nombre** y **Guardar nombre**. Elige un alias que puedas compartir en esa red. El nombre se conserva en el dispositivo. Cada activación tiene una identidad temporal distinta.
 
@@ -18,7 +18,7 @@ Si Qetara no consigue guardar el contenido, revisa el espacio libre en el recept
 
 ### Si el móvil deja de responder con la pantalla apagada
 
-Prueba con Flash abierto y las pantallas encendidas. En la versión de Android en desarrollo, **Flash → Detalles → Mantener la pantalla encendida** evita que se apague por inactividad mientras ves esa sesión. Empieza desactivada. Consume más batería y deja el chat a la vista, así que úsala solo cuando lo necesites. Puedes bloquear el teléfono manualmente. Al cerrar la pantalla de Flash o acabar la sesión, Qetara deja de pedir que la pantalla permanezca encendida.
+Prueba con Flash abierto y las pantallas encendidas. En Qetara 1.5.0 para Android, **Flash → Detalles → Mantener la pantalla encendida** evita que se apague por inactividad mientras ves esa sesión. Empieza desactivada. Consume más batería y deja el chat a la vista, así que úsala solo cuando lo necesites. Puedes bloquear el teléfono manualmente. Al cerrar la pantalla de Flash o acabar la sesión, Qetara deja de pedir que la pantalla permanezca encendida.
 
 Si hubo una entrega sin confirmar, comprueba en el otro equipo si el contenido llegó antes de enviarlo de nuevo. La [prueba con el teléfono bloqueado](EXPERIENCE-2026-12-16.md#el-oppo-con-la-pantalla-bloqueada) se hizo sin VPN.
 
@@ -32,7 +32,7 @@ Si hubo una entrega sin confirmar, comprueba en el otro equipo si el contenido l
 
 Cada búsqueda automática espera hasta diez segundos. Si el primer anuncio salió y ningún equipo contestó, Flash repite la consulta una vez al cabo de un segundo y medio. Solo utiliza direcciones de difusión que siguen disponibles. Al buscar una IP, recibir una respuesta válida o desactivar Flash se cancela el reintento. La consulta no incluye el mensaje ni los adjuntos.
 
-En la versión de escritorio en desarrollo, Flash evita enviar búsquedas automáticas por los adaptadores que reconoce como VPN o virtuales. Si esa es la única conexión compartida, prueba con la IP privada del otro equipo. Si la red no permite el tráfico entre ambos, la conexión directa también puede fallar. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
+En Qetara 1.5.0 para escritorio, Flash evita enviar búsquedas automáticas por los adaptadores que reconoce como VPN o virtuales. Si esa es la única conexión compartida, prueba con la IP privada del otro equipo. Si la red no permite el tráfico entre ambos, la conexión directa también puede fallar. Consulta los [pasos para Proton VPN](USER_GUIDE.md#si-usas-proton-vpn).
 
 La [revisión de diciembre](EXPERIENCE-2026-12-16.md) explica los cambios locales respecto a [la versión 1.4.5 publicada](FLASH_UX-2026-12-16.md).
 
@@ -53,7 +53,7 @@ Para intercambiar mensajes de Flash, usa Qetara 1.4.5 o posterior en ambos equip
 
 El mensaje y los archivos se envían por separado. En Android, al preparar adjuntos se reserva una copia privada de cada archivo. Si falta espacio, quita los adjuntos que ya no necesites o elige menos archivos. Al desactivar y reactivar Flash durante el mismo proceso puedes volver a usar la selección pendiente. [Cómo se retiran las copias](PRIVACY.md#flash-activación-y-consentimiento). Si el texto se rechaza o falla, permanece en el editor. La confirmación de entrega limpia el borrador enviado y conserva los cambios que hayas escrito después. El límite es de 16 KiB de texto UTF-8. Los saltos de línea y los espacios forman parte del mensaje. En escritorio usa **Intro** para añadir una línea y **Ctrl + Intro** para enviar el mensaje.
 
-Si la versión en desarrollo muestra **Entrega sin confirmar**, pregunta al otro equipo si le llegó el texto antes de repetir el envío. El mensaje puede haber llegado aunque la respuesta se haya perdido. Qetara no lo vuelve a enviar por su cuenta.
+Si Qetara muestra **Entrega sin confirmar**, pregunta al otro equipo si le llegó el texto antes de repetir el envío. El mensaje puede haber llegado aunque la respuesta se haya perdido. Qetara no lo vuelve a enviar por su cuenta.
 
 El texto recibido aparece en la conversación de Flash con la acción **Copiar**. Los mensajes de texto nuevos de Flash no aparecen como documentos en Descargas. Para conservar el historial en Android, usa **Chat**.
 

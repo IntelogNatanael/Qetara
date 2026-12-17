@@ -1,0 +1,3 @@
+Flash groups messages by device. Search, reply and catch up on new messages without losing your place. When switching devices, choose whether to move your draft and attachments.
+Device missing? Try its local IP address or send from the other device. Open Details to keep the screen on while viewing Flash.
+Paste and review session details from your PC before connecting. Dialogs follow the text size you choose in Qetara.
