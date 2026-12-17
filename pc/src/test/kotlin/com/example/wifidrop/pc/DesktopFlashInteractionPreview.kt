@@ -323,7 +323,7 @@ object DesktopFlashInteractionPreview {
             }
         }
         if (points.has("manual")) runCase("manual-ip-denied-and-retry", selectPeer = false) {
-            transport.denyNextLookup = true
+            transport.nextLookupFailure = "network_access_denied"
             click("receiver")
             click("manual")
             typeText(transport.peer.address)
@@ -338,12 +338,21 @@ object DesktopFlashInteractionPreview {
                 click("receiver")
                 click("manual")
             }
+            transport.nextLookupFailure = "discovery_failed"
             press(Key.NumPadEnter)
+            await("a silent address replaces the earlier local denial") {
+                state().session.search?.failureCode == "discovery_failed"
+            }
+            settle()
+            snapshot("manual-no-reply")
+            check(state().selectedPeer == null && transport.sentTexts.isEmpty())
+            assertDraft(INITIAL_DRAFT, "A silent address changed the message")
+            press(Key.Enter)
             await("new lookup after network access returns") {
                 state().session.search?.let { it.phase == FlashSearchPhase.FOUND && it.failureCode == null } == true
             }
             settle()
-            check(transport.lookups == List(2) { transport.peer.address to transport.peer.port })
+            check(transport.lookups == List(3) { transport.peer.address to transport.peer.port })
             check(state().selectedPeer == null && transport.sentTexts.isEmpty() && clipboard.reads == 0)
             assertDraft(INITIAL_DRAFT, "A network failure or retry changed the message")
         }
@@ -603,12 +612,13 @@ object DesktopFlashInteractionPreview {
         override fun discover() = listener.onState(active)
         override fun stop() = listener.onState(FlashState())
         val lookups = CopyOnWriteArrayList<Pair<String, Int>>()
-        @Volatile var denyNextLookup = false
+        @Volatile var nextLookupFailure: String? = null
         override fun discoverAt(address: String, port: Int) {
             lookups += address to port
-            val search = if (denyNextLookup) {
-                denyNextLookup = false
-                FlashSearch(address, port, FlashSearchPhase.FAILED, failureCode = "network_access_denied")
+            val failure = nextLookupFailure
+            nextLookupFailure = null
+            val search = if (failure != null) {
+                FlashSearch(address, port, FlashSearchPhase.FAILED, failureCode = failure)
             } else FlashSearch(address, port, FlashSearchPhase.FOUND, peer.id)
             active = active.copy(search = search)
             listener.onState(active)

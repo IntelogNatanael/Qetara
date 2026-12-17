@@ -733,8 +733,8 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
             if (search != null && search.address == null) {
                 val feedback = when (search.phase) {
                     FlashSearchPhase.SEARCHING -> flashCopy("Buscando equipos con Flash…", "Looking for devices with Flash…")
-                    FlashSearchPhase.NO_REPLY -> flashCopy("Ningún equipo respondió a esta búsqueda. Prueba con la IP del otro equipo.",
-                        "No device replied to this search. Try the other device’s IP address.")
+                    FlashSearchPhase.NO_REPLY -> flashCopy("Sin respuesta. Si buscas un móvil, enciende su pantalla y abre Flash.",
+                        "No reply. If you’re looking for a phone, wake its screen and open Flash.")
                     FlashSearchPhase.FAILED -> flashFailureText(search.failureCode ?: "discovery_failed").resolve()
                     FlashSearchPhase.FOUND -> null
                 }
@@ -832,8 +832,8 @@ private fun FlashReceiverDialog(controller: DesktopFlashController, peers: List<
             if (search?.phase == FlashSearchPhase.FAILED && target != null &&
                 search.address == target.address && search.port == target.port) {
                 Text(search.failureCode?.takeUnless { it == "discovery_failed" }?.let { flashFailureText(it).resolve() } ?: flashCopy(
-                    "El equipo no respondió. Comprueba la IP y que Flash siga activo. Si alguno usa una VPN, revisa su acceso a la red local.",
-                    "No reply. Check the IP and make sure Flash is still on. If either device uses a VPN, check its local network access."),
+                    "Sin respuesta. Comprueba la IP y abre Flash en ambos equipos con las pantallas encendidas. Si usas una VPN, revisa el acceso a la red local.",
+                    "No reply. Check the IP and open Flash on both devices with their screens on. If you use a VPN, check its local network access."),
                     color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
