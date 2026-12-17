@@ -1,10 +1,49 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.limitedUtf16
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ChatTextLimitTest {
+    @Test fun anUnnamedRecipientStillFallsBackToTheirAddressAfterSaving() {
+        assertEquals(null, optionalPeerLabel(null))
+        assertEquals(null, optionalPeerLabel(" \t "))
+        assertEquals("Sala 1", optionalPeerLabel(" Sala   1 "))
+        assertEquals("peer", optionalPeerLabel("peer"))
+    }
+
+    @Test fun senderAndRosterLabelsUseTheSameLimitWithoutDamagingTheMessage() {
+        val prefix = "A".repeat(63)
+        val label = prefix + "🙂"
+        val payload = ChatMessageScopeCodec.encodeUserPayload("Hola 🙂", ChatMessageScope.GLOBAL_LAN, senderLabel = label)
+        val message = ChatMessageScopeCodec.decodeFromTransport(payload) as ChatMessageScopeCodec.DecodedChatPayload.User
+        assertEquals("Hola 🙂", message.text)
+        assertEquals(prefix, message.senderLabel)
+        val peer = ChatTransportPeer("test", label, "192.0.2.20")
+        val encoded = ChatMessageScopeCodec.encodeDirectRoster(listOf(peer))
+        val roster = ChatMessageScopeCodec.decodeFromTransport(encoded) as ChatMessageScopeCodec.DecodedChatPayload.DirectRoster
+        assertEquals(peer.copy(label = prefix), roster.peers.single())
+    }
+
+    @Test fun aStoredNicknameCannotEndInHalfAnEmoji() {
+        val prefix = "n".repeat(47)
+        val exact = "n".repeat(46) + "🙂"
+        assertEquals(prefix, normalizePeerAlias(prefix + "🙂"))
+        assertEquals(prefix, normalizePeerAlias(prefix + '\uD83D'))
+        assertEquals(exact, normalizePeerAlias(exact))
+        assertEquals(exact, normalizePeerAlias(exact + "…"))
+    }
+
+    @Test fun nicknameNormalizationIsStableAndAllowsRemoval() {
+        val long = "n".repeat(46) + "  🙂"
+        assertEquals("n".repeat(46), normalizePeerAlias(long))
+        assertEquals("Sala de lectura", normalizePeerAlias("  Sala   de\tlectura  "))
+        assertEquals("", normalizePeerAlias(" \t "))
+        assertEquals(normalizePeerAlias(long), normalizePeerAlias(normalizePeerAlias(long)))
+    }
+
     @Test fun oversizedPasteNeverReplacesTheExistingSuffix() {
         val original = "Hola,\nfin del borrador 😃"
         var current = original

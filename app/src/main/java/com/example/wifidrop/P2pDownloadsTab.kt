@@ -1,5 +1,7 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.limitedUtf16
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

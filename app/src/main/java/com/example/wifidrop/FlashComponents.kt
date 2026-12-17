@@ -1,5 +1,7 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.limitedUtf16
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,10 +40,12 @@ import androidx.compose.ui.unit.dp
 import com.example.wifidrop.protocol.flash.FlashPeer
 import com.example.wifidrop.protocol.flash.FlashText as FlashTextAttachment
 
+internal const val FLASH_NAME_MAX_UNITS = 60
+
 /** Keep the saved label identical to what the Flash service can actually announce. */
 internal fun normalizedFlashLabel(value: String): String? =
     value.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
-        .trim().replace(Regex("\\s+"), " ").limitedUtf16(60).trimEnd().takeIf { it.isNotBlank() }
+        .trim().replace(Regex("\\s+"), " ").limitedUtf16(FLASH_NAME_MAX_UNITS).trimEnd().takeIf { it.isNotBlank() }
 
 @Composable
 internal fun FlashNameDialog(label: String, fallback: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
@@ -49,6 +53,7 @@ internal fun FlashNameDialog(label: String, fallback: String, onDismiss: () -> U
         mutableStateOf(TextFieldValue(label, TextRange(0, label.length)))
     }
     val name = remember(editor.text) { normalizedFlashLabel(editor.text) }
+    var editTooLong by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     QetaraAlertDialog(
         onDismissRequest = onDismiss,
@@ -58,16 +63,26 @@ internal fun FlashNameDialog(label: String, fallback: String, onDismiss: () -> U
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = editor, onValueChange = { if (it.text.length <= 60) editor = it },
+                    value = editor, onValueChange = {
+                        editTooLong = it.text.length > FLASH_NAME_MAX_UNITS
+                        if (!editTooLong) editor = it
+                    },
                     label = { Text(stringResource(R.string.flash_visible_name)) },
-                    singleLine = true, isError = name == null,
+                    singleLine = true, isError = name == null || editTooLong,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { name?.let(onSave) }),
-                    supportingText = { Text(stringResource(R.string.flash_name_hint)) },
+                    supportingText = { Text(stringResource(if (editTooLong) R.string.shell_name_too_long else R.string.flash_name_hint)) },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus), shape = RoundedCornerShape(16.dp)
                 )
+                if (editor.text.length >= FLASH_NAME_MAX_UNITS - 10 || editTooLong) {
+                    Text("${editor.text.length}/$FLASH_NAME_MAX_UNITS", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.align(Alignment.End))
+                }
                 if (editor.text != fallback) {
-                    TextButton(onClick = { editor = TextFieldValue(fallback, TextRange(0, fallback.length)) },
+                    TextButton(onClick = {
+                        editTooLong = false
+                        editor = TextFieldValue(fallback, TextRange(0, fallback.length))
+                    },
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.flash_restore_name))
                     }

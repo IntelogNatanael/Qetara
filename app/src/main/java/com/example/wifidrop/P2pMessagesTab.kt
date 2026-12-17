@@ -1,4 +1,6 @@
 package com.example.wifidrop
+
+import com.example.wifidrop.protocol.limitedUtf16
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -1620,7 +1622,7 @@ private fun ChatMessageCard(
     actionError?.let { message ->
         QetaraAlertDialog(
             onDismissRequest = { actionError = null },
-            text = { Text(appString(message)) },
+            text = { Text(appString(message), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { actionError = null }) { Text(appString(R.string.shell_done)) }
             }

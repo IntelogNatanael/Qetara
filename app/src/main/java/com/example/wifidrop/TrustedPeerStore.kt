@@ -2,8 +2,15 @@ package com.example.wifidrop
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.wifidrop.protocol.limitedUtf16
+import com.example.wifidrop.protocol.sanitizePeerLabel
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal const val PEER_ALIAS_MAX_UNITS = 48
+
+internal fun normalizePeerAlias(raw: String): String =
+    raw.trim().replace(Regex("\\s+"), " ").limitedUtf16(PEER_ALIAS_MAX_UNITS).trimEnd()
 
 data class TrustedPeer(
     val id: String,
@@ -35,9 +42,9 @@ object TrustedPeerStore {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = sanitizeId(obj.optString("id"))
                     if (id.isBlank()) continue
-                    val label = sanitizeLabel(obj.optString("label"))
+                    val label = sanitizePeerLabel(obj.optString("label"))
                     val ts = obj.optLong("trusted_at", 0L)
-                    val alias = sanitizeAlias(obj.optString("alias"))
+                    val alias = normalizePeerAlias(obj.optString("alias"))
                     val favorite = obj.optBoolean("favorite", false)
                     val lastKnownIp = sanitizeIp(obj.optString("last_ip")).ifBlank { null }
                     val lastSeenAt = obj.optLong("last_seen_at", 0L)
@@ -88,7 +95,7 @@ object TrustedPeerStore {
         val peerId = sanitizeId(peerIdRaw)
         if (peerId.isBlank()) return
 
-        val label = sanitizeLabel(labelRaw)
+        val label = sanitizePeerLabel(labelRaw)
         val now = System.currentTimeMillis()
         val existingSelf = all(context).firstOrNull { it.id == peerId }
 
@@ -136,7 +143,7 @@ object TrustedPeerStore {
     fun setAlias(context: Context, peerIdRaw: String, aliasRaw: String) {
         val peerId = sanitizeId(peerIdRaw)
         if (peerId.isBlank()) return
-        val alias = sanitizeAlias(aliasRaw)
+        val alias = normalizePeerAlias(aliasRaw)
         val next = all(context).map { peer ->
             if (peer.id == peerId) peer.copy(alias = alias) else peer
         }
@@ -148,7 +155,7 @@ object TrustedPeerStore {
         val peerId = sanitizeId(peerIdRaw)
         if (peerId.isBlank()) return
         val ip = sanitizeIp(ipRaw).ifBlank { null }
-        val label = sanitizeLabel(labelRaw)
+        val label = sanitizePeerLabel(labelRaw)
         val now = System.currentTimeMillis()
         val next = all(context).map { peer ->
             if (peer.id == peerId) {
@@ -215,15 +222,6 @@ object TrustedPeerStore {
 
     private fun sanitizeId(raw: String): String {
         return raw.trim().take(80)
-    }
-
-    private fun sanitizeLabel(raw: String): String {
-        val clean = raw.trim().replace(Regex("\\s+"), " ").take(64)
-        return if (clean.isBlank()) "peer" else clean
-    }
-
-    private fun sanitizeAlias(raw: String): String {
-        return raw.trim().replace(Regex("\\s+"), " ").take(48)
     }
 
     private fun sanitizeIp(raw: String): String {

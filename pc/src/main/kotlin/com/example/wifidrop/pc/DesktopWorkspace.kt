@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wifidrop.protocol.DEFAULT_PORT
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
 import java.io.File
 
 internal data class DesktopWorkspaceState(
@@ -785,7 +786,21 @@ private fun SettingsCards(state: DesktopWorkspaceState, actions: DesktopWorkspac
 @Composable
 private fun DeviceSettingsCard(state: DesktopWorkspaceState, actions: DesktopWorkspaceActions) {
     WorkspaceCard(desktopCopy("Este equipo", "This device")) {
-        OutlinedTextField(state.deviceName, actions.onDeviceNameChange, label = { Text(desktopCopy("Nombre visible", "Display name")) }, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+        var editTooLong by remember(state.deviceName, state.settingsLocked) { mutableStateOf(false) }
+        OutlinedTextField(state.deviceName, { candidate ->
+            editTooLong = candidate.length > MAX_PEER_LABEL_UNITS
+            if (!editTooLong) actions.onDeviceNameChange(candidate)
+        }, label = { Text(desktopCopy("Nombre visible", "Display name")) },
+            isError = editTooLong, singleLine = true, enabled = !state.settingsLocked, modifier = Modifier.fillMaxWidth())
+        if (editTooLong) {
+            Text(desktopCopy("El nombre es demasiado largo. Se mantuvo el texto anterior.",
+                "That name is too long. Your text is unchanged."), color = MaterialTheme.colors.error,
+                style = MaterialTheme.typography.body2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (state.deviceName.length >= MAX_PEER_LABEL_UNITS - 10 || editTooLong) {
+            Text("${state.deviceName.length}/$MAX_PEER_LABEL_UNITS", style = MaterialTheme.typography.caption,
+                color = qetaraMuted, modifier = Modifier.align(Alignment.End))
+        }
         if (state.flashActive) Text(desktopCopy("Flash usará el nombre nuevo la próxima vez que lo actives.",
             "Flash will use the new name the next time you turn it on."), style = MaterialTheme.typography.caption, color = qetaraMuted)
         Text(desktopCopy("Huella de identidad", "Identity fingerprint"), style = MaterialTheme.typography.subtitle2, color = qetaraInk)

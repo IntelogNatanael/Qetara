@@ -1,5 +1,8 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
+import com.example.wifidrop.protocol.limitedUtf16
+
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.edit
@@ -134,6 +137,6 @@ object ChannelFileOfferStore {
     }
 
     private fun sanitizeLabel(raw: String): String {
-        return raw.trim().replace(Regex("\\s+"), " ").ifBlank { appString(R.string.conn_device) }.take(64)
+        return raw.trim().replace(Regex("\\s+"), " ").ifBlank { appString(R.string.conn_device) }.limitedUtf16(MAX_PEER_LABEL_UNITS)
     }
 }

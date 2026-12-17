@@ -1,5 +1,8 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
+import com.example.wifidrop.protocol.limitedUtf16
+
 import android.content.Context
 import androidx.core.content.edit
 import org.json.JSONArray
@@ -108,7 +111,7 @@ object TransferHistoryStore {
             bytes = bytes,
             outcome = outcome,
             timestampMs = now,
-            peerLabel = peerLabel?.take(64),
+            peerLabel = peerLabel?.limitedUtf16(MAX_PEER_LABEL_UNITS),
             peerIp = peerIp?.take(64),
             route = route,
             errorCause = errorCause?.take(240)

@@ -2,6 +2,8 @@ package com.example.wifidrop.pc
 
 import java.io.File
 import com.example.wifidrop.protocol.DEFAULT_PORT
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
+import com.example.wifidrop.protocol.limitedUtf16
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Properties
@@ -19,7 +21,7 @@ internal data class DesktopPreferences(
             if (!file.isFile) return DesktopPreferences()
             val values = Properties().apply { file.inputStream().use(::load) }
             DesktopPreferences(
-                deviceLabel = values.getProperty("deviceLabel", "").take(64),
+                deviceLabel = values.getProperty("deviceLabel", "").limitedUtf16(MAX_PEER_LABEL_UNITS),
                 outputDirectory = values.getProperty("outputDirectory", ""),
                 port = values.getProperty("port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT,
                 retries = values.getProperty("retries")?.toIntOrNull()?.takeIf { it in 1..10 } ?: 3,
@@ -32,7 +34,7 @@ internal data class DesktopPreferences(
     fun save(file: File) {
         file.parentFile?.mkdirs()
         val values = Properties().apply {
-            setProperty("deviceLabel", deviceLabel)
+            setProperty("deviceLabel", deviceLabel.limitedUtf16(MAX_PEER_LABEL_UNITS))
             setProperty("outputDirectory", outputDirectory)
             setProperty("port", port.toString())
             setProperty("retries", retries.toString())

@@ -111,6 +111,8 @@ import com.example.wifidrop.protocol.requireValidToken
 import com.example.wifidrop.protocol.sanitizeClientId
 import com.example.wifidrop.protocol.sanitizeFileName
 import com.example.wifidrop.protocol.sanitizePeerLabel
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
+import com.example.wifidrop.protocol.limitedUtf16
 import com.example.wifidrop.protocol.toHexLower
 import kr.jclab.noise.protocol.CipherState
 import kr.jclab.noise.protocol.HandshakeState
@@ -1430,7 +1432,7 @@ internal fun encodeDesktopChannelFileOffer(offer: DesktopChannelFileOffer): Stri
         "file_name" to offer.fileName.take(160),
         "file_size_bytes" to offer.fileSizeBytes,
         "sender_id" to offer.senderId.take(80),
-        "sender_label" to offer.senderLabel.take(64),
+        "sender_label" to offer.senderLabel.limitedUtf16(MAX_PEER_LABEL_UNITS),
         "sender_ip" to offer.senderIp.orEmpty().take(64),
         "created_at_ms" to offer.createdAtMs
     )
@@ -1441,7 +1443,7 @@ internal fun encodeDesktopChannelFileRequest(request: DesktopChannelFileRequest)
         "kind" to "file_request",
         "offer_id" to request.offerId.take(120),
         "requester_id" to request.requesterId.take(80),
-        "requester_label" to request.requesterLabel.take(64),
+        "requester_label" to request.requesterLabel.limitedUtf16(MAX_PEER_LABEL_UNITS),
         "requester_ip" to request.requesterIp.orEmpty().take(64)
     )
 }
@@ -2811,7 +2813,7 @@ private fun runDesktopGui(cli: CliArgs) {
                     },
                     onTokenChange = { revokeChannelFileOffers(); tokenText = desktopTokenInput(it) },
                     onPinChange = { revokeChannelFileOffers(); pinText = it.trim() },
-                    onDeviceNameChange = { deviceLabelText = it.take(64) },
+                    onDeviceNameChange = { deviceLabelText = it },
                     onOutputDirectoryChange = { outputDirText = it },
                     onHostChange = {
                         if (it.trim() != hostText) {

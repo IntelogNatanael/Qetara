@@ -8,6 +8,23 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TransferValidationTest {
+    @Test fun deviceNamesKeepOnlyCompleteEmojiAtTheSharedLimit() {
+        val prefix = "a".repeat(63)
+        val exact = "a".repeat(62) + "🧭"
+        assertEquals(prefix, sanitizePeerLabel(prefix + "🧭extra"))
+        assertEquals(exact, sanitizePeerLabel("  $exact!"))
+        assertEquals(prefix, sanitizePeerLabel(prefix + '\uD83E'))
+        assertEquals("peer", sanitizePeerLabel(" \t"))
+    }
+
+    @Test fun aLabelStaysTheSameWhenStoredAndAnnouncedAgain() {
+        val name = "A".repeat(62) + "  🧭"
+        val cleaned = sanitizePeerLabel(name)
+        assertEquals("A".repeat(62), cleaned)
+        assertEquals(cleaned, sanitizePeerLabel(cleaned))
+        assertFailsWith<IllegalArgumentException> { name.limitedUtf16(-1) }
+    }
+
     @Test fun emptyFileCannotCarryBytes() {
         assertFailsWith<IllegalArgumentException> { requireValidFileChunk(0L, 0L, 1) }
         assertEquals(0L, requireValidResumeOffset(0L, 0L))

@@ -23,6 +23,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.wifidrop.protocol.sanitizeFileName
 import com.example.wifidrop.protocol.sanitizePeerLabel
+import com.example.wifidrop.protocol.limitedUtf16
 import com.example.wifidrop.protocol.flash.*
 import com.example.wifidrop.protocol.flash.FlashText as FlashTextAttachment
 import kotlinx.coroutines.*
@@ -96,6 +97,7 @@ class FlashForegroundService : Service() {
     }
 
     private fun startFlash(rawLabel: String) {
+        val label = sanitizePeerLabel(rawLabel.ifBlank { Build.MODEL }).limitedUtf16(FLASH_NAME_MAX_UNITS).trimEnd()
         ticket = fence.activate()
         val activation = ticket
         FlashAndroidRuntime.update {
@@ -103,13 +105,12 @@ class FlashForegroundService : Service() {
                 progress = emptyMap(), sendingText = false,
                 results = it.results.filterNot { result -> result.isTextMessage }.map { result -> result.copy(peer = null) },
                 confirmedOperationId = null,
-                deviceLabel = sanitizePeerLabel(rawLabel.ifBlank { Build.MODEL }).take(60))
+                deviceLabel = label)
         }
         startupJob = scope.launch {
             try {
                 val started = withContext(Dispatchers.IO) {
                     val folder = File(getExternalFilesDir(null) ?: filesDir, "WifiDropReceived").apply { mkdirs() }
-                    val label = sanitizePeerLabel(rawLabel.ifBlank { Build.MODEL }).take(60)
                     val created = FlashEngine(label, folder, listener(activation), FlashConfig(
                         discoveryBroadcastAddresses = { NetworkUtils.currentFlashNetworkSnapshot(this@FlashForegroundService).broadcastAddresses },
                         // An accepted connection can remain in TIME_WAIT after Flash stops.

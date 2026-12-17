@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.Density
+import java.awt.event.KeyEvent as AwtKeyEvent
 import java.io.File
 import java.util.Locale
 import javax.swing.SwingUtilities
@@ -58,6 +59,7 @@ object DesktopWorkspaceInteractionPreview {
             onOpenFlash = { flash = true }, onLeaveFlash = { flash = false },
             onChatVisibilityChange = { chatVisible = it },
             onCopySession = { copiedSessions.add(it) },
+            onDeviceNameChange = { state = state.copy(deviceName = it) },
             onRemoveFile = { removed -> state = state.copy(filePaths = state.filePaths.filterNot { it == removed.absolutePath }) },
             onSend = { fileSends++; state = state.copy(sendingPhase = DesktopTaskPhase.RUNNING, sendingStatus = desktopCopy("Enviando…", "Sending…")) },
             onCancelSend = { state = state.copy(sendingPhase = DesktopTaskPhase.IDLE, sendingStatus = desktopCopy("Envío cancelado.", "Sending cancelled."),
@@ -262,11 +264,34 @@ object DesktopWorkspaceInteractionPreview {
                 check(!state.sendingBusy && state.sendingOutcome == DesktopSendOutcome.CANCELLED)
                 check(state.filePaths == listOf(other.absolutePath))
                 println("PASS remove, send, cancel and keep original files")
+                val beforeSettings = state
+                val fullName = "A".repeat(61) + "FIN"
+                onEdt { state = state.copy(receiverPhase = DesktopTaskPhase.IDLE, deviceName = fullName) }
+                render()
+                check(!state.settingsLocked)
+                click(75, 344)
+                click(242, 192)
+                fun typeNameChar(c: Char) {
+                    onEdt {
+                        val event = AwtKeyEvent(java.awt.Canvas(), AwtKeyEvent.KEY_TYPED, 0L, 0, AwtKeyEvent.VK_UNDEFINED, c)
+                        scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, c.code, nativeEvent = event))
+                    }
+                    render()
+                }
+                typeNameChar('X')
+                check(state.deviceName == fullName) { "Overlong edit deleted the end of the display name" }
+                snapshot("full-name")
+                key(Key.A, ctrl = true)
+                typeNameChar('Q')
+                check(state.deviceName == "Q") { "Could not replace the name after reaching the limit" }
+                snapshot("replaced-name")
+                onEdt { state = beforeSettings }
+                render()
             }
             click(74, 230)
             check(chatVisible && !flash) { "Chat did not regain visibility" }
             snapshot("back-to-chat")
-            println("PASS workspace navigation")
+            println("PASS workspace navigation and display name edits at the limit")
             val first = DesktopDesignPreview.approvalFixture("flash-approval-receive")
             onEdt { approval = first }
             snapshot("approval")

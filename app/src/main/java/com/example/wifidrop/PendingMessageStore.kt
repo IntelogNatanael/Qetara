@@ -2,6 +2,7 @@ package com.example.wifidrop
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.wifidrop.protocol.sanitizePeerLabel
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -50,7 +51,7 @@ object PendingMessageStore {
                     val token = FileTransfer.normalizeToken(obj.optString("token"))
                     val pin = TransferSecurity.normalizePin(obj.optString("pin"))
                     val clientId = sanitizeClientId(obj.optString("client_id"))
-                    val deviceLabel = sanitizeLabel(obj.optString("device_label"))
+                    val deviceLabel = sanitizePeerLabel(obj.optString("device_label"))
 
                     if (targetIp.isBlank() || message.isBlank()) continue
                     if (!FileTransfer.isValidToken(token) || !TransferSecurity.isValidPin(pin)) continue
@@ -61,7 +62,7 @@ object PendingMessageStore {
                             id = id,
                             chatMessageId = chatMessageId,
                             targetIp = targetIp,
-                            peerLabel = sanitizeLabel(obj.optString("peer_label")).ifBlank { null },
+                            peerLabel = optionalPeerLabel(obj.optString("peer_label")),
                             scope = parseScope(obj.optString("scope")),
                             message = message,
                             token = token,
@@ -158,13 +159,13 @@ object PendingMessageStore {
         return task.copy(
             chatMessageId = task.chatMessageId.trim().take(80),
             targetIp = sanitizeIp(task.targetIp),
-            peerLabel = sanitizeLabel(task.peerLabel.orEmpty()).ifBlank { null },
+            peerLabel = optionalPeerLabel(task.peerLabel),
             scope = task.scope,
             message = sanitizeMessage(task.message),
             token = FileTransfer.normalizeToken(task.token),
             pin = TransferSecurity.normalizePin(task.pin),
             clientId = sanitizeClientId(task.clientId),
-            deviceLabel = sanitizeLabel(task.deviceLabel),
+            deviceLabel = sanitizePeerLabel(task.deviceLabel),
             trackChatStatus = task.trackChatStatus,
             retriesUsed = task.retriesUsed.coerceAtLeast(0),
             maxRetries = task.maxRetries.coerceIn(1, 4),
@@ -180,11 +181,6 @@ object PendingMessageStore {
 
     private fun sanitizeIp(raw: String): String {
         return raw.trim().take(64)
-    }
-
-    private fun sanitizeLabel(raw: String): String {
-        val clean = raw.trim().replace(Regex("\\s+"), " ").take(64)
-        return if (clean.isBlank()) "peer" else clean
     }
 
     private fun sanitizeClientId(raw: String): String {

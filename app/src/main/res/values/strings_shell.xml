@@ -264,6 +264,7 @@
     <string name="shell_focus_stage">Focus %1$s</string>
     <string name="shell_device_label">Device: %1$s</string>
     <string name="shell_nickname">Nickname</string>
+    <string name="shell_name_too_long">That name is too long. Your text is unchanged.</string>
     <string name="shell_empty_removes_nickname">Leave it blank to remove the nickname.</string>
     <string name="shell_save">Save</string>
     <string name="shell_created_by">Created by Intelog Natanael</string>

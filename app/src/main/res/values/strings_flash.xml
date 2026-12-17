@@ -109,7 +109,7 @@
     <string name="flash_request_remaining">Request valid for %1$s</string>
     <string name="flash_requesting_connection">Requesting a connection. Compare the verification on both devices.</string>
     <string name="flash_save_name">Save name</string>
-    <string name="flash_name_hint">Saved on this device and shown on your network when Flash is on. Up to 60 characters.</string>
+    <string name="flash_name_hint">Saved on this device and shown on your network when Flash is on. Some emoji count as two characters.</string>
     <string name="flash_restore_name">Use original name</string>
     <string name="flash_saved_downloads">Saved to Downloads / Qetara.</string>
     <string name="flash_saved_downloads_unconfirmed">Saved to Downloads / Qetara. Could not confirm delivery to the other device.</string>

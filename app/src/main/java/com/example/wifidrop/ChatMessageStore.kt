@@ -2,6 +2,9 @@ package com.example.wifidrop
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
+import com.example.wifidrop.protocol.limitedUtf16
+import com.example.wifidrop.protocol.sanitizePeerLabel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -26,6 +29,9 @@ enum class ChatMessageScope {
     GLOBAL_LAN,
     DIRECT_CHANNEL
 }
+
+/** A missing label must keep the address fallback available, including after a queued retry. */
+internal fun optionalPeerLabel(raw: String?): String? = raw?.takeIf { it.isNotBlank() }?.let(::sanitizePeerLabel)
 
 data class ChatTransportPeer(
     val id: String,
@@ -107,7 +113,7 @@ object ChatMessageScopeCodec {
             .put("scope", scope.name)
             .put("text", sanitizeChatText(textRaw))
         senderId?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("sender_id", it.take(80)) }
-        senderLabel?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("sender_label", it.take(64)) }
+        senderLabel?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("sender_label", it.limitedUtf16(MAX_PEER_LABEL_UNITS)) }
         senderIp?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("sender_ip", it.take(64)) }
         return TRANSPORT_MARKER + payload.toString()
     }
@@ -124,10 +130,10 @@ object ChatMessageScopeCodec {
             .put("kind", KIND_DIRECT_RELAY)
             .put("text", sanitizeChatText(textRaw))
             .put("sender_id", senderId.trim().take(80))
-            .put("sender_label", senderLabel.trim().take(64))
+            .put("sender_label", senderLabel.trim().limitedUtf16(MAX_PEER_LABEL_UNITS))
             .put("target_ip", targetIp.trim().take(64))
         targetPeerId?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("target_peer_id", it.take(80)) }
-        targetLabel?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("target_label", it.take(64)) }
+        targetLabel?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("target_label", it.limitedUtf16(MAX_PEER_LABEL_UNITS)) }
         return TRANSPORT_MARKER + payload.toString()
     }
 
@@ -140,7 +146,7 @@ object ChatMessageScopeCodec {
             .put("kind", KIND_CHANNEL_RELAY)
             .put("text", sanitizeChatText(textRaw))
             .put("sender_id", senderId.trim().take(80))
-            .put("sender_label", senderLabel.trim().take(64))
+            .put("sender_label", senderLabel.trim().limitedUtf16(MAX_PEER_LABEL_UNITS))
         return TRANSPORT_MARKER + payload.toString()
     }
 
@@ -151,7 +157,7 @@ object ChatMessageScopeCodec {
             arr.put(
                 JSONObject()
                     .put("id", peer.id.trim().take(80))
-                    .put("label", peer.label.trim().take(64))
+                    .put("label", peer.label.trim().limitedUtf16(MAX_PEER_LABEL_UNITS))
                     .put("ip", peer.ip.trim().take(64))
             )
         }
@@ -169,7 +175,7 @@ object ChatMessageScopeCodec {
             .put("file_name", offer.fileName.trim().take(160))
             .put("file_size_bytes", offer.fileSizeBytes)
             .put("sender_id", offer.senderId.trim().take(80))
-            .put("sender_label", offer.senderLabel.trim().take(64))
+            .put("sender_label", offer.senderLabel.trim().limitedUtf16(MAX_PEER_LABEL_UNITS))
             .put("sender_ip", offer.senderIp.orEmpty().trim().take(64))
             .put("created_at_ms", offer.createdAtMs)
             .toString()
@@ -180,7 +186,7 @@ object ChatMessageScopeCodec {
             .put("kind", KIND_FILE_REQUEST)
             .put("offer_id", request.offerId.trim().take(120))
             .put("requester_id", request.requesterId.trim().take(80))
-            .put("requester_label", request.requesterLabel.trim().take(64))
+            .put("requester_label", request.requesterLabel.trim().limitedUtf16(MAX_PEER_LABEL_UNITS))
             .put("requester_ip", request.requesterIp.orEmpty().trim().take(64))
             .toString()
     }
@@ -210,16 +216,16 @@ object ChatMessageScopeCodec {
                 KIND_DIRECT_RELAY -> DecodedChatPayload.DirectRelayRequest(
                     text = sanitizeChatText(payload.optString("text")),
                     senderId = payload.optString("sender_id").trim().take(80),
-                    senderLabel = payload.optString("sender_label").trim().take(64),
+                    senderLabel = payload.optString("sender_label").trim().limitedUtf16(MAX_PEER_LABEL_UNITS),
                     targetPeerId = payload.optString("target_peer_id").trim().takeIf { it.isNotBlank() }?.take(80),
                     targetIp = payload.optString("target_ip").trim().take(64),
-                    targetLabel = payload.optString("target_label").trim().takeIf { it.isNotBlank() }?.take(64)
+                    targetLabel = payload.optString("target_label").trim().takeIf { it.isNotBlank() }?.limitedUtf16(MAX_PEER_LABEL_UNITS)
                 )
 
                 KIND_CHANNEL_RELAY -> DecodedChatPayload.ChannelRelayRequest(
                     text = sanitizeChatText(payload.optString("text")),
                     senderId = payload.optString("sender_id").trim().take(80),
-                    senderLabel = payload.optString("sender_label").trim().take(64)
+                    senderLabel = payload.optString("sender_label").trim().limitedUtf16(MAX_PEER_LABEL_UNITS)
                 )
 
                 KIND_ROSTER -> {
@@ -234,7 +240,7 @@ object ChatMessageScopeCodec {
                             add(
                                 ChatTransportPeer(
                                     id = id,
-                                    label = item.optString("label").trim().take(64).ifBlank { ip },
+                                    label = item.optString("label").trim().limitedUtf16(MAX_PEER_LABEL_UNITS).ifBlank { ip },
                                     ip = ip
                                 )
                             )
@@ -250,7 +256,7 @@ object ChatMessageScopeCodec {
                         fileName = payload.optString("file_name").trim().take(160).ifBlank { "archivo" },
                         fileSizeBytes = payload.optLong("file_size_bytes", -1L),
                         senderId = payload.optString("sender_id").trim().take(80),
-                        senderLabel = payload.optString("sender_label").trim().take(64).ifBlank { appString(R.string.conn_device) },
+                        senderLabel = payload.optString("sender_label").trim().limitedUtf16(MAX_PEER_LABEL_UNITS).ifBlank { appString(R.string.conn_device) },
                         senderIp = payload.optString("sender_ip").trim().takeIf { it.isNotBlank() }?.take(64),
                         uri = null,
                         createdAtMs = payload.optLong("created_at_ms", System.currentTimeMillis())
@@ -261,7 +267,7 @@ object ChatMessageScopeCodec {
                     ChannelFileRequest(
                         offerId = payload.optString("offer_id").trim().take(120),
                         requesterId = payload.optString("requester_id").trim().take(80),
-                        requesterLabel = payload.optString("requester_label").trim().take(64).ifBlank { appString(R.string.conn_device) },
+                        requesterLabel = payload.optString("requester_label").trim().limitedUtf16(MAX_PEER_LABEL_UNITS).ifBlank { appString(R.string.conn_device) },
                         requesterIp = payload.optString("requester_ip").trim().takeIf { it.isNotBlank() }?.take(64)
                     )
                 )
@@ -274,7 +280,7 @@ object ChatMessageScopeCodec {
                     },
                     text = sanitizeChatText(payload.optString("text")),
                     senderId = payload.optString("sender_id").trim().takeIf { it.isNotBlank() }?.take(80),
-                    senderLabel = payload.optString("sender_label").trim().takeIf { it.isNotBlank() }?.take(64),
+                    senderLabel = payload.optString("sender_label").trim().takeIf { it.isNotBlank() }?.limitedUtf16(MAX_PEER_LABEL_UNITS),
                     senderIp = payload.optString("sender_ip").trim().takeIf { it.isNotBlank() }?.take(64)
                 )
             }
@@ -330,7 +336,7 @@ object ChatMessageStore {
                             status = status,
                             text = text,
                             timestampMs = obj.optLong("timestamp_ms", 0L),
-                            peerLabel = sanitizeLabel(obj.optString("peer_label")).ifBlank { null },
+                            peerLabel = optionalPeerLabel(obj.optString("peer_label")),
                             peerIp = sanitizeIp(obj.optString("peer_ip")).ifBlank { null },
                             errorCause = obj.optString("error").takeIf { it.isNotBlank() }?.take(240),
                             channelDelivery = readChannelDelivery(obj.optJSONObject("channel_delivery"))
@@ -367,7 +373,7 @@ object ChatMessageStore {
             status = status,
             text = sanitizeChatText(text),
             timestampMs = now,
-            peerLabel = sanitizeLabel(peerLabel.orEmpty()).ifBlank { null },
+            peerLabel = optionalPeerLabel(peerLabel),
             peerIp = sanitizeIp(peerIp.orEmpty()).ifBlank { null },
             errorCause = errorCause?.take(240)
         )
@@ -388,7 +394,7 @@ object ChatMessageStore {
             status = ChatMessageStatus.RECEIVED,
             text = sanitizeChatText(text),
             timestampMs = now,
-            peerLabel = sanitizeLabel(peerLabel.orEmpty()).ifBlank { null },
+            peerLabel = optionalPeerLabel(peerLabel),
             peerIp = sanitizeIp(peerIp.orEmpty()).ifBlank { null },
             errorCause = null
         )
@@ -482,7 +488,7 @@ object ChatMessageStore {
     private fun sanitize(entry: ChatMessageEntry): ChatMessageEntry {
         return entry.copy(
             text = sanitizeChatText(entry.text),
-            peerLabel = sanitizeLabel(entry.peerLabel.orEmpty()).ifBlank { null },
+            peerLabel = optionalPeerLabel(entry.peerLabel),
             peerIp = sanitizeIp(entry.peerIp.orEmpty()).ifBlank { null },
             errorCause = entry.errorCause?.take(240)
         )
@@ -513,10 +519,6 @@ object ChatMessageStore {
             ChatMessageScope.DIRECT_CHANNEL.name -> ChatMessageScope.DIRECT_CHANNEL
             else -> ChatMessageScope.DIRECT
         }
-    }
-
-    private fun sanitizeLabel(raw: String): String {
-        return raw.trim().replace(Regex("\\s+"), " ").take(64)
     }
 
     private fun sanitizeIp(raw: String): String {

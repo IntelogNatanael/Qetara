@@ -40,6 +40,7 @@ const val NOISE_HANDSHAKE_MAX_FRAME = 4096
 const val MAX_SECURE_FRAME_BYTES = 128 * 1024
 const val MAX_SECURE_FILE_CHUNK_BYTES = 48 * 1024
 const val MAX_MESSAGE_CHARS = 2000
+const val MAX_PEER_LABEL_UNITS = 64
 const val MAX_TRANSPORT_MESSAGE_CHARS = 16 * 1024
 
 private val tokenRegex = Regex("^[A-Z0-9]{4,32}$")
@@ -114,8 +115,15 @@ fun sanitizeClientId(raw: String): String {
     return clean
 }
 
+/** Bound legacy values and previews without keeping half of a supplementary character. */
+fun String.limitedUtf16(maxUnits: Int): String {
+    require(maxUnits >= 0)
+    val end = minOf(length, maxUnits)
+    return substring(0, if (end > 0 && this[end - 1].isHighSurrogate()) end - 1 else end)
+}
+
 fun sanitizePeerLabel(name: String): String {
-    val cleaned = name.trim().replace(Regex("\\s+"), " ").take(64)
+    val cleaned = name.trim().replace(Regex("\\s+"), " ").limitedUtf16(MAX_PEER_LABEL_UNITS).trimEnd()
     return if (cleaned.isBlank()) "peer" else cleaned
 }
 

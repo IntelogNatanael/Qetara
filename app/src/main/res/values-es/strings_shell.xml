@@ -264,6 +264,7 @@
     <string name="shell_focus_stage">Foco %1$s</string>
     <string name="shell_device_label">Equipo: %1$s</string>
     <string name="shell_nickname">Apodo</string>
+    <string name="shell_name_too_long">El nombre es demasiado largo. Se mantuvo el texto anterior.</string>
     <string name="shell_empty_removes_nickname">Déjalo vacío para quitar el apodo.</string>
     <string name="shell_save">Guardar</string>
     <string name="shell_created_by">Creado por Intelog Natanael</string>

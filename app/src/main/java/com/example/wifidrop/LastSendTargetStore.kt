@@ -1,5 +1,8 @@
 package com.example.wifidrop
 
+import com.example.wifidrop.protocol.MAX_PEER_LABEL_UNITS
+import com.example.wifidrop.protocol.limitedUtf16
+
 import android.content.Context
 import androidx.core.content.edit
 
@@ -27,7 +30,7 @@ object LastSendTargetStore {
     fun set(context: Context, ipRaw: String, labelRaw: String) {
         val ip = ipRaw.trim().take(64)
         if (ip.isBlank()) return
-        val label = labelRaw.trim().take(64).ifBlank { appString(R.string.conn_last_destination) }
+        val label = labelRaw.trim().limitedUtf16(MAX_PEER_LABEL_UNITS).ifBlank { appString(R.string.conn_last_destination) }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit {
                 putString(KEY_IP, ip)

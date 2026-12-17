@@ -844,7 +844,8 @@ internal fun P2pScreen(
                             stringResource(
                                 R.string.shell_forget_device_body,
                                 peer?.let(TrustedPeerStore::displayName) ?: stringResource(R.string.shell_this_device)
-                            )
+                            ),
+                            modifier = Modifier.verticalScroll(rememberScrollState())
                         )
                     },
                     confirmButton = {
@@ -859,7 +860,7 @@ internal fun P2pScreen(
                 QetaraAlertDialog(
                     onDismissRequest = { confirmClose = false },
                     title = { Text(stringResource(R.string.session_close_question)) },
-                    text = { Text(stringResource(R.string.session_close_warning)) },
+                    text = { Text(stringResource(R.string.session_close_warning), Modifier.verticalScroll(rememberScrollState())) },
                     confirmButton = {
                         TextButton(onClick = { confirmClose = false; onSetSessionEnabled(false) }) {
                             Text(stringResource(R.string.shell_close_session), color = MaterialTheme.colorScheme.error)
@@ -3161,8 +3162,9 @@ internal fun P2pScreen(
                 val editingPeerId = aliasEditorPeerId.orEmpty()
                 val editingPeer = state.trustedPeers.firstOrNull { it.id == editingPeerId }
                 val savedAlias = editingPeer?.alias.orEmpty()
-                val normalizedSavedAlias = savedAlias.trim().replace(Regex("\\s+"), " ").take(48)
-                val normalizedDraftAlias = aliasEditorValue.trim().replace(Regex("\\s+"), " ").take(48)
+                val normalizedSavedAlias = normalizePeerAlias(savedAlias)
+                val normalizedDraftAlias = normalizePeerAlias(aliasEditorValue)
+                var editTooLong by remember(editingPeerId) { mutableStateOf(false) }
                 val hasAliasChanges = normalizedDraftAlias != normalizedSavedAlias
                 QetaraAlertDialog(
                     onDismissRequest = {
@@ -3171,22 +3173,33 @@ internal fun P2pScreen(
                     },
                     title = { Text(stringResource(R.string.shell_edit_nickname)) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(UiSpaceS)) {
+                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiSpaceS)) {
                             Text(
                                 stringResource(R.string.shell_device_label, (editingPeer?.label ?: editingPeerId.take(8)).toString()),
                                 style = MaterialTheme.typography.bodySmall
                             )
                             OutlinedTextField(
                                 value = aliasEditorValue,
-                                onValueChange = { aliasEditorValue = it.take(48) },
+                                onValueChange = {
+                                    editTooLong = it.length > PEER_ALIAS_MAX_UNITS
+                                    if (!editTooLong) aliasEditorValue = it
+                                },
+                                isError = editTooLong,
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.shell_nickname)) },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Text(
-                                stringResource(R.string.shell_empty_removes_nickname),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            if (editTooLong) {
+                                Text(stringResource(R.string.shell_name_too_long), color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Text(stringResource(R.string.shell_empty_removes_nickname),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (aliasEditorValue.length >= PEER_ALIAS_MAX_UNITS - 10 || editTooLong) {
+                                Text("${aliasEditorValue.length}/$PEER_ALIAS_MAX_UNITS", style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.align(Alignment.End))
+                            }
                         }
                     },
                     confirmButton = {

@@ -109,7 +109,7 @@
     <string name="flash_request_remaining">Solicitud válida durante %1$s</string>
     <string name="flash_requesting_connection">Solicitando conexión. Compara la verificación en ambos equipos.</string>
     <string name="flash_save_name">Guardar nombre</string>
-    <string name="flash_name_hint">Se guarda en este dispositivo y se muestra en tu red al activar Flash. Hasta 60 caracteres.</string>
+    <string name="flash_name_hint">Se guarda en este dispositivo y se muestra en tu red al activar Flash. Algunos emojis cuentan como dos caracteres.</string>
     <string name="flash_restore_name">Usar el nombre original</string>
     <string name="flash_saved_downloads">Guardado en Descargas / Qetara.</string>
     <string name="flash_saved_downloads_unconfirmed">Guardado en Descargas / Qetara. No se pudo confirmar la entrega al otro equipo.</string>

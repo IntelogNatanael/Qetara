@@ -73,10 +73,6 @@ fun buildFavoriteRemovedUndoPlan(): P2pUndoFeedbackPlan {
     )
 }
 
-fun normalizePeerAlias(raw: String): String {
-    return raw.trim().replace(Regex("\\s+"), " ").take(48)
-}
-
 fun buildAliasUpdateFeedback(
     normalizedAlias: String,
     currentAlias: String

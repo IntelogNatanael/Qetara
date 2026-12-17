@@ -7,6 +7,7 @@ import com.example.wifidrop.ConnectionSnapshot
 import com.example.wifidrop.KnownPeerSnapshot
 import com.example.wifidrop.TrustedPeer
 import com.example.wifidrop.TrustedPeerStore
+import com.example.wifidrop.normalizePeerAlias
 import com.example.wifidrop.backend.P2pBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

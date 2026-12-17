@@ -23,6 +23,25 @@ class DesktopExperienceTest {
     }
 
     @Test
+    fun preferencesAndFlashKeepTheSameCompleteDeviceName() {
+        val root = Files.createTempDirectory("qetara-name-test-").toFile()
+        try {
+            val file = File(root, "preferences.properties")
+            val prefix = "A".repeat(63)
+            val exact = "A".repeat(62) + "🧭"
+            DesktopPreferences(deviceLabel = exact).save(file)
+            assertEquals(exact, DesktopPreferences.load(file).deviceLabel)
+            val oversized = prefix + "🧭"
+            DesktopPreferences(deviceLabel = oversized).save(file)
+            assertEquals(prefix, DesktopPreferences.load(file).deviceLabel)
+            assertEquals(prefix, desktopFlashName(oversized))
+            val legacy = Properties().apply { setProperty("deviceLabel", prefix + '\uD83E') }
+            file.outputStream().use { legacy.store(it, null) }
+            assertEquals(prefix, DesktopPreferences.load(file).deviceLabel)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
     fun invalidSavedSettingsRecoverToUsableDefaults() {
         val root = Files.createTempDirectory("qetara-preferences-test-").toFile()
         try {

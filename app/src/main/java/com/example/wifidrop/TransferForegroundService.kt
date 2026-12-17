@@ -2194,14 +2194,11 @@ class TransferForegroundService : Service() {
         val peerId = intent.getStringExtra(EXTRA_TRUST_PEER_ID).orEmpty()
         if (peerId.isBlank()) return
         val alias = intent.getStringExtra(EXTRA_PEER_ALIAS).orEmpty()
-        val normalizeAlias: (String) -> String = { raw ->
-            raw.trim().replace(Regex("\\s+"), " ").take(48)
-        }
         val currentAlias = TrustedPeerStore.all(applicationContext)
             .firstOrNull { it.id == peerId }
             ?.alias
             .orEmpty()
-        if (normalizeAlias(alias) == normalizeAlias(currentAlias)) {
+        if (normalizePeerAlias(alias) == normalizePeerAlias(currentAlias)) {
             _state.update { it.copy(receiverStatus = getString(R.string.rt_alias_unchanged)) }
             return
         }
