@@ -34,13 +34,13 @@
     <string name="flash_device_label">Equipo: %1$s</string>
     <string name="flash_discovery_description">Activa Flash en el otro equipo y conéctalo a la misma red local.</string>
     <string name="flash_discovery_requested">Buscando equipos con Flash…</string>
-    <string name="flash_search_no_reply">Sin respuesta. Prueba con la IP que aparece en «Detalles» del otro equipo. Una VPN en cualquiera de los dos puede limitar la conexión.</string>
+    <string name="flash_search_no_reply">Sin respuesta. Abre Flash en ambos equipos con las pantallas encendidas. Prueba con la IP de «Detalles» del otro equipo.</string>
     <string name="flash_choose_address_result">Elegir %1$s · %2$s</string>
     <string name="flash_error_approval_expired">La confirmación caducó. Vuelve a solicitar el envío desde el equipo emisor y compara el nuevo código en ambos equipos.</string>
     <string name="flash_error_batch_incompatible">El otro equipo no admite una confirmación por lote. Actualiza Qetara en ambos equipos.</string>
     <string name="flash_error_busy">El otro equipo ya está atendiendo una transferencia. Espera y vuelve a intentar.</string>
     <string name="flash_error_cancelled">Transferencia cancelada. Puedes volver a intentarlo cuando quieras.</string>
-    <string name="flash_address_no_reply">El equipo no respondió. Comprueba la IP y que Flash siga activo. Si alguno usa una VPN, revisa su acceso a la red local.</string>
+    <string name="flash_address_no_reply">Sin respuesta. Comprueba la IP y abre Flash en ambos equipos con las pantallas encendidas. Si usas una VPN, revisa el acceso a la red local.</string>
     <string name="flash_network_access_denied">El sistema impidió la conexión. Revisa si la VPN o el cortafuegos permiten el acceso a la red local.</string>
     <string name="flash_network_unreachable">No hay una ruta al otro equipo. Comprueba que ambos sigan en la misma red local.</string>
     <string name="flash_show_my_ip">Mostrar mi IP para recibir</string>
@@ -126,6 +126,8 @@
     <string name="flash_sending_to">Enviando a %1$s</string>
     <string name="flash_session_ended">Flash terminó. Los archivos recibidos se conservan.</string>
     <string name="flash_session_expired">Terminó el tiempo de Flash. Actívalo de nuevo cuando lo necesites.</string>
+    <string name="flash_keep_screen_on">Mantener la pantalla encendida</string>
+    <string name="flash_keep_screen_help">Solo mientras ves esta sesión de Flash. Consume más batería. Puedes bloquear el teléfono cuando quieras.</string>
     <string name="flash_session_help">Flash sigue activo al volver a Qetara. Al apagarlo, los archivos recibidos se conservan.</string>
     <string name="flash_show_less">Mostrar menos</string>
     <string name="flash_size_gb">%1$.1f GB</string>

@@ -86,6 +86,7 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
             val host = instrumentation.startActivitySync(Intent(context, FlashActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as FlashActivity
             activity = host
+            if (conversationOnly || composerOnly) assertSessionDisplay(host, directory, checks)
             if (conversationOnly) {
                 // This separate route never reads or writes the device clipboard.
                 assertConversation(host, peer, directory, checks, exerciseCopy = false)
@@ -392,6 +393,73 @@ internal class FlashTextUiScenario(private val instrumentation: Instrumentation)
         ui.click(sendFile)
         check(textSends == 1 && fileSends == 1)
         checks += "short_composer_scroll_reaches_two_independent_48dp_actions"
+    }
+
+    private fun assertSessionDisplay(host: FlashActivity, directory: File, checks: MutableList<String>) {
+        val saved = FlashAndroidRuntime.state.value
+        val title = appString(R.string.flash_keep_screen_on)
+        val details = appString(R.string.flash_details)
+        val close = appString(R.string.flash_close)
+        fun holdsScreen(view: android.view.View): Boolean = view.keepScreenOn ||
+            view is android.view.ViewGroup && (0 until view.childCount).any { holdsScreen(view.getChildAt(it)) }
+        fun expect(enabled: Boolean) {
+            ui.await("Flash activity keepScreenOn=$enabled") {
+                var actual = !enabled
+                instrumentation.runOnMainSync { actual = holdsScreen(host.window.decorView) }
+                actual == enabled
+            }
+        }
+        fun openDetails() {
+            ui.click(details)
+            ui.visible(appString(R.string.flash_active_title))
+            ui.scrollTo(title)
+        }
+        fun activateNext(suffix: String) {
+            instrumentation.runOnMainSync {
+                FlashAndroidRuntime.update { saved.copy(engine = checkNotNull(saved.engine).copy(localId = "next-$suffix")) }
+            }
+            ui.visible(details)
+            expect(false)
+        }
+        try {
+            openDetails()
+            expect(false)
+            val toggle = ui.enabledClickTarget(ui.visible(title))
+            check(ui.bounds(toggle).height() >= (48 * host.resources.displayMetrics.density).toInt())
+            ui.click(toggle)
+            expect(true)
+            ui.capture(host, directory, "flash-screen-on")
+            ui.click(close)
+            ui.visible(details)
+            expect(true)
+            checks += "screen_on_is_opt_in_and_outlives_the_details_dialog"
+
+            openDetails()
+            ui.click(title)
+            expect(false)
+            ui.click(title)
+            expect(true)
+            ui.click(close)
+            activateNext("while-open")
+            checks += "screen_on_can_be_disabled_and_does_not_follow_another_activation"
+
+            render(host, 2f)
+            openDetails()
+            ui.click(title)
+            expect(true)
+            ui.capture(host, directory, "flash-screen-on-large")
+            ui.click(close)
+            instrumentation.runOnMainSync {
+                FlashAndroidRuntime.update { it.copy(phase = FlashAndroidPhase.STOPPING, engine = null) }
+            }
+            expect(false)
+            activateNext("after-stop")
+            checks += "screen_on_is_reachable_at_200_percent_and_released_as_stopping_starts"
+        } finally {
+            instrumentation.runOnMainSync { FlashAndroidRuntime.update { saved } }
+            render(host, 1f)
+            expect(false)
+        }
     }
 
     private fun assertConversation(

@@ -358,6 +358,8 @@ internal fun FlashSessionDetails(
     remaining: String,
     addresses: List<String>,
     vpnActive: Boolean,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChange: (Boolean) -> Unit,
     notificationsAllowed: Boolean,
     onAllowNotifications: () -> Unit
 ) {
@@ -368,6 +370,15 @@ internal fun FlashSessionDetails(
         Text(addresses.ifEmpty { listOf(stringResource(R.string.flash_unavailable)) }.joinToString(" · "),
             style = MaterialTheme.typography.bodyLarge)
         if (vpnActive) Text(stringResource(R.string.lan_vpn_help), style = MaterialTheme.typography.bodyMedium)
+        Column {
+            PreferenceToggleRow(
+                title = stringResource(R.string.flash_keep_screen_on),
+                checked = keepScreenOn,
+                onCheckedChange = onKeepScreenOnChange
+            )
+            Text(stringResource(R.string.flash_keep_screen_help), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Text(stringResource(R.string.flash_session_help), style = MaterialTheme.typography.bodyMedium)
         if (!notificationsAllowed) {
             Text(stringResource(R.string.flash_notifications_description), style = MaterialTheme.typography.bodySmall)

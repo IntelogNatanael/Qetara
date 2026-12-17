@@ -34,13 +34,13 @@
     <string name="flash_device_label">Device: %1$s</string>
     <string name="flash_discovery_description">Turn on Flash on the other device and connect it to the same local network.</string>
     <string name="flash_discovery_requested">Looking for devices with Flash…</string>
-    <string name="flash_search_no_reply">No reply. Try the IP shown in Details on the other device. A VPN on either device may limit the connection.</string>
+    <string name="flash_search_no_reply">No reply. Open Flash on both devices with their screens on. Try the IP shown in Details on the other device.</string>
     <string name="flash_choose_address_result">Choose %1$s · %2$s</string>
     <string name="flash_error_approval_expired">The confirmation expired. Request the transfer again from the sending device and compare the new code on both devices.</string>
     <string name="flash_error_batch_incompatible">The other device does not support one confirmation per batch. Update Qetara on both devices.</string>
     <string name="flash_error_busy">The other device is already handling a transfer. Wait and try again.</string>
     <string name="flash_error_cancelled">Transfer cancelled. You can try again whenever you like.</string>
-    <string name="flash_address_no_reply">No reply. Check the IP and make sure Flash is still on. If either device uses a VPN, check its local network access.</string>
+    <string name="flash_address_no_reply">No reply. Check the IP and open Flash on both devices with their screens on. If you use a VPN, check its local network access.</string>
     <string name="flash_network_access_denied">The system blocked the connection. Check whether your VPN or firewall allows local network access.</string>
     <string name="flash_network_unreachable">No route to the other device. Make sure both devices are still on the same local network.</string>
     <string name="flash_show_my_ip">Show my IP to receive</string>
@@ -126,6 +126,8 @@
     <string name="flash_sending_to">Sending to %1$s</string>
     <string name="flash_session_ended">Flash has ended. Received files have been kept.</string>
     <string name="flash_session_expired">Flash’s time is up. Turn it on again whenever you need it.</string>
+    <string name="flash_keep_screen_on">Keep the screen on</string>
+    <string name="flash_keep_screen_help">Only while viewing this Flash session. Uses more battery. You can still lock your phone at any time.</string>
     <string name="flash_session_help">Flash stays active when you return to Qetara. Received files are kept when you turn it off.</string>
     <string name="flash_show_less">Show less</string>
     <string name="flash_size_gb">%1$.1f GB</string>

@@ -32,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -115,6 +116,11 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     var missingReply by remember { mutableStateOf<FlashPeer?>(null) }
     var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
     var showSessionDetails by rememberSaveable { mutableStateOf(false) }
+    // An opt-in belongs to the visible Flash activity and this activation only.
+    // A saved Boolean alone could leak into a new activation after process recreation.
+    val activationId = state.engine?.takeIf { state.active && it.expiresAtMs > now }?.localId?.takeIf { it.isNotBlank() }
+    var screenOnFor by rememberSaveable(activationId) { mutableStateOf<String?>(null) }
+    val keepScreenOn = activationId != null && screenOnFor == activationId
     var notice by rememberSaveable { mutableStateOf<Int?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val copy = rememberDownloadCopyActions(snackbar)
@@ -273,6 +279,8 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
                     remaining = flashRemaining(state.engine?.expiresAtMs ?: now, now),
                     addresses = state.localAddresses,
                     vpnActive = state.vpnActive,
+                    keepScreenOn = keepScreenOn,
+                    onKeepScreenOnChange = { enabled -> screenOnFor = if (enabled) activationId else null },
                     notificationsAllowed = notificationsAllowed,
                     onAllowNotifications = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -458,7 +466,7 @@ internal fun FlashScreen(activity: FlashActivity, onBack: () -> Unit) {
     }
 
     Scaffold(
-        modifier = Modifier.imePadding(),
+        modifier = Modifier.imePadding().then(if (keepScreenOn) Modifier.keepScreenOn() else Modifier),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbar) },
