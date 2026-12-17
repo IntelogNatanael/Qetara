@@ -53,11 +53,17 @@ public final class FlashCompatibility {
             loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, FlashCompatibility.class.getClassLoader());
             require(type("FlashEngine").getClassLoader() == loader, "Remove protocol jars from the parent classpath");
             var spec = type("FlashConfig");
-            // The two production constructors differ only by two trailing options.
+            // Options after bindAddress vary by version. Match known signatures and keep discovery off.
+            Class<?>[] signature = {int.class, int.class, long.class, long.class, int.class, int.class,
+                long.class, int.class, boolean.class, String.class, loader.loadClass("kotlin.jvm.functions.Function0"),
+                boolean.class, Integer.class};
             var constructor = Arrays.stream(spec.getConstructors())
-                .filter(c -> !c.isSynthetic() && (c.getParameterCount() == 10 || c.getParameterCount() == 12))
-                .findFirst().orElseThrow();
-            var options = new Object[]{0, 8989, 60000L, 10000L, 4000, 5000, 1048576L, 1, false, LOCAL, null, false};
+                .filter(c -> switch (c.getParameterCount()) {
+                    case 10, 12, 13 -> Arrays.equals(c.getParameterTypes(), Arrays.copyOf(signature, c.getParameterCount()));
+                    default -> false;
+                })
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Unsupported FlashConfig in " + label));
+            var options = new Object[]{0, 8989, 60000L, 10000L, 4000, 5000, 1048576L, 1, false, LOCAL, null, false, null};
             var config = constructor.newInstance(Arrays.copyOf(options, constructor.getParameterCount()));
             require(LOCAL.equals(get(config, "BindAddress")) && Boolean.FALSE.equals(get(config, "DiscoveryEnabled")), "Loopback only");
             var listener = type("FlashListener");
